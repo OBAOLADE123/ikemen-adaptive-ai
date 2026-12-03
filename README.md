@@ -8,31 +8,31 @@ Everything is configurable in `adaptive_ai.cfg` or the GUI (`python tools/adapti
 *Adaptive AI Test* - the full recording in 13 parts: settings GUI, launching a match, then CPU vs CPU fights with the
 module's console log alongside.
 
-![Adaptive AI test, part 1 (0:00)](media/preview-01.gif)
+![Adaptive AI test, part 1 (0:00)](preview-01.gif)
 
-![Adaptive AI test, part 2 (0:30)](media/preview-02.gif)
+![Adaptive AI test, part 2 (0:30)](preview-02.gif)
 
-![Adaptive AI test, part 3 (1:00)](media/preview-03.gif)
+![Adaptive AI test, part 3 (1:00)](preview-03.gif)
 
-![Adaptive AI test, part 4 (1:30)](media/preview-04.gif)
+![Adaptive AI test, part 4 (1:30)](preview-04.gif)
 
-![Adaptive AI test, part 5 (2:00)](media/preview-05.gif)
+![Adaptive AI test, part 5 (2:00)](preview-05.gif)
 
-![Adaptive AI test, part 6 (2:15)](media/preview-06.gif)
+![Adaptive AI test, part 6 (2:15)](preview-06.gif)
 
-![Adaptive AI test, part 7 (2:30)](media/preview-07.gif)
+![Adaptive AI test, part 7 (2:30)](preview-07.gif)
 
-![Adaptive AI test, part 8 (3:00)](media/preview-08.gif)
+![Adaptive AI test, part 8 (3:00)](preview-08.gif)
 
-![Adaptive AI test, part 9 (3:30)](media/preview-09.gif)
+![Adaptive AI test, part 9 (3:30)](preview-09.gif)
 
-![Adaptive AI test, part 10 (4:00)](media/preview-10.gif)
+![Adaptive AI test, part 10 (4:00)](preview-10.gif)
 
-![Adaptive AI test, part 11 (4:30)](media/preview-11.gif)
+![Adaptive AI test, part 11 (4:30)](preview-11.gif)
 
-![Adaptive AI test, part 12 (5:00)](media/preview-12.gif)
+![Adaptive AI test, part 12 (5:00)](preview-12.gif)
 
-![Adaptive AI test, part 13 (5:30)](media/preview-13.gif)
+![Adaptive AI test, part 13 (5:30)](preview-13.gif)
 
 ## New in v3.3: stalemates, time-outs, built-in character AI, match simulator
 **1. Guard stalemates and Ikemen's Auto Guard.** Rounds no longer stall with one side blocking and the other doing nothing.
