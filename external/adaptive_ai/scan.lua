@@ -1,0 +1,87 @@
+-- Adaptive AI :: scan.lua
+-- Loads the move database written by tools/aai_scan.py (save/adaptive_ai_<key>.scan): the character's real
+-- commands, stance, meter cost, state numbers, startup/reach/damage and cancel routes, read from its own files.
+-- The format is line based and small; damaged lines are skipped.
+local U = require("external.adaptive_ai.util")
+local P = require("external.adaptive_ai.persist")
+local S = {}
+
+S.FORMAT = "AAIS1"
+
+-- "2d,10d,8d,136b,4c33"  ->  { {bits, kind, n}, ... }   kind: d = direction held, b = button, c = charge n frames
+function S.parse_steps(str)
+	local out = {}
+	for tok in tostring(str):gmatch("[^,]+") do
+		local bits, kind, n = tok:match("^(%d+)([dbc])(%d*)$")
+		if not bits then return nil end
+		out[#out + 1] = { tonumber(bits), kind, tonumber(n) or 0 }
+	end
+	if #out == 0 then return nil end
+	return out
+end
+
+-- apply the configured hold times: {bits, hold}
+function S.steps(raw, mh, bh)
+	local steps = {}
+	for i, st in ipairs(raw) do
+		local hold = (st[2] == "d") and mh or (st[2] == "b") and bh or st[3]
+		steps[i] = { st[1], hold }
+	end
+	return steps
+end
+
+-- returns scan table or nil, info
+function S.load(path, max_kb)
+	local f = io.open(path, "rb")
+	if not f then return nil, { reason = "missing" } end
+	local size = f:seek("end") or 0
+	f:seek("set", 0)
+	if size > (max_kb or 512) * 1024 then f:close() return nil, { reason = "file too large" } end
+	local first = f:read("*l")
+	if first == nil or first:gsub("%s+$", "") ~= S.FORMAT then f:close() return nil, { reason = "not a scan file" } end
+	local scan = { meta = {}, moves = {}, edges = {} }
+	local info = { lines = 0, bad = 0 }
+	for line in f:lines() do
+		info.lines = info.lines + 1
+		local tag = line:match("^(%a+) ")
+		local ok = false
+		if tag == "v" then
+			for k, v in line:gmatch("(%w+)=(%S+)") do scan.meta[k] = tonumber(v) or P.dec(v) end
+			ok = true
+		elseif tag == "s" then
+			local id = line:match("^s (%S+)")
+			local m = { id = id }
+			for k, v in line:gmatch("(%w+)=(%S+)") do m[k] = v end
+			m.raw = m.steps and S.parse_steps(m.steps)
+			if id and m.raw and m.state and m.cat then
+				m.state, m.cost, m.co = tonumber(m.state), tonumber(m.cost) or 0, tonumber(m.co) or 0
+				for _, k in ipairs({ "su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "gain", "dmg", "anim" }) do
+					if m[k] then m[k] = tonumber(m[k]) end
+				end
+				local st = {}
+				for ch in tostring(m.stance or "S"):gmatch(".") do st[ch == "S" and 1 or ch == "C" and 2 or 3] = true end
+				m.stanceset = st
+				m.cmd = m.cmd and P.dec(m.cmd) or id
+				scan.moves[#scan.moves + 1] = m
+				ok = true
+			end
+		elseif tag == "e" then
+			local fr, to = line:match("^e (%S+) (%d+)$")
+			if fr and to then
+				fr = (fr == "*") and -1 or tonumber(fr)
+				to = tonumber(to)
+				if fr and to and info.lines < 20000 then
+					local row = scan.edges[fr]
+					if not row then row = {} scan.edges[fr] = row end
+					row[to] = true
+					ok = true
+				end
+			end
+		end
+		if not ok then info.bad = info.bad + 1 end
+	end
+	f:close()
+	return scan, info
+end
+
+return S

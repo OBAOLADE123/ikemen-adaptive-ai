@@ -1,0 +1,58 @@
+# Adaptive AI - input bridge (listed in [Common] States of save/config.ini; tools/install.py does this for you)
+# external/adaptive_ai/engine.lua publishes the wanted inputs in character Maps every frame.
+# AssertInput feeds the character's own command system, so motions (QCF, DP, charge...) work
+# on any character without reading its CMD file.
+
+[StateDef -4]
+
+ignoreHitPause if !isHelper && map(aai_on) = 1 {
+	# Stop the engine's random button mashing on controlled players
+	if map(aai_nojam) = 1 {
+		assertSpecial{flag: noAIButtonJam}
+	}
+	if map(aai_u) = 1 {
+		assertInput{flag: U}
+	}
+	if map(aai_d) = 1 {
+		assertInput{flag: D}
+	}
+	if map(aai_bk) = 1 {
+		assertInput{flag: B}
+	}
+	if map(aai_fw) = 1 {
+		assertInput{flag: F}
+	}
+	if map(aai_a) = 1 {
+		assertInput{flag: a}
+	}
+	if map(aai_b) = 1 {
+		assertInput{flag: b}
+	}
+	if map(aai_c) = 1 {
+		assertInput{flag: c}
+	}
+	if map(aai_x) = 1 {
+		assertInput{flag: x}
+	}
+	if map(aai_y) = 1 {
+		assertInput{flag: y}
+	}
+	if map(aai_z) = 1 {
+		assertInput{flag: z}
+	}
+	if map(aai_s) = 1 {
+		assertInput{flag: s}
+	}
+	# Fall recovery (same method the training mode uses)
+	if map(aai_rec) = 1 && canRecover {
+		if mugenVersion(major) = 0 {
+			if gametime % 2 {
+				assertInput{flag: x; flag2: y; flag3: z}
+			} else {
+				assertInput{flag: a; flag2: b; flag3: c}
+			}
+		} else {
+			assertCommand{name: "recovery"; buffer.time: 2}
+		}
+	}
+}

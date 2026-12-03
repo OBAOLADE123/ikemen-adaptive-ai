@@ -1,0 +1,19 @@
+AAIS1
+v name=Mini%20Fighter life=1200 front=16 def=minichar%2fmini
+s sc_qcfx2_x state=3000 cat=super stance=S cost=1000 co=0 steps=2d,10d,8d,2d,10d,8d,136b cmd=QCFx2_x su=9 act=10 total=48 rf=150 rb=5 y1=-90 y2=-10 hits=1 proj=0 aa=0 anim=3000 gain=0 dmg=0.1833
+s sc_qcf_x state=1000 cat=special stance=S cost=0 co=0 steps=2d,10d,8d,136b cmd=QCF_x hits=1 proj=1 aa=0 anim=1000 gain=0 dmg=0.0458
+s sc_dp_y state=1100 cat=special stance=CS cost=0 co=0 steps=8d,2d,10d,266b cmd=DP_y su=4 act=6 total=39 rf=50 rb=5 y1=-160 y2=-30 hits=1 proj=0 aa=1 anim=1100 gain=0 dmg=0.0667
+s sc_charge_bf_a state=1200 cat=special stance=S cost=0 co=0 steps=4c33,8d,24b cmd=charge_BF_a su=11 act=5 total=30 rf=95 rb=10 y1=-60 y2=-20 hits=1 proj=0 aa=0 anim=1200 gain=0 dmg=0.0583
+s sc_throw_cmd state=800 cat=throw stance=S cost=0 co=0 steps=288b cmd=throw_cmd su=7 act=3 total=29 rf=38 rb=5 y1=-70 y2=-20 hits=1 proj=0 aa=0 anim=800 gain=0 dmg=0.075
+s sc_a_400 state=400 cat=normal stance=C cost=0 co=0 steps=18b cmd=a su=5 act=3 total=15 rf=70 rb=8 y1=-25 y2=-5 hits=1 proj=0 aa=0 anim=400 gain=0 dmg=0.0183
+s sc_x state=230 cat=normal stance=S cost=0 co=0 steps=136b cmd=x su=9 act=4 total=26 rf=84 rb=10 y1=-80 y2=-50 hits=1 proj=0 aa=0 anim=230 gain=0 dmg=0.05
+s sc_a_200 state=200 cat=normal stance=S cost=0 co=0 steps=16b cmd=a su=6 act=2 total=14 rf=52 rb=8 y1=-70 y2=-60 hits=1 proj=0 aa=0 anim=200 gain=40 dmg=0.02
+s sc_b state=210 cat=normal stance=S cost=0 co=0 steps=32b cmd=b su=9 act=3 total=20 rf=70 rb=10 y1=-75 y2=-55 hits=1 proj=0 aa=0 anim=210 gain=0 dmg=0.0333
+s sc_a_600 state=600 cat=normal stance=A cost=0 co=0 steps=16b cmd=a su=5 act=8 total=12 rf=45 rb=5 y1=-60 y2=-20 hits=1 proj=0 aa=0 anim=600 gain=0 dmg=0.025
+e 200 210
+e 200 1100
+e 200 3000
+e 210 1100
+e 210 3000
+e 230 3000
+e 1000 3000

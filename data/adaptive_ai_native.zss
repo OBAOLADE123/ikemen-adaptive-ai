@@ -1,0 +1,16 @@
+# Adaptive AI - switches off a character's OWN built-in AI while Adaptive AI controls it (NativeAI.mode = suppress).
+# Listed in [Common] States of save/config.ini next to adaptive_ai.zss (tools/install.py does this for you).
+#
+# NoAILevel makes the AILevel trigger return 0, so AI code that checks AILevel goes quiet.
+# NoAICheat stops the engine completing CPU commands without inputs, which is how older AI patches switch themselves on.
+# The character's real command system still works: Adaptive AI drives it through AssertInput (adaptive_ai.zss).
+#
+# These flags need a recent Ikemen GO build. If Ikemen reports an error in THIS file, your build is older:
+# run  python tools/install.py "path/to/Ikemen GO" --no-native-flags  (or remove this file from [Common] States).
+# Everything else keeps working; NativeAI.mode = suppress then behaves like "keep".
+
+[StateDef -4]
+
+ignoreHitPause if map(aai_noai) = 1 {
+	assertSpecial{flag: noAILevel; flag2: noAICheat}
+}

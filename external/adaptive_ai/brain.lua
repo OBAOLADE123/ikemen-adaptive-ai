@@ -1,0 +1,1520 @@
+-- Adaptive AI :: brain.lua
+-- Engine-independent decision + learning core (pure Lua 5.1).
+--
+-- The brain never needs to know a character's move list. It presses generic
+-- input macros (buttons, motions, double motions, throws) and watches what the
+-- engine does. A macro that never changes the character's state is marked
+-- "dead", one that lands in the same state as a plain button is an alias, and
+-- everything else becomes a move whose range, startup, cost and success rate
+-- are measured. A contextual value table (distance x opponent behaviour x own
+-- stance x corner x meter) is trained from the outcome of every action.
+local U = require("external.adaptive_ai.util")
+local ML = require("external.adaptive_ai.movelist")
+local PR = require("external.adaptive_ai.persist")
+local SC = require("external.adaptive_ai.scan")
+
+local B = {}
+B.__index = B
+
+local BIT = U.BIT
+B.BIT = BIT
+B.RECOVER = 2048
+
+local MOTIONS = {
+	qcf = { "D", "D+F", "F" }, qcb = { "D", "D+B", "B" },
+	dp = { "F", "D", "D+F" },
+	hcf = { "B", "D+B", "D", "D+F", "F" }, hcb = { "F", "D+F", "D", "D+B", "B" },
+}
+local ATTACK = { normal = true, special = true, super = true, throw = true, air = true }
+local STANCE_NO = { S = 1, C = 2, A = 3 }
+
+local function bits_of(str)
+	local b = 0
+	for tok in tostring(str):gmatch("[^%+%s]+") do
+		local v = BIT[tok]
+		if not v then return nil end
+		b = b + (b % (v * 2) >= v and 0 or v) -- add each key once
+	end
+	return b
+end
+
+-- ------------------------------------------------------------ action table
+local function build_actions(c)
+	local list, byid = {}, {}
+	local mh, bh = c.timing.motion_hold, c.timing.button_hold
+	local function add(a)
+		if byid[a.id] then return end
+		list[#list + 1] = a
+		byid[a.id] = a
+	end
+	-- Motion steps. The final direction is held on its own for motion_hold frames and
+	-- the button is added afterwards, matching commands like  ~D, DF, F, x
+	local function dirsteps(name, btnbit)
+		local steps, seq = {}, MOTIONS[name]
+		if not seq then return nil end
+		for _, d in ipairs(seq) do steps[#steps + 1] = { bits_of(d), mh } end
+		if btnbit then steps[#steps + 1] = { bits_of(seq[#seq]) + btnbit, bh } end
+		return steps
+	end
+	local function cat(t, ...) for _, s in ipairs({ ... }) do for _, x in ipairs(s) do t[#t + 1] = x end end return t end
+	local function stances(...) local s = {} for _, v in ipairs({ ... }) do s[v] = true end return s end
+
+	local buttons = {}
+	for _, bn in ipairs(U.list(c.moves.buttons)) do if BIT[bn] then buttons[#buttons + 1] = bn end end
+
+	for _, bn in ipairs(buttons) do
+		local bb = BIT[bn]
+		add({ id = "st_" .. bn, cat = "normal", steps = { { bb, bh } }, stance = stances(1), btn = bn })
+		add({ id = "cr_" .. bn, cat = "normal", steps = { { BIT.D + bb, bh } }, stance = stances(1, 2), btn = bn })
+		add({ id = "fw_" .. bn, cat = "normal", steps = { { BIT.F + bb, bh } }, stance = stances(1), btn = bn, base = "st_" .. bn })
+		if c.moves.use_air_normals == 1 then
+			add({ id = "air_" .. bn, cat = "air", steps = { { bb, bh } }, stance = stances(3), btn = bn })
+		end
+		for _, mn in ipairs(U.list(c.moves.motions)) do
+			local st = dirsteps(mn, bb)
+			if st then add({ id = mn .. "_" .. bn, cat = "special", steps = st, stance = stances(1), btn = bn, base = "st_" .. bn }) end
+		end
+		for _, sn in ipairs(U.list(c.moves.supers)) do
+			local m1, m2 = sn:match("^(%w+)_(%w+)$")
+			if m1 and m1 == m2 and MOTIONS[m1] then
+				local st = cat({}, dirsteps(m1), dirsteps(m1, bb))
+				add({ id = sn .. "_" .. bn, cat = "super", steps = st, stance = stances(1), btn = bn, base = "st_" .. bn })
+			end
+		end
+		-- charge motions
+		local cf = c.timing.charge_frames
+		local ch = { { BIT.B, cf }, { BIT.F, mh }, { BIT.F + bb, bh } }
+		if (" " .. tostring(c.moves.motions) .. ","):find("charge_bf", 1, true) then
+			add({ id = "charge_bf_" .. bn, cat = "special", steps = ch, stance = stances(1), btn = bn, base = "st_" .. bn })
+		end
+		if (" " .. tostring(c.moves.motions) .. ","):find("charge_du", 1, true) then
+			add({ id = "charge_du_" .. bn, cat = "special", steps = { { BIT.D, cf }, { BIT.U, mh }, { BIT.U + bb, bh } }, stance = stances(1), btn = bn, base = "st_" .. bn })
+		end
+	end
+	if c.moves.use_throws == 1 then
+		for _, tc in ipairs(U.list(c.moves.throw_combos)) do
+			local b = bits_of(tc)
+			if b then
+				local last = tc:match("([abcxyz])%s*$")
+				add({ id = "throw_" .. tc:gsub("%+", ""), cat = "throw", steps = { { b, bh } }, stance = stances(1), btn = last, base = last and ("st_" .. last) or nil })
+			end
+		end
+	end
+	-- user macros from [Macros]
+	for name, def in pairs(c.macros or {}) do
+		local body, category = tostring(def):match("^(.-)%s*|%s*(%w+)%s*$")
+		body = body or tostring(def)
+		category = category or "special"
+		local steps, ok = {}, true
+		for part in body:gmatch("[^,]+") do
+			local b = bits_of(U.trim(part))
+			if b then steps[#steps + 1] = { b, mh } else ok = false end
+		end
+		if ok and #steps > 0 then
+			steps[#steps][2] = bh
+			add({ id = "u_" .. name, cat = category, steps = steps, stance = stances(1), user = true })
+		end
+	end
+	-- movement / utility
+	local mv = c.timing.move_hold
+	add({ id = "walk_f", cat = "move", dir = 1, steps = { { BIT.F, mv } }, stance = stances(1, 2) })
+	add({ id = "walk_b", cat = "move", dir = -1, steps = { { BIT.B, mv } }, stance = stances(1, 2) })
+	add({ id = "dash_f", cat = "move", dir = 1, steps = { { BIT.F, 2 }, { 0, 2 }, { BIT.F, mv } }, stance = stances(1) })
+	add({ id = "dash_b", cat = "move", dir = -1, steps = { { BIT.B, 2 }, { 0, 2 }, { BIT.B, mv } }, stance = stances(1) })
+	add({ id = "jump_n", cat = "jump", dir = 0, steps = { { BIT.U, 3 } }, stance = stances(1) })
+	add({ id = "jump_f", cat = "jump", dir = 1, steps = { { BIT.U + BIT.F, 3 } }, stance = stances(1) })
+	add({ id = "jump_b", cat = "jump", dir = -1, steps = { { BIT.U + BIT.B, 3 } }, stance = stances(1) })
+	add({ id = "air_f", cat = "move", dir = 1, steps = { { BIT.F, mv } }, stance = stances(3) })
+	add({ id = "air_b", cat = "move", dir = -1, steps = { { BIT.B, mv } }, stance = stances(3) })
+	add({ id = "wait", cat = "wait", dir = 0, steps = { { 0, math.max(2, c.timing.decision_interval * 2) } }, stance = stances(1, 2, 3) })
+	return list, byid
+end
+
+-- ---------------------------------------------------------------- construct
+function B.new(cfg, profile, name, rng, key)
+	local self = setmetatable({}, B)
+	self.c, self.name, self.rng = cfg, name, rng or math.random
+	self.p = profile
+	self.p.v = 1
+	self.p.name = name
+	self.p.key = key or self.p.key
+	self.dirty, self.frozen = false, false
+	self.side, self.observer = nil, false
+	self.p.routes = self.p.routes or {}
+	self.p.pairs = self.p.pairs or {}
+	self.p.obs = self.p.obs or {}
+	self.hints = cfg.hints or {}
+	self.stall_level = 0
+	self.ml_info = { listed = 0, matched = 0, added = 0, unusable = 0, pruned = 0 }
+	self.scan_info = { listed = 0, matched = 0, added = 0, pruned = 0, edges = 0, strict = false }
+	self.scan_edges = nil
+	self.p.macros = self.p.macros or {}
+	self.p.q1 = self.p.q1 or {}
+	self.p.q2 = self.p.q2 or {}
+	self.p.opp = self.p.opp or {}
+	self.p.matches = self.p.matches or 0
+	self.p.rounds = self.p.rounds or 0
+	self.p.wins = self.p.wins or 0
+	self.p.explore = self.p.explore or cfg.learning.exploration
+	self.actions, self.byid = build_actions(cfg)
+	local bl = {}
+	for _, id in ipairs(U.list(cfg.moves.blacklist)) do bl[id] = true end
+	for _, id in ipairs(U.list(cfg.char.blacklist)) do bl[id] = true end
+	self.blacklist = bl
+	self.whitelist = {}
+	local has_wl = false
+	for _, id in ipairs(U.list(cfg.char.whitelist)) do self.whitelist[id] = true has_wl = true end
+	self.has_whitelist = has_wl
+	self.force_super = {}
+	for _, id in ipairs(U.list(cfg.char.force_super)) do self.force_super[id] = true end
+	self:set_skill(8)
+	self:reset_round()
+	self.opp_p = nil
+	self.hist, self.last_use, self.last_whiff, self.last_blocked = {}, {}, {}, {}
+	self.trail = {}
+	self.guardlog = {}
+	self.native_n, self.own_n = 0, 0
+	self.logf = nil
+	return self
+end
+
+function B:set_skill(ai_level)
+	local d = self.c.difficulty
+	local s = 1
+	if (d.fixed_skill or 0) > 0 then
+		s = d.fixed_skill
+	elseif d.scale_with_ai_level == 1 then
+		s = U.lerp(d.min_skill, d.max_skill, U.clamp(((ai_level or 8) - 1) / 7, 0, 1))
+	end
+	self.skill_base = math.max(0.1, s)
+	self.skill = self.skill_base
+end
+
+function B:reset_round()
+	self.exec, self.open = nil, {}
+	self.prev = nil
+	self.next_t = 0
+	self.threat, self.block_until, self.block_ok = false, 0, false
+	self.whiff_until = 0
+	self.opp_atk = nil
+	self.recover_roll = nil
+	self.model_t = 0
+	self.combo, self.stall, self.stall_level, self.stall_sig = nil, 0, 0, nil
+	self.prog, self.urgency, self.escape, self.turtle = nil, 0, false, 0
+	self.threat_contact, self.op_guard_end, self.prev_mt, self.last_begin_t = false, nil, nil, nil
+	self.last_dec, self.same_streak, self.throw_streak, self.obs_prev = nil, 0, 0, nil
+	self.passive = {}
+	self.rstat = { atk = 0, hit = 0, blk = 0, whf = 0, thr = 0 }
+end
+
+function B:learning_on()
+	return self.c.learning.enabled == 1 and not self.frozen
+end
+
+-- Switch the opponent knowledge in use (tag/turns/simul change opponents mid-match).
+function B:set_opponent(name)
+	name = U.safe_name(name)
+	if name == self.opp_name and self.opp_p then return end
+	local p = self.p
+	local o = p.opp[name]
+	if not o then
+		o = { rounds = 0, wins = 0, q1 = {}, model = {}, range = {}, whiff = {} }
+		if self:learning_on() then p.opp[name] = o self.dirty = true end -- frozen: temporary, never stored
+	end
+	if p.opp[name] == o then o.seen = p.matches end
+	self.opp_p, self.opp_name = o, name
+	self.guardlog = {}
+	local n, oldest, oname = 0, nil, nil
+	for k, v in pairs(p.opp) do
+		n = n + 1
+		if k ~= name and (not oldest or (v.seen or 0) < oldest) then oldest, oname = v.seen or 0, k end
+	end
+	if n > 24 and oname then p.opp[oname] = nil end
+end
+
+function B:match_start(oppname)
+	local p, L = self.p, self.c.learning
+	self.hist, self.last_use, self.last_whiff, self.last_blocked, self.trail = {}, {}, {}, {}, {}
+	if self:learning_on() then
+		p.matches = p.matches + 1
+		p.explore = math.max(L.min_exploration, p.explore * L.exploration_decay)
+		self.dirty = true
+		-- dead flags may be false positives: give each a couple of second chances over time
+		for _, m in pairs(p.macros) do
+			if m.dead and (m.revived or 0) < 2 and self.rng() < L.revive_chance then
+				m.dead, m.tries, m.alias_n, m.revived = nil, 0, 0, (m.revived or 0) + 1
+			end
+		end
+		-- gentle forgetting so the AI can re-adapt, plus pruning of noise
+		local f = L.forget_rate
+		if f > 0 then
+			for _, tbl in ipairs({ p.q1, p.q2 }) do
+				for ck, row in pairs(tbl) do
+					local empty = true
+					for aid, e in pairs(row) do
+						e.q = e.q * (1 - f)
+						if e.n < 2 and math.abs(e.q) < 0.02 then row[aid] = nil else empty = false end
+					end
+					if empty then tbl[ck] = nil end
+				end
+			end
+		end
+	end
+	if self:learning_on() then PR.prune(self.p, self.c.storage) end
+	self.sti = nil
+	self.opp_name = nil
+	self:set_opponent(oppname)
+	self:reset_round()
+end
+
+-- ---------------------------------------------------------------- context
+-- 9 = a long attack state that has not touched anything: a shield, counter stance, taunt or charge-up
+local function oppclass(op, stance_frames)
+	local sn = op.stateNo
+	if op.stateType == "L" then return 8 end
+	if op.moveType == "A" and stance_frames and (op.time or 0) >= stance_frames and (op.moveContact or 0) == 0 then return 9 end
+	if sn >= 120 and sn <= 159 then return 6 end
+	if op.moveType == "H" then return 3 end
+	if op.moveType == "A" then return (op.stateType == "A") and 5 or 2 end
+	if op.stateType == "A" then return 4 end
+	if op.stateType == "C" then return 7 end
+	return 1
+end
+
+function B:context(o)
+	local c = self.c.positioning
+	local d = math.abs(o.dist)
+	local db = d < c.close_dist and 1 or d < c.mid_dist and 2 or d < c.far_dist and 3 or 4
+	local oc = oppclass(o.opp, self.c.guard.stance_frames)
+	local st = STANCE_NO[o.me.stateType] or 0
+	local corner = 0
+	if o.me.backEdge < c.corner_margin then corner = 1 elseif o.opp.backEdge < c.corner_margin then corner = 2 end
+	local pb = math.min(3, math.floor(o.me.power / self.c.resources.bar_size))
+	local c1 = db * 100 + oc * 10 + st
+	return { c1 = c1, c2 = c1 * 100 + corner * 10 + pb, db = db, oc = oc, st = st, corner = corner, pb = pb, d = d }
+end
+
+local function row(tbl, key)
+	local r = tbl[key]
+	if not r then r = {} tbl[key] = r end
+	return r
+end
+
+function B:qvalue(id, k)
+	local e2 = self.p.q2[k.c2] and self.p.q2[k.c2][id]
+	local e1 = self.p.q1[k.c1] and self.p.q1[k.c1][id]
+	local q, n = 0, 0
+	if e2 and e1 then
+		q = (e2.n * e2.q + 4 * e1.q) / (e2.n + 4)
+		n = e2.n
+	elseif e2 then q, n = e2.q, e2.n
+	elseif e1 then q, n = e1.q * 0.8, e1.n * 0.5 end
+	local op = self.opp_p
+	if op and op.q1[k.c1] then
+		local eo = op.q1[k.c1][id]
+		if eo and eo.n >= 2 then
+			local w = self.c.learning.opponent_blend * math.min(1, eo.n / 6)
+			q = (1 - w) * q + w * eo.q
+			n = n + eo.n * 0.5
+		end
+	end
+	return q, n
+end
+
+function B:update(k, id, r, scale, source, connected)
+	local L = self.c.learning
+	if not self:learning_on() then return end
+	local alg = L.algorithm
+	if source == "human" then
+		if alg == "reinforcement" or L.observe_humans ~= 1 then return end
+		scale = (scale or 1) * L.imitation_weight
+	elseif alg == "imitation" then return end
+	if alg == "combo" and not connected then return end
+	self.dirty = true
+	scale = scale or 1
+	local function upd(tbl, key, lr)
+		local e = row(tbl, key)[id]
+		if not e then e = { q = 0, n = 0 } tbl[key][id] = e end
+		local a = math.max(lr * 0.3, lr / math.sqrt(1 + e.n * 0.25)) * scale
+		e.q = e.q + a * (r - e.q)
+		e.n = e.n + 1
+	end
+	upd(self.p.q1, k.c1, L.learning_rate)
+	upd(self.p.q2, k.c2, L.learning_rate)
+	if self.opp_p then upd(self.opp_p.q1, k.c1, L.opponent_learning_rate) end
+end
+
+-- ----------------------------------------------------- opponent model
+function B:predict(db)
+	local m = self.opp_p and self.opp_p.model[db]
+	local t = m and (m.atk + m.blk + m.jmp + m.idle) or 0
+	if t < 20 then return 0.3, 0.15, 0.1 end
+	return m.atk / t, m.blk / t, m.jmp / t
+end
+
+function B:model_sample(o, k)
+	if self.c.learning.model_opponent ~= 1 or not self.opp_p then return end
+	if o.t - self.model_t < 8 then return end
+	self.model_t = o.t
+	local m = self.opp_p.model[k.db]
+	if not m then m = { atk = 0, blk = 0, jmp = 0, idle = 0 } self.opp_p.model[k.db] = m end
+	local oc = k.oc
+	local key = (oc == 2 or oc == 5) and "atk" or oc == 6 and "blk" or oc == 4 and "jmp" or "idle"
+	m[key] = m[key] + 1
+end
+
+-- ----------------------------------------------------------- validity
+local function gap_for(self, cat)
+	local a = self.c.antispam
+	if cat == "super" then return a.gap_super elseif cat == "special" then return a.gap_special end
+	if cat == "move" or cat == "jump" or cat == "wait" then return 0 end
+	return a.gap_normal
+end
+
+function B:super_ok(a, o, k, m)
+	local R = self.c.resources
+	local cost = (m and m.cost and m.cost > 50) and m.cost or R.unknown_super_min_power
+	local strat = R.strategy
+	if o.me.power < cost + R.power_reserve * R.bar_size then return false end
+	local pol = R.super_policy
+	if pol == "never" then return false end
+	if pol == "always" then return true end
+	local oplife = o.opp.life / math.max(1, o.opp.lifeMax)
+	local mylife = o.me.life / math.max(1, o.me.lifeMax)
+	if oplife <= R.super_enemy_low_life and k.oc ~= 6 then return true end
+	if pol == "finisher" then return false end
+	if mylife <= R.super_self_low_life and k.oc ~= 6 then return true end
+	-- "save": hold the meter for finishers unless a full extra bar is available
+	if strat == "save" and o.me.power < cost + R.bar_size then return false end
+	if R.super_hitstun == 1 and (k.oc == 3 or k.oc == 8) and k.d < self.c.positioning.mid_dist then return true end
+	if R.super_corner == 1 and k.corner == 2 and k.oc ~= 6 then return true end
+	local chance = R.super_random_chance
+	if strat == "spend" then chance = math.max(0.3, chance * 4)
+	elseif strat == "save" then chance = 0
+	elseif mylife < oplife - 0.2 then chance = chance * 2       -- adaptive: behind -> take more risks
+	elseif mylife > oplife + 0.25 then chance = chance * 0.3 end -- adaptive: comfortably ahead -> keep meter
+	if m and m.su and m.su >= 14 then chance = 0 end -- a slow super is only safe as a combo ender, never thrown out raw
+	return self.rng() < chance and k.oc ~= 6 and k.db <= 2
+end
+
+function B:valid(a, o, k, mode)
+	local m = self.p.macros[a.id]
+	if m and m.dead then return false end
+	if not a.stance[k.st] then return false end
+	if a.cancel_only and mode ~= "cancel" then return false end
+	if mode == "cancel" and self.scan_edges and self.c.scan.restrict_cancels == 1 then
+		local row, any = self.scan_edges[o.me.stateNo], self.scan_edges[-1]
+		if (row or any) and m and m.state and not ((row and row[m.state]) or (any and any[m.state])) then return false end
+	end
+	if self.blacklist[a.id] then return false end
+	if self.has_whitelist and ATTACK[a.cat] and not self.whitelist[a.id] and not a.user then return false end
+	local now = o.t
+	local sup = a.cat == "super" or self.force_super[a.id] or (m and m.super) or false
+	local lu = self.last_use[a.id]
+	if lu and now >= lu and now - lu < gap_for(self, sup and "super" or a.cat) then return false end
+	local lw = self.last_whiff[a.id]
+	if lw and ATTACK[a.cat] and now >= lw and now - lw < self.c.antispam.whiff_lockout then return false end
+	if mode == "cancel" and not ATTACK[a.cat] then return false end
+	-- consecutive limit (a few extra repeats are allowed while the move keeps connecting)
+	local AS, h = self.c.antispam, self.hist
+	local run = 0
+	for i = #h, 1, -1 do if h[i] == a.id then run = run + 1 else break end end
+	local limit = AS.max_consecutive + (self.last_hit and AS.allow_repeat_on_hit or 0)
+	if run >= limit then return false end
+	-- hard cap on the share of recent decisions one attack may take
+	if ATTACK[a.cat] and #h >= 6 then
+		local cnt = 0
+		for i = 1, #h do if h[i] == a.id then cnt = cnt + 1 end end
+		if (cnt + 1) / (#h + 1) > AS.hard_share_cap then return false end
+	end
+	if a.cat == "throw" and k.d > self.c.positioning.close_dist * 1.3 then return false end
+	local dir = self.dir
+	if dir and dir.ko_guard and ATTACK[a.cat] then
+		local est = (m and m.dmg or 0.05) * (a.cat == "super" and 2.2 or 1.5)
+		if est >= dir.pref_frac or dir.pref_frac < dir.floor then return false end
+	end
+	local SC = self.c.stalemate
+	if SC.enabled == 1 and self.escape and k.oc ~= 2 and (a.cat == "wait" or (a.dir == -1 and a.cat ~= "jump")) then return false end
+	if sup then
+		if not self:super_ok(a, o, k, m) then return false end
+	elseif m and m.cost and m.cost > 50 and o.me.power < m.cost + self.c.resources.power_reserve * self.c.resources.bar_size then
+		return false
+	end
+	return true
+end
+
+-- ---------------------------------------------------------- scoring
+local STRENGTH = { subtle = 1, strong = 2, determined = 3 }
+local STEER = { 1.0, 2.0, 2.5 } -- how hard each strength nudges (measured: the effect saturates near 2.0)
+B.STEER = STEER
+
+-- Fight director: nudges skill/aggression so a preferred side tends to win (AI vs AI, CPU fights).
+function B:director(o)
+	local D = self.c.director
+	local pref = D.preferred
+	if (pref ~= "p1" and pref ~= "p2") or (self.side ~= "p1" and self.side ~= "p2") then return nil end
+	local sidx = STRENGTH[D.strength] or 1
+	local f = STEER[sidx]
+	local me, op = o.me, o.opp
+	local mr, orr = me.life / math.max(1, me.lifeMax), op.life / math.max(1, op.lifeMax)
+	local is_pref = self.side == pref
+	local pr, xr = is_pref and mr or orr, is_pref and orr or mr -- life of the preferred / other side
+	local phase = U.clamp(1 - math.min(mr, orr), 0, 1)
+	local inf = 0.35 + 0.65 * phase
+	if D.pacing == "competitive" then
+		inf = inf * (pr < xr and 1.25 or 0.7)   -- help the preferred side when it trails, ease off when it leads
+	elseif D.pacing == "cinematic" then
+		inf = 0.2 + 1.0 * phase                 -- light touch early, decisive late
+	end
+	local d = { pref = is_pref, skill_mult = 1, aggr = 0, atk = 0, ko_guard = false, pref_frac = pr, floor = 0 }
+	if is_pref then
+		d.skill_mult = 1 + 0.3 * f * inf
+		d.aggr = 0.15 * f * inf
+		d.atk = 0.2 * f * inf
+	else
+		d.skill_mult = math.max(0.35, 1 - 0.25 * f * inf)
+		d.aggr = -0.08 * f * inf
+		d.atk = -0.2 * f * inf
+		if sidx >= 2 then d.ko_guard = true end
+		if sidx >= 3 then d.floor = 0.5 end -- determined: never press an attack once the preferred side is below half life
+	end
+	return d
+end
+
+-- Behavior for this decision: classic / aggressive / defensive, or "neutral" when dynamic has no strong read.
+function B:behavior_now(o)
+	local BH = self.c.behavior
+	local mode = BH.mode
+	if mode ~= "dynamic" then return mode end
+	local me, op = o.me, o.opp
+	local mr, orr = me.life / math.max(1, me.lifeMax), op.life / math.max(1, op.lifeMax)
+	if me.moveType == "H" or mr < orr * BH.dynamic_defend_ratio then return "defensive" end
+	if (me.moveType == "A" and me.moveContact > 0) or orr < mr * BH.dynamic_attack_ratio then return "aggressive" end
+	return "neutral"
+end
+
+local function spacing(self, d)
+	local pref = self.p.pref_dist or self.c.positioning.mid_dist * 0.45
+	return -U.clamp(math.abs(d - pref) / self.c.positioning.mid_dist, 0, 2)
+end
+
+function B:score(a, o, k)
+	local C, P, T, AS, R = self.c, self.c.positioning, self.c.timing, self.c.antispam, self.c.resources
+	local m = self.p.macros[a.id]
+	local q, n = self:qvalue(a.id, k)
+	local s = q + self.p.explore * 1.5 / math.sqrt(n + 1)
+	local now = o.t
+	local d = k.d
+	local cat = a.cat
+	local patk, pblk, pjmp = self:predict(k.db)
+	local mylife = o.me.life / math.max(1, o.me.lifeMax)
+	local oplife = o.opp.life / math.max(1, o.opp.lifeMax)
+	local aggr = P.aggression + (self.dir and self.dir.aggr or 0) + self:push_now()
+	local tl = self.turtle or 0
+	if oplife < R.enemy_low_pressure then aggr = math.min(1, aggr + 0.25) end
+	if mylife < R.life_caution then aggr = math.max(0, aggr - 0.25) end
+
+	if ATTACK[cat] then
+		if m and m.rn and m.rn >= 2 then
+			local sd = math.max(25, m.rsd or 40)
+			local fit = math.exp(-((d - m.range) / sd) ^ 2)
+			s = s + P.spacing_strength * (fit - 0.35) * 1.2
+		elseif cat == "normal" or cat == "throw" or cat == "air" then
+			if d > P.mid_dist then s = s - 0.5 elseif d > P.close_dist * 1.6 then s = s - 0.15 end
+		end
+		s = s + (aggr - 0.5) * 0.4
+		if a.ml then s = s + C.movelist.prior_bonus end
+		if a.scan then s = s + C.scan.prior_bonus end
+		if m and m.proj == 1 and k.db >= 3 and k.oc ~= 4 then s = s + 0.15 end
+		if k.corner == 2 then s = s + P.corner_pressure * 0.4 end
+		if now < self.whiff_until then
+			local speed = (m and m.su) and U.clamp(1 - m.su / 30, 0.2, 1) or 0.5
+			s = s + T.whiff_punish_bonus * speed
+		end
+		if k.oc == 4 and m and ((m.air_hits or 0) > 0 or m.aa == 1) then
+			s = s + T.anti_air_bonus * (((m.air_hits or 0) > 0) and math.min(1, (m.air_hits / math.max(1, m.hits or 1)) * 2) or 0.6)
+		end
+		if pblk > 0.45 then
+			if cat == "throw" then s = s + 0.5 * pblk else s = s - 0.2 * pblk * (1 - tl) end
+		end
+		if k.oc == 6 and cat ~= "throw" then s = s - 0.35 end
+		if k.oc == 8 then s = s + 0.15 end
+		if o.me.power < R.meter_low_fraction * o.me.powerMax and m and (m.pg or 0) > 0 then
+			s = s + R.meter_building_bonus * math.min(1, m.pg / R.bar_size * 3)
+		end
+		if m and (m.blocks or 0) > 2 * (m.hits or 0) + 2 and k.oc ~= 3 then s = s - 0.4 * (1 - tl) end
+		if mylife < R.life_caution then s = s - 0.2 end
+		-- guard breaking: against an opponent that blocks everything, throws and chip damage are what still work
+		if tl > 0 then
+			local G = C.guard
+			if cat == "throw" then
+				-- only from inside throw range: out of range the input is just a (blocked) normal
+				local reach = self.throw_reach or P.close_dist * 0.6
+				local inr = U.clamp(1 - (d - reach) / (self.throw_reach and 15 or 30), 0, 1)
+				s = s + G.turtle_throw_bonus * tl * (2 * inr - 0.5)
+				if self.op_guard_end and now - self.op_guard_end <= 12 then s = s + 0.4 * tl * inr end -- just out of blockstun
+			end
+			if m and (m.chip or 0) > 0 then s = s + G.chip_bonus * tl * math.min(1, m.chip * 25) end
+		end
+		if k.oc == 9 then -- shield / counter stance: grabbing it is usually safer than hitting it
+			if cat == "throw" then s = s + 0.4 else s = s - 0.15 end
+		end
+	else
+		local pref = self.p.pref_dist or P.mid_dist * 0.45
+		local want = (d - pref) / P.mid_dist
+		if cat == "wait" then
+			s = s - 0.05 + P.patience * 0.3 * patk + ((k.oc == 2) and P.patience * 0.4 or 0)
+		else
+			local fwd = a.dir or 0
+			if fwd == 1 then
+				s = s + P.spacing_strength * U.clamp(want, -0.5, 0.8) + (aggr - 0.5) * 0.5
+				if k.corner == 2 then s = s + P.corner_pressure * 0.4 end
+			elseif fwd == -1 then
+				s = s + P.spacing_strength * U.clamp(-want, -0.5, 0.8) + (0.5 - aggr) * 0.4
+				if mylife < R.life_caution then s = s + 0.4 end
+				if k.db <= 2 then s = s + 0.3 * patk end
+				if k.corner == 1 then s = s - P.corner_escape * 0.5 end
+			end
+			if cat == "jump" then
+				s = s + (P.jump_rate - 0.5) * 0.5
+				if k.corner == 1 then s = s + P.corner_escape end
+				if k.oc == 4 or k.oc == 5 then s = s - 0.3 end -- do not jump into a jumper
+				s = s - 0.1 + 0.2 * pjmp * 0
+			end
+			if cat == "move" and k.corner == 1 and fwd == 1 then s = s + P.corner_escape * 0.4 end
+			-- close in on an opponent that only blocks (or sits in a shield), so throws come into range
+			if (tl > 0 or k.oc == 9) and k.oc ~= 2 then
+				local w = math.max(tl * C.guard.turtle_approach, k.oc == 9 and 0.25 or 0)
+				if fwd == 1 then s = s + w * U.clamp((d - (self.throw_reach or P.close_dist * 0.6)) / P.close_dist, 0, 1.5) * (cat == "jump" and 0.3 or 1)
+				elseif fwd == -1 then s = s - 0.3 * w end
+			end
+		end
+		if k.oc == 8 and cat == "move" and fwd == 1 then s = s + 0.2 end
+	end
+
+	if self.dir and ATTACK[cat] then s = s + self.dir.atk end
+
+	-- behavior (aggressive / defensive / dynamic)
+	local BH, bm = C.behavior, self.bmode
+	if bm == "aggressive" then
+		if ATTACK[cat] then s = s + BH.aggressive_attack + BH.aggressive_damage * math.min(1, (m and m.dmg or 0) * 10)
+		elseif a.dir == 1 then s = s + BH.aggressive_forward end
+	elseif bm == "defensive" then
+		if cat == "wait" or a.dir == -1 then s = s + BH.defensive_guard * 0.6 end
+		if a.dir == -1 or cat == "move" then s = s + BH.defensive_spacing * 0.5 end
+		if ATTACK[cat] and m and (m.uses or 0) > 3 then s = s - BH.defensive_whiff * ((m.whiffs or 0) / m.uses) end
+	elseif bm == "neutral" then
+		if self.last_dec == a.id then s = s - BH.dynamic_variety end
+	end
+
+	-- action discipline
+	local DS = C.discipline
+	if cat == "throw" and self.throw_streak > 0 then s = s - DS.throw_repeat * self.throw_streak end
+	if self.last_dec == a.id and not self.last_hit and self.same_streak >= 2 then s = s - DS.repeat_streak * math.min(4, self.same_streak) end
+	if k.oc == 1 and k.db >= 2 and (cat == "wait" or a.dir == -1) then s = s - DS.idle_penalty end
+	if (cat == "super" or (m and m.super)) and m and (m.hits or 0) > 0 then s = s + DS.super_contact end
+	if k.oc == 3 then
+		local drive = DS.combo_drive * U.clamp((self.skill - 0.3) / 0.7, 0.2, 1)
+		if ATTACK[cat] then s = s + drive elseif cat == "wait" or cat == "move" or cat == "jump" then s = s - drive * 0.6 end
+	end
+
+	-- resource strategy tilts the meter-building preference
+	if R.strategy == "save" and ATTACK[cat] and m and (m.pg or 0) > 0 then s = s + 0.15
+	elseif R.strategy == "spend" and ATTACK[cat] and m and (m.pg or 0) > 0 then s = s - 0.1 end
+
+	-- standoff breaker: punish repeating and idling, reward committing
+	local SC = C.stalemate
+	if SC.enabled == 1 and self.stall_level > 0 then
+		local lv = self.stall_level
+		if cat == "wait" or a.dir == -1 then s = s - SC.penalty * lv
+		elseif ATTACK[cat] then
+			-- commit, but with something that can reach: throwing attacks at thin air is not progress
+			local rf
+			if m and m.rn and m.rn >= 2 then rf = math.exp(-((d - m.range) / math.max(25, m.rsd or 40)) ^ 2)
+			elseif cat == "throw" then rf = (d <= (self.throw_reach or P.close_dist)) and 1 or 0.2
+			else rf = (d <= P.close_dist * 1.6) and 1 or 0.35 end
+			-- moves that rarely touch anything get little of this push (they are not progress either)
+			local cf = m and math.min(1, 3 * ((m.hits or 0) + (m.blocks or 0) + 1) / ((m.uses or 0) + 2)) or 0.5
+			local tw = (cat == "throw") and 1 or (1 - 0.6 * tl) -- against a turtle, pressure means throws
+			s = s + 0.9 * SC.penalty * lv * (0.3 + 0.7 * rf) * cf * tw
+		elseif a.dir == 1 then
+			local target = (tl > 0.3) and (self.throw_reach or P.close_dist * 0.6) or math.min(self.p.pref_dist or P.mid_dist * 0.45, P.mid_dist * 0.6)
+			s = s + SC.penalty * lv * (0.5 + U.clamp((d - target) / P.close_dist, 0, 1.5))
+		end
+		local hh = self.hist
+		if #hh > 3 then
+			local c2 = 0
+			for i = 1, #hh do if hh[i] == a.id then c2 = c2 + 1 end end
+			s = s - SC.penalty * lv * (c2 / #hh)
+		end
+	end
+
+	-- combo book: learned follow-ups and stored routes
+	local CB = C.combos
+	if CB.enabled == 1 and ATTACK[cat] and self.last_dec then
+		local pr = self.p.pairs[self.last_dec]
+		local e = pr and pr[a.id]
+		if e and e.n >= 2 then s = s + CB.pair_weight * e.q * math.min(1, e.n / 5) end
+		local rb = self.route_next and self.route_next[a.id]
+		if rb then s = s + CB.route_bonus * rb end
+	end
+
+	-- anti-spam: share of recent decisions
+	local h = self.hist
+	if #h > 3 then
+		local cnt = 0
+		for i = 1, #h do if h[i] == a.id then cnt = cnt + 1 end end
+		local freq = cnt / #h
+		if freq > AS.spam_threshold then
+			s = s - AS.spam_penalty * (freq - AS.spam_threshold) / (1 - AS.spam_threshold)
+		end
+	end
+	local lb = self.last_blocked[a.id]
+	if lb and now >= lb and now - lb < 90 then s = s - AS.blocked_penalty * (1 - 0.5 * tl) * (1 - (now - lb) / 90) end
+	return s
+end
+
+-- Learned extra aggression: grows when rounds run out the clock, shrinks after KOs (per character and per opponent).
+function B:push_now()
+	local a = self.p.push or 0
+	local b = self.opp_p and self.opp_p.push or 0
+	return a > b and a or b
+end
+
+function B:choose(o, k, mode)
+	self.dir = self:director(o)
+	self.bmode = self:behavior_now(o)
+	self.route_next = nil
+	if self.c.combos.enabled == 1 and self.combo and #self.combo.seq > 0 then
+		local seq, nxt = self.combo.seq, {}
+		for key, r in pairs(self.p.routes) do
+			local ids, i, ok = {}, 0, true
+			for id in key:gmatch("[^>]+") do i = i + 1 ids[i] = id end
+			if i > #seq then
+				for j = 1, #seq do if ids[j] ~= seq[j] then ok = false break end end
+				if ok then nxt[ids[#seq + 1]] = math.max(nxt[ids[#seq + 1]] or 0, math.min(1, (r.seen or 1) / 4)) end
+			end
+		end
+		self.route_next = nxt
+	end
+	local cands, scores = {}, {}
+	for _, a in ipairs(self.actions) do
+		if self:valid(a, o, k, mode) then
+			cands[#cands + 1] = a
+			scores[#scores + 1] = self:score(a, o, k)
+		end
+	end
+	if #cands == 0 then return self.byid["wait"] end
+	if self.study then
+		local idx = {}
+		for i = 1, #cands do idx[i] = i end
+		table.sort(idx, function(x, y) return scores[x] > scores[y] end)
+		local top = {}
+		for i = 1, math.min(4, #idx) do top[i] = string.format("%s=%.2f", cands[idx[i]].id, scores[idx[i]]) end
+		self.study(string.format("t=%d ctx=%d d=%d beh=%s dir=%s skill=%.2f | %s", o.t, k.c1, k.d, tostring(self.bmode),
+			self.dir and (self.dir.pref and "pref" or "other") or "-", self.skill, U.concat(top, " ")))
+	end
+	local rng = self.rng
+	if rng() < self.p.explore * (0.5 + 0.5 * (2 - self.skill)) then
+		local tot, w = 0, {}
+		for i, a in ipairs(cands) do
+			w[i] = (ATTACK[a.cat] and 1 or 0.5) * (a.cat == "super" and 0.3 or 1)
+			tot = tot + w[i]
+		end
+		local r = rng() * tot
+		for i = 1, #cands do r = r - w[i] if r <= 0 then return cands[i] end end
+		return cands[#cands]
+	end
+	local T = math.max(0.05, self.c.learning.temperature / self.skill)
+	local mx = -1e9
+	for i = 1, #scores do if scores[i] > mx then mx = scores[i] end end
+	local tot = 0
+	for i = 1, #scores do scores[i] = math.exp((scores[i] - mx) / T) tot = tot + scores[i] end
+	local r = rng() * tot
+	for i = 1, #cands do r = r - scores[i] if r <= 0 then return cands[i] end end
+	return cands[#cands]
+end
+
+-- ---------------------------------------------------------- execution
+function B:begin(a, o, k)
+	local me = o.me
+	self.exec = { a = a, i = 1, left = a.steps[1][2] }
+	self.last_use[a.id] = o.t
+	local h = self.hist
+	h[#h + 1] = a.id
+	while #h > self.c.antispam.history_window do table.remove(h, 1) end
+	self.same_streak = (self.last_dec == a.id) and (self.same_streak + 1) or 1
+	local lastcat = self.last_dec and self.byid[self.last_dec] and self.byid[self.last_dec].cat
+	self.throw_streak = (a.cat == "throw") and ((lastcat == "throw") and self.throw_streak + 1 or 1) or 0
+	self.last_dec = a.id
+	self.last_hit = false
+	if a.cat == "wait" or a.dir == -1 then -- remembered in case the round times out
+		local ps = self.passive
+		local e = { k = k, id = a.id }
+		if #ps < 60 then ps[#ps + 1] = e else ps[1 + math.floor(self.rng() * 60)] = e end
+	end
+	if ATTACK[a.cat] then
+		self.last_begin_t = o.t
+		self.rstat.atk = self.rstat.atk + 1
+		if a.cat == "throw" then self.rstat.thr = self.rstat.thr + 1 end
+	end
+	local total = 0
+	for _, st in ipairs(a.steps) do total = total + st[2] end
+	local rec = {
+		a = a, id = a.id, k = k, t0 = o.t, state0 = me.stateNo, ctrl0 = me.ctrl,
+		life0 = me.life, power0 = me.power, minpow = me.power,
+		sp0 = spacing(self, k.d), oback0 = o.opp.backEdge, mback0 = me.backEdge,
+		attack = ATTACK[a.cat] or false, started = false, hit = 0, guard = 0, dealt = 0, taken = 0,
+		expires = o.t + total + self.c.timing.eval_window, opp_air = false,
+		hv0 = self:hint_vals(me),
+	}
+	self.open[#self.open + 1] = rec
+	if self.logf then self.logf(string.format("t=%d %s ctx=%d d=%d", o.t, a.id, k.c1, k.d)) end
+end
+
+function B:run_exec()
+	local e = self.exec
+	local bits = e.a.steps[e.i][1]
+	e.left = e.left - 1
+	if e.left <= 0 then
+		e.i = e.i + 1
+		if e.i > #e.a.steps then
+			self.exec = nil
+			-- leftover directions in the command buffer would merge into the next input
+			local c = e.a.cat
+			if c == "special" or c == "super" or c == "throw" or e.a.id:find("dash", 1, true) then
+				self.next_t = math.max(self.next_t, self.now + self.c.timing.input_flush)
+			end
+		else e.left = e.a.steps[e.i][2] end
+	end
+	return bits
+end
+
+-- ---------------------------------------------------------- learning
+local function ema(old, new, a) if old == nil then return new end return old + a * (new - old) end
+
+function B:macro(id)
+	local m = self.p.macros[id]
+	if not m then m = { uses = 0, hits = 0, blocks = 0, whiffs = 0, tries = 0 } self.p.macros[id] = m end
+	return m
+end
+
+function B:finalize(rec, o)
+	local L, Rw = self.c.learning, self.c.rewards
+	local a, me = rec.a, o.me
+	local learn = self:learning_on()
+	local obs = rec.observed
+	local m = (learn and not obs) and self:macro(rec.id) or { uses = 0, hits = 0, blocks = 0, whiffs = 0, tries = 0 } -- frozen/observed: scratch copy
+	if learn then self.dirty = true end
+	if learn and not obs and a.cat ~= "wait" then m.uses = m.uses + 1 end
+	-- dead / alias detection (movelist-confirmed moves get three times the patience)
+	local lim = (a.ml or a.scan) and L.dead_move_tries * 3 or L.dead_move_tries
+	if rec.attack and rec.ctrl0 and learn and not obs then
+		-- A move that has EVER produced a state of its own can never be marked dead; aliases and
+		-- failures need repeated, uncontradicted evidence (one mistimed input proves nothing).
+		if rec.started then
+			local bm = a.base and self.p.macros[a.base]
+			if bm and bm.state and bm.state == rec.new_state and not a.user then
+				m.alias_n = (m.alias_n or 0) + 1
+				m.alias = a.base
+				if (m.ok or 0) == 0 and m.alias_n >= L.alias_tries then m.dead = true end
+			else
+				m.ok = (m.ok or 0) + 1
+				m.state = m.state or rec.new_state
+				m.tries, m.alias_n, m.dead = 0, 0, nil
+			end
+		elseif rec.taken == 0 then
+			m.tries = (m.tries or 0) + 1
+			if (m.ok or 0) == 0 and m.tries >= lim then m.dead = true end
+		end
+	end
+	local R = Rw.damage_dealt * rec.dealt - Rw.damage_taken * rec.taken
+	if rec.attack and rec.started and not obs then
+		local out = (rec.hit > 0) and "h" or (rec.guard > 0) and "b" or "w"
+		self:note_guard(out)
+		local rs = self.rstat
+		if out == "h" then rs.hit = rs.hit + 1 elseif out == "b" then rs.blk = rs.blk + 1 else rs.whf = rs.whf + 1 end
+		if out == "b" then m.chip = ema(m.chip, rec.dealt, 0.3) elseif out == "h" and m.chip then m.chip = m.chip * 0.97 end
+	end
+	if rec.attack and rec.started then
+		if rec.hit == 0 and rec.guard > 0 then R = R - Rw.blocked m.blocks = m.blocks + 1
+		elseif rec.hit == 0 then
+			R = R - Rw.whiff
+			m.whiffs = m.whiffs + 1
+			self.last_whiff[rec.id] = o.t
+			if a.cat == "super" then R = R - Rw.super_waste * ((m.cost or 1000) / self.c.resources.bar_size) end
+		end
+		if rec.hit > 0 then
+			m.hits = m.hits + 1
+			m.dmg = ema(m.dmg, rec.dealt, 0.2)
+			if rec.opp_air then m.air_hits = (m.air_hits or 0) + 1 end
+			if rec.hit_dist then
+				m.range = ema(m.range, rec.hit_dist, 0.25)
+				m.rsd = ema(m.rsd, math.abs(rec.hit_dist - m.range) + 15, 0.2)
+				m.rn = (m.rn or 0) + 1
+				if a.cat ~= "throw" then self.p.pref_dist = ema(self.p.pref_dist, rec.hit_dist, 0.05) end
+			end
+			if rec.hit_t then m.su = ema(m.su, rec.hit_t, 0.25) end
+			-- real throw reach: only when the throw itself came out (out of range, F+button is usually just a normal)
+			if a.cat == "throw" and rec.hit_dist and rec.new_state then
+				local bm = a.base and self.p.macros[a.base]
+				if not (bm and bm.state == rec.new_state) then
+					m.tr = ema(m.tr, rec.hit_dist, 0.3)
+					m.trn = math.min(99, (m.trn or 0) + 1)
+				end
+			end
+		end
+		if rec.hit > 1 then R = R + Rw.combo_bonus * (rec.hit - 1) end
+		if rec.ctrl_back_t and rec.hit == 0 then m.dur = ema(m.dur, rec.ctrl_back_t - rec.t0, 0.25) end
+		local cost = rec.power0 - rec.minpow
+		if cost > 50 then
+			m.cost = ema(m.cost, cost, 0.3)
+			if m.cost >= 0.9 * self.c.resources.bar_size then m.super = true end
+		end
+		local gain = me.power - rec.minpow
+		if gain > 0 and rec.hit > 0 then m.pg = ema(m.pg, gain, 0.2) end
+	elseif rec.attack and not rec.started and rec.ctrl0 then
+		R = R - 0.2
+	end
+	if rec.punished then R = R - Rw.punished end
+	R = R + Rw.position * (spacing(self, math.abs(o.dist)) - rec.sp0)
+	local push = (rec.oback0 - o.opp.backEdge) - (rec.mback0 - me.backEdge)
+	R = R + Rw.corner_push * U.clamp(push / 100, -1, 1)
+	local dp = (me.power - rec.power0) / math.max(1, me.powerMax)
+	if dp > 0 and a.cat ~= "super" then R = R + Rw.power_gain * math.min(1, dp * 3) end
+	R = R + Rw.hint * self:hint_delta(rec.hv0, self:hint_vals(me))
+	R = U.clamp(R, -3, 3)
+	rec.R = R
+	local connected = rec.hit > 0 or rec.taken > 0
+	if obs then
+		if rec.known then
+			self:update(rec.k, rec.id, R, 1, "human", connected)
+		elseif learn then -- a move we have not discovered ourselves: keep statistics only
+			local e = self.p.obs[rec.new_state]
+			if not e then e = { n = 0, hits = 0, dmg = 0, range = 0 } self.p.obs[rec.new_state] = e end
+			e.n, e.hits = e.n + 1, e.hits + (rec.hit > 0 and 1 or 0)
+			if rec.hit > 0 then e.dmg = ema(e.dmg, rec.dealt, 0.2) e.range = ema(e.range, rec.hit_dist or 0, 0.25) end
+			self.dirty = true
+		end
+		return
+	end
+	self:update(rec.k, rec.id, R, 1, "self", connected)
+	if rec.combo_prev then self:update_pair(rec.combo_prev, rec.id, R, rec.dealt) end
+	local tr = self.trail
+	tr[#tr + 1] = { k = rec.k, id = rec.id }
+	while #tr > L.credit_window do table.remove(tr, 1) end
+end
+
+-- cause: "ko", "timeout" or nil (unknown)
+function B:round_end(result, cause)
+	local L = self.c.learning
+	local p = self.p
+	self:combo_commit()
+	local rs = self.rstat or {}
+	self.last_round = { result = result, cause = cause or "?", atk = rs.atk or 0, hit = rs.hit or 0, blk = rs.blk or 0, whf = rs.whf or 0,
+		thr = rs.thr or 0, native = self.native_n, own = self.own_n, push = self:push_now() }
+	if self.observer then return end
+	if not self:learning_on() then self.trail = {} self.passive = {} return end
+	self.dirty = true
+	p.rounds = p.rounds + 1
+	if result == "win" then p.wins = p.wins + 1 end
+	if self.opp_p then
+		self.opp_p.rounds = self.opp_p.rounds + 1
+		if result == "win" then self.opp_p.wins = self.opp_p.wins + 1 end
+	end
+	local op = self.opp_p
+	if cause == "timeout" then
+		-- the clock ran out: lean harder into attacking from now on, and devalue the waiting/backing off of this round
+		p.timeouts = (p.timeouts or 0) + 1
+		local ad = L.timeout_adapt
+		p.push = math.min(0.5, (p.push or 0) + ad)
+		if op then op.push, op.to = math.min(0.5, (op.push or 0) + ad), (op.to or 0) + 1 end
+		if L.timeout_penalty > 0 then
+			for _, t in ipairs(self.passive) do self:update(t.k, t.id, -L.timeout_penalty, 0.5) end
+		end
+	elseif cause == "ko" then
+		p.kos = (p.kos or 0) + 1
+		local ad = L.timeout_adapt * 0.25
+		p.push = math.max(0, (p.push or 0) - ad)
+		if op then op.push = math.max(0, (op.push or 0) - ad) end
+	end
+	self.passive = {}
+	local bonus = (result == "win") and L.round_win_bonus or (result == "loss") and -L.round_loss_penalty or 0
+	if cause == "timeout" and bonus > 0 then bonus = bonus * 0.5 end -- a win on time is only half a success
+	if bonus ~= 0 then
+		local n = #self.trail
+		for i = n, 1, -1 do
+			local t = self.trail[i]
+			self:update(t.k, t.id, bonus, 0.8 ^ (n - i) * 0.5)
+		end
+	end
+	self.trail = {}
+end
+
+-- ---------------------------------------------------------- observation
+function B:observe(o, k)
+	local me, op = o.me, o.opp
+	local prev = self.prev
+	local now = o.t
+	local L = self.c.learning
+	local newest_atk, newest_any
+	for i = #self.open, 1, -1 do
+		local r = self.open[i]
+		newest_any = newest_any or r
+		if r.attack and not newest_atk and now - r.t0 <= self.c.timing.eval_window + 20 then newest_atk = r end
+	end
+	-- movement of pending records
+	for _, r in ipairs(self.open) do
+		if me.power < r.minpow and now - r.t0 <= 20 then r.minpow = me.power end
+		if r.attack and not r.started and now - r.t0 <= self.c.timing.exec_timeout + #r.a.steps * 6 then
+			if me.stateNo ~= r.state0 and (me.moveType == "A" or math.abs(me.power - r.power0) > 20
+				or (me.stateNo >= 200 and me.stateNo < 5000)) then
+				r.started, r.new_state, r.start_t = true, me.stateNo, now
+			end
+		end
+		if r.started and not r.ctrl_back_t and me.ctrl and now > r.start_t + 2 then r.ctrl_back_t = now end
+	end
+	if prev then
+		local dealt = math.max(0, prev.oplife - op.life)
+		local taken = math.max(0, prev.mylife - me.life)
+		if me.moveHit > 0 and (prev.moveHit == 0 or me.moveHit < prev.moveHit) and newest_atk then
+			local r = newest_atk
+			r.hit = r.hit + 1
+			r.hit_t = r.hit_t or (now - (r.start_t or r.t0))
+			r.hit_dist = r.hit_dist or k.d
+			r.opp_air = r.opp_air or op.stateType == "A"
+			r.expires = now + self.c.timing.eval_window
+			self.last_hit = true
+			self:combo_hit(r, now)
+		elseif me.moveGuarded > 0 and (prev.moveGuarded == 0 or me.moveGuarded < prev.moveGuarded) and newest_atk then
+			newest_atk.guard = newest_atk.guard + 1
+			newest_atk.expires = now + self.c.timing.eval_window
+			self.last_blocked[newest_atk.id] = now
+		end
+		if dealt > 0 and newest_atk and me.moveContact > 0 then
+			newest_atk.dealt = newest_atk.dealt + dealt / math.max(1, op.lifeMax)
+			if self.combo then self.combo.dmg = (self.combo.dmg or 0) + dealt / math.max(1, op.lifeMax) end
+		end
+		if taken > 0 and newest_any then
+			newest_any.taken = newest_any.taken + taken / math.max(1, me.lifeMax)
+			if newest_any.attack and newest_any.hit == 0 then newest_any.punished = true end
+			if self.opp_p and op.moveType == "A" then
+				local rg = self.opp_p.range
+				rg[op.stateNo] = ema(rg[op.stateNo], k.d, 0.3)
+			end
+		end
+		-- opponent whiff tracking
+		if op.moveType == "A" and prev.opmove ~= "A" then self.opp_atk = { sn = op.stateNo, contact = false, t = now } end
+		if self.opp_atk then
+			if op.moveContact > 0 or taken > 0 then self.opp_atk.contact = true end
+			if op.moveType ~= "A" then
+				if not self.opp_atk.contact then
+					self.whiff_until = now + self.c.timing.whiff_punish_window
+					if self.opp_p then
+						local w = self.opp_p.whiff[self.opp_atk.sn] or 0
+						self.opp_p.whiff[self.opp_atk.sn] = w + 1
+					end
+				end
+				self.opp_atk = nil
+			elseif not self.opp_atk.contact and self.opp_p then
+				local rg = self.opp_p.range[self.opp_atk.sn]
+				if rg and k.d > rg + 20 then self.whiff_until = now + self.c.timing.whiff_punish_window end
+			end
+		end
+	end
+	self.prev = { oplife = op.life, mylife = me.life, moveHit = me.moveHit, moveGuarded = me.moveGuarded, opmove = op.moveType }
+	-- finalize expired records
+	local keep = {}
+	for _, r in ipairs(self.open) do
+		if now >= r.expires then
+			self:finalize(r, o)
+		else keep[#keep + 1] = r end
+	end
+	self.open = keep
+	self:combo_tick(now, op)
+end
+
+-- ---------------------------------------------------------- combo book / hints / standoff / imitation
+function B:combo_hit(r, now)
+	if self.c.combos.enabled ~= 1 or r.observed then return end
+	local cb = self.combo
+	if not cb or now - cb.last_t > 50 then cb = { seq = {}, hits = 0, last_t = now, dmg = 0 } self.combo = cb end
+	cb.hits, cb.last_t = cb.hits + 1, now
+	if not r.in_combo then
+		r.in_combo = true
+		if #cb.seq >= 1 then r.combo_prev = cb.seq[#cb.seq] end
+		if #cb.seq < self.c.combos.max_seq then cb.seq[#cb.seq + 1] = r.id end
+	end
+end
+
+function B:combo_tick(now, op)
+	local cb = self.combo
+	if cb and (now - cb.last_t > 50 or (op.moveType ~= "H" and now - cb.last_t > 20)) then self:combo_commit() end
+end
+
+function B:combo_commit()
+	local cb = self.combo
+	self.combo = nil
+	if not cb or not self:learning_on() or self.observer then return end
+	local CB = self.c.combos
+	if cb.hits >= CB.min_hits and #cb.seq >= 2 then
+		local key = U.concat(cb.seq, ">")
+		local r = self.p.routes[key]
+		if not r then r = { hits = 0, seen = 0, dmg = 0 } self.p.routes[key] = r end
+		r.hits, r.seen, r.dmg = math.max(r.hits, cb.hits), r.seen + 1, ema(r.dmg, cb.dmg or 0, 0.3)
+		self.dirty = true
+	end
+end
+
+function B:update_pair(prev, id, r, dmg)
+	if not self:learning_on() or self.c.combos.enabled ~= 1 then return end
+	local row = self.p.pairs[prev]
+	if not row then row = {} self.p.pairs[prev] = row end
+	local e = row[id]
+	if not e then e = { q = 0, n = 0, dmg = 0 } row[id] = e end
+	e.q = e.q + math.max(0.06, self.c.learning.learning_rate / math.sqrt(1 + e.n * 0.25)) * (r - e.q)
+	e.n, e.dmg = e.n + 1, ema(e.dmg, dmg or 0, 0.2)
+	self.dirty = true
+end
+
+local function hint_shape(h, v)
+	v = math.max(0, v or 0)
+	local cap = h.cap
+	local x = cap and math.min(v, cap) or v
+	if cap and cap > 0 then
+		if h.curve == "diminish" then x = cap * (1 - (1 - x / cap) ^ 2)
+		elseif h.curve == "accelerate" then x = cap * (x / cap) ^ 2 end
+	end
+	return (h.weight or 1) * x
+end
+
+function B:hint_vals(me)
+	if #self.hints == 0 or not me.vars then return nil end
+	local t = {}
+	for i, h in ipairs(self.hints) do t[i] = me.vars[h.kind .. h.idx] or 0 end
+	return t
+end
+
+function B:hint_delta(v0, v1)
+	if not v0 or not v1 then return 0 end
+	local d = 0
+	for i, h in ipairs(self.hints) do
+		local a, b = v0[i] or 0, v1[i] or 0
+		d = d + hint_shape(h, b) - hint_shape(h, a)
+		if h.threshold and a < h.threshold and b >= h.threshold then d = d + (h.bonus or 0) end
+	end
+	return d
+end
+
+-- A standoff = no real damage for a while. Blocked attacks, whiffs and small chip do not count as progress
+-- (a fight where everything is blocked is still a standoff). Start pushing, then forbid waiting.
+-- The round timer adds urgency of its own, so rounds end in KOs rather than time-outs.
+function B:track_stalemate(o)
+	local SC = self.c.stalemate
+	self.urgency = 0
+	if SC.enabled ~= 1 then self.stall, self.stall_level, self.escape = 0, 0, false return end
+	local me, op = o.me, o.opp
+	local lm, lo = me.life / math.max(1, me.lifeMax), op.life / math.max(1, op.lifeMax)
+	local pr = self.prog
+	if not pr or lm > pr.me + 0.02 or lo > pr.op + 0.02 then -- first tick, new round, or life regained
+		pr = { me = lm, op = lo }
+		self.prog, self.stall = pr, 0
+	end
+	if (pr.me - lm) + (pr.op - lo) >= SC.progress_damage then
+		pr.me, pr.op, self.stall = lm, lo, 0
+	else
+		self.stall = self.stall + 1
+	end
+	local push = self:push_now()
+	local start = SC.seconds * 60 * (1 - 0.5 * push)
+	local esc = SC.escape_seconds * 60 * (1 - 0.5 * push)
+	local lv = (self.stall > start) and U.clamp((self.stall - start) / math.max(1, esc - start), 0.15, 1) or 0
+	local u = 0
+	local tl = o.timeLeft
+	if type(tl) == "number" and tl >= 0 and SC.timer_urgency_seconds > 0 then
+		u = U.clamp(1 - tl / (SC.timer_urgency_seconds * 60), 0, 1) * SC.timer_urgency_strength
+		if SC.leader_plays_safe == 1 and lm > lo + 0.1 then u = 0 end
+	end
+	self.urgency = u
+	self.stall_level = math.max(lv, math.min(1, u))
+	self.escape = self.stall >= esc or u >= 0.6
+end
+
+-- Outcome of each of our attacks ("h" hit, "b" blocked, "w" whiff): recent ones decide whether the opponent is a turtle.
+function B:note_guard(out)
+	local g = self.guardlog
+	g[#g + 1] = out
+	while #g > self.c.guard.turtle_window do table.remove(g, 1) end
+	local o = self.opp_p
+	if o and out ~= "w" and self:learning_on() then
+		o.gb = ema(o.gb, out == "b" and 1 or 0, 0.1)
+		o.gn = math.min(999, (o.gn or 0) + 1)
+	end
+end
+
+-- 0..1: how much the opponent is just blocking everything (behaviour, earlier matches, or Ikemen's Auto Guard).
+function B:track_turtle(o, k)
+	local G = self.c.guard
+	local h, b = 0, 0
+	for _, x in ipairs(self.guardlog) do if x == "h" then h = h + 1 elseif x == "b" then b = b + 1 end end
+	local tl = 0
+	if h + b >= 3 then
+		local r = b / (h + b)
+		if r >= G.turtle_block_ratio then tl = U.clamp(0.5 + 0.5 * (r - G.turtle_block_ratio) / math.max(0.05, 1 - G.turtle_block_ratio), 0, 1) end
+	end
+	local op = self.opp_p
+	if op and (op.gn or 0) >= 8 and (op.gb or 0) >= G.turtle_block_ratio then tl = math.max(tl, 0.5) end
+	local ag = G.autoguard
+	if ag == "on" or (ag == "auto" and (o.opp.autoguard == true or o.autoguard == true)) then tl = math.max(tl, 0.6) end
+	if self.stall_level > 0.5 and b > h then tl = math.max(tl, 0.4) end
+	self.turtle = tl
+	if tl > 0 and (not self.reach_t or o.t - self.reach_t > 120) then
+		self.reach_t = o.t
+		local best
+		for _, a in ipairs(self.actions) do
+			local m = a.cat == "throw" and self.p.macros[a.id]
+			if m and not m.dead and m.tr and (m.trn or 0) >= 2 then
+				local r = m.tr + 6
+				if not best or r > best then best = r end
+			end
+		end
+		self.throw_reach = best and U.clamp(best, 8, self.c.positioning.close_dist) or nil
+	end
+	if self.prev_oc == 6 and k.oc ~= 6 then self.op_guard_end = o.t end
+	self.prev_oc = k.oc
+end
+
+-- Reverse map  stateNo -> macro id  from what this character has already shown us (used by the observer).
+function B:state_map()
+	if self.sti then return self.sti end
+	local t = {}
+	for id, m in pairs(self.p.macros) do
+		if m.state and not m.dead and not id:find("^air_") then
+			local cur = t[m.state]
+			if not cur or #id < #cur then t[m.state] = id end
+		end
+	end
+	self.sti = t
+	return t
+end
+
+-- Human-controlled character: watch its moves and learn from them (imitation).
+function B:tick_observer(o)
+	if o.roundState ~= 2 then
+		if #self.open > 0 or self.prev then self:reset_round() end
+		return
+	end
+	local me = o.me
+	self.now = o.t
+	local k = self:context(o)
+	self:observe(o, k)
+	local pv = self.obs_prev
+	if pv and me.stateNo ~= pv.sn and me.moveType == "A" and pv.mt ~= "A" and me.stateType ~= "L" then
+		local id = self:state_map()[me.stateNo]
+		local a = id and self.byid[id]
+		local known = a ~= nil
+		if not a then a = { id = "obs_" .. me.stateNo, cat = "normal", steps = {}, stance = {} } end
+		self.open[#self.open + 1] = {
+			a = a, id = a.id, k = k, t0 = o.t, state0 = pv.sn, ctrl0 = true, life0 = me.life, power0 = me.power, minpow = me.power,
+			sp0 = spacing(self, k.d), oback0 = o.opp.backEdge, mback0 = me.backEdge, attack = true, started = true,
+			new_state = me.stateNo, start_t = o.t, hit = 0, guard = 0, dealt = 0, taken = 0, observed = true, known = known,
+			expires = o.t + self.c.timing.eval_window + 6, opp_air = false, hv0 = self:hint_vals(me),
+		}
+	end
+	self.obs_prev = { sn = me.stateNo, mt = me.moveType }
+end
+
+-- ---------------------------------------------------------- defense
+function B:defend(o, k)
+	local me, op, D = o.me, o.opp, self.c.defense
+	local now = o.t
+	local threat = op.moveType == "A" and (me.inGuardDist or k.d < self.c.positioning.close_dist * 1.2)
+	if threat and not self.threat then
+		self.threat_t0 = now
+		self.threat_contact = false
+		self.block_ok = self.rng() < D.block_skill * self.skill
+	end
+	if threat and (me.moveType == "H" or (me.stateNo >= 120 and me.stateNo <= 159)) then self.threat_contact = true end
+	if threat and self.block_ok and not self.threat_contact and now - (self.threat_t0 or now) > self.c.guard.max_block_frames then
+		self.block_ok = false -- a shield, stance or long taunt that never reaches us: stop turtling and act
+	end
+	self.threat = threat
+	if threat then self.block_until = now + D.block_hold_extra end
+	local grounded = me.stateType == "S" or me.stateType == "C"
+	if self.block_ok and grounded and me.moveType ~= "H" and (me.ctrl or not self.exec)
+		and now >= (self.threat_t0 or 0) + math.floor(self.c.timing.reaction_frames / self.skill)
+		and now <= self.block_until and me.moveType ~= "A" then
+		local bits = BIT.B
+		local gf = op.guardflag or ""
+		local low = gf:find("L", 1, true) and not (gf:find("H", 1, true) or gf:find("M", 1, true))
+		if D.crouch_block_logic == 1 then
+			if low then bits = bits + BIT.D
+			elseif not gf:find("L", 1, true) and not gf:find("M", 1, true) and gf ~= "" then -- high only: stand
+			elseif gf == "" and op.stateType == "C" then bits = bits + BIT.D end
+		end
+		return bits
+	end
+	return nil
+end
+
+-- ---------------------------------------------------------- main tick
+-- o = { t, roundState, dist, me = {...}, opp = {...} }  ->  bits, recover
+function B:tick(o)
+	if o.roundState ~= 2 then
+		if self.exec or #self.open > 0 or self.prev then self:reset_round() end
+		return 0, false
+	end
+	local me = o.me
+	self.now = o.t
+	local k = self:context(o)
+	self:observe(o, k)
+	self:model_sample(o, k)
+	self:track_stalemate(o)
+	self:track_turtle(o, k)
+	-- attacks that start without being asked for = the character's own built-in AI at work (see NativeAI.mode)
+	if me.moveType == "A" and self.prev_mt and self.prev_mt ~= "A" and me.stateType ~= "L" then
+		if self.exec or (self.last_begin_t and o.t - self.last_begin_t <= 25) then self.own_n = self.own_n + 1 else self.native_n = self.native_n + 1 end
+	end
+	self.prev_mt = me.moveType
+	local dd = self:director(o)
+	self.skill = self.skill_base * (dd and dd.skill_mult or 1)
+
+	local recover = false
+	if self.c.defense.auto_recovery == 1 and me.canRecover and me.moveType == "H" then
+		if self.recover_roll == nil then self.recover_roll = self.rng() < self.c.defense.recovery_skill * self.skill end
+		recover = self.recover_roll
+	else self.recover_roll = nil end
+
+	if me.moveType == "H" or me.stateType == "L" then
+		self.exec = nil
+		return 0, recover
+	end
+
+	local blk = self:defend(o, k)
+	if blk then
+		if self.exec and (self.exec.a.cat == "move" or self.exec.a.cat == "wait" or self.exec.a.cat == "jump") then self.exec = nil end
+		if not self.exec then return blk, recover end
+	end
+
+	if self.exec then return self:run_exec(), recover end
+
+	local cancel = self.c.timing.combo_cancel == 1 and me.moveType == "A" and (me.moveHit > 0 or me.moveGuarded > 0)
+	if (me.ctrl or cancel) and o.t >= self.next_t and k.st > 0 then
+		local a = self:choose(o, k, (not me.ctrl) and "cancel" or nil)
+		if a then
+			self:begin(a, o, k)
+			self.next_t = o.t + math.max(1, math.floor(self.c.timing.decision_interval / self.skill))
+			return self:run_exec(), recover
+		end
+	end
+	return 0, recover
+end
+
+-- ---------------------------------------------------------- character scan
+-- scan = result of scan.load(): the character's real commands, costs, reach and cancel routes (tools/aai_scan.py).
+-- Moves that match a built-in input are confirmed (and get priors); unknown ones are added. With enough
+-- information the blind input guesses are dropped, so nothing is wasted trying moves the character does not have.
+function B:set_scan(scan)
+	local cfg = self.c.scan
+	local info = { listed = 0, matched = 0, added = 0, pruned = 0, edges = 0, strict = false }
+	self.scan_info, self.scan_edges = info, nil
+	if not scan or cfg.use_scan ~= 1 or #scan.moves == 0 then return end
+	local T, bar = self.c.timing, self.c.resources.bar_size
+	local front = (scan.meta and scan.meta.front) or 16
+	local sigs = {}
+	for _, a in ipairs(self.actions) do
+		if ATTACK[a.cat] then sigs[ML.signature(a.steps) .. ((a.stance[3] and not a.stance[1] and not a.stance[2]) and "A" or "G")] = a end
+	end
+	local nattack, nspecial = 0, 0
+	for _, mv in ipairs(scan.moves) do
+		local steps = SC.steps(mv.raw, T.motion_hold, T.button_hold)
+		local key = ML.signature(steps) .. ((mv.stanceset[3] and not mv.stanceset[1] and not mv.stanceset[2]) and "A" or "G")
+		local a = sigs[key]
+		if a then
+			info.matched = info.matched + 1
+		elseif not self.byid[mv.id] then
+			a = { id = mv.id, cat = mv.cat, steps = steps, stance = {}, name = mv.cmd }
+			self.actions[#self.actions + 1] = a
+			self.byid[a.id] = a
+			sigs[key] = a
+			info.added = info.added + 1
+		end
+		if a then
+			a.scan = true
+			if mv.cat == "super" or mv.cat == "throw" then a.cat = mv.cat end
+			for k in pairs(mv.stanceset) do a.stance[k] = true end
+			if mv.co == 0 then a.cancel_only, a.scan_neutral = nil, true
+			elseif not a.scan_neutral then a.cancel_only = true end
+			info.listed = info.listed + 1
+			nattack = nattack + 1
+			if mv.cat == "special" or mv.cat == "super" then nspecial = nspecial + 1 end
+			-- priors (only where nothing has been measured yet)
+			local m = self:macro(a.id)
+			m.state = m.state or mv.state
+			if mv.cost > 0 then m.cost = m.cost or mv.cost end
+			if mv.cat == "super" or mv.cost >= 0.9 * bar then m.super = true end
+			if mv.dmg and mv.dmg > 0 then m.dmg = m.dmg or mv.dmg end
+			if mv.su then m.su = m.su or mv.su end
+			if mv.total and mv.total > 0 then m.dur = m.dur or mv.total end
+			if mv.gain and mv.gain > 0 then m.pg = m.pg or mv.gain end
+			if mv.aa == 1 then m.aa = 1 end
+			if mv.proj == 1 then m.proj = 1 end
+			if not m.rn then
+				if mv.proj == 1 then m.range, m.rsd, m.rn = 200, 140, 2
+				elseif mv.rf then
+					local gap = math.max(15, mv.rf - front + 12)
+					m.range, m.rsd, m.rn = 0.6 * gap, 0.35 * gap + 10, 2
+				end
+			end
+		end
+	end
+	local mode = cfg.mode
+	local strict = (mode == "strict") or (mode == "auto" and nattack >= 6 and nspecial >= 1)
+	if strict then
+		local keep = {}
+		for _, a in ipairs(self.actions) do
+			if ATTACK[a.cat] and not a.scan and not a.ml and not a.user then
+				info.pruned = info.pruned + 1
+				self.byid[a.id] = nil
+			else keep[#keep + 1] = a end
+		end
+		self.actions, info.strict = keep, true
+	end
+	self.sti = nil
+	if cfg.restrict_cancels == 1 and next(scan.edges) then self.scan_edges = scan.edges end
+	-- cancel routes become starting values for the follow-up table
+	if self.c.combos.enabled == 1 and self:learning_on() then
+		local sid = {}
+		for _, a in ipairs(self.actions) do
+			local m = self.p.macros[a.id]
+			if a.scan and m and m.state and not sid[m.state] then sid[m.state] = a.id end
+		end
+		for fr, row in pairs(scan.edges) do
+			if fr ~= -1 then
+				for to in pairs(row) do
+					local fid, tid = sid[fr], sid[to]
+					if fid and tid and fid ~= tid then
+						local pr = self.p.pairs[fid]
+						if not pr then pr = {} self.p.pairs[fid] = pr end
+						if not pr[tid] then pr[tid] = { q = 0.5, n = 3, dmg = 0 } info.edges = info.edges + 1 end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- ---------------------------------------------------------- movelist
+-- parsed = result of movelist.parse(). Moves it lists that match a built-in macro
+-- confirm that macro; unknown ones are added. mode "strict" drops the blind guesses.
+function B:set_movelist(parsed)
+	local cfg = self.c.movelist
+	local info = { listed = 0, matched = 0, added = 0, unusable = 0, pruned = 0 }
+	self.ml_info = info
+	if not parsed or cfg.use_movelist ~= 1 then return end
+	info.unusable = #parsed.unsupported
+	info.listed = #parsed.moves
+	if info.listed == 0 then return end
+	local sigs = {}
+	for _, a in ipairs(self.actions) do
+		if ATTACK[a.cat] then sigs[ML.signature(a.steps) .. (a.stance[3] and "A" or "G")] = a end
+	end
+	for _, mv in ipairs(parsed.moves) do
+		local key = ML.signature(mv.steps) .. (mv.air and "A" or "G")
+		local ex = sigs[key]
+		if ex then
+			ex.ml = true
+			if mv.cat == "super" then ex.cat = "super" end
+			info.matched = info.matched + 1
+		elseif not self.byid[mv.id] then
+			local a = { id = mv.id, cat = mv.cat, steps = mv.steps, ml = true, name = mv.name,
+				stance = mv.air and { [3] = true } or { [1] = true } }
+			self.actions[#self.actions + 1] = a
+			self.byid[a.id] = a
+			sigs[key] = a
+			info.added = info.added + 1
+		end
+	end
+	if cfg.mode == "strict" then
+		local keep = {}
+		for _, a in ipairs(self.actions) do
+			local blind = (a.cat == "special" or a.cat == "super" or a.cat == "throw") and not a.ml and not a.user
+			if blind then info.pruned = info.pruned + 1 self.byid[a.id] = nil else keep[#keep + 1] = a end
+		end
+		self.actions = keep
+	end
+end
+
+function B:status_line()
+	local tot = self.native_n + self.own_n
+	return string.format("skill=%s(%.2f) behavior=%s algorithm=%s matches=%d rounds=%d timeouts=%d push=%.2f dirty=%s frozen=%s scan=%s%s%s",
+		tostring(self.c.skill_name), self.skill_base, tostring(self.c.behavior.mode), tostring(self.c.learning.algorithm),
+		self.p.matches or 0, self.p.rounds or 0, self.p.timeouts or 0, self:push_now(), tostring(self.dirty), tostring(self.frozen),
+		(self.scan_info and self.scan_info.listed > 0) and (self.scan_info.listed .. " moves") or "none (run the character scan)",
+		(not self.observer and tot >= 5 and self.native_n > 0) and string.format(" built-in-AI-attacks=%d/%d", self.native_n, tot) or "",
+		self.observer and (self.native_mode and " NATIVE AI (watching)" or " OBSERVER") or "")
+end
+
+-- ---------------------------------------------------------- reporting
+function B:report()
+	local lines = {}
+	local p = self.p
+	lines[#lines + 1] = string.format("Adaptive AI profile: %s [%s]", tostring(p.name), tostring(p.key or "?"))
+	if self.scan_info and self.scan_info.listed > 0 then
+		local i = self.scan_info
+		lines[#lines + 1] = string.format("character scan: %d moves (%d matched built-in inputs, %d added), %s, %d cancel routes seeded",
+			i.listed, i.matched, i.added, i.strict and (i.pruned .. " blind guesses dropped") or "blind guesses kept", i.edges)
+	end
+	if self.ml_info and self.ml_info.listed > 0 then
+		local i = self.ml_info
+		lines[#lines + 1] = string.format("movelist: %d moves listed, %d matched built-in inputs, %d added, %d unusable, %d blind guesses dropped",
+			i.listed, i.matched, i.added, i.unusable, i.pruned)
+	end
+	lines[#lines + 1] = string.format("matches=%d rounds=%d wins=%d exploration=%.3f preferred_range=%s",
+		p.matches, p.rounds, p.wins, p.explore, p.pref_dist and string.format("%.0f", p.pref_dist) or "?")
+	lines[#lines + 1] = string.format("rounds ended by KO=%d  by time-out=%d  learned extra aggression=%.2f", p.kos or 0, p.timeouts or 0, p.push or 0)
+	local ids = {}
+	for id, m in pairs(p.macros) do ids[#ids + 1] = id end
+	table.sort(ids)
+	lines[#lines + 1] = "-- discovered moves (id uses hit/block/whiff range startup cost state)"
+	for _, id in ipairs(ids) do
+		local m = p.macros[id]
+		if m.dead then
+			lines[#lines + 1] = string.format("%-14s DEAD%s", id, m.alias and (" (same as " .. m.alias .. ")") or "")
+		elseif m.uses > 0 or self.byid[id] and self.byid[id].ml then
+			lines[#lines + 1] = string.format("%-14s uses=%d h/b/w=%d/%d/%d range=%s su=%s cost=%s state=%s", id, m.uses, m.hits, m.blocks, m.whiffs,
+				m.range and string.format("%.0f", m.range) or "-", m.su and string.format("%.0f", m.su) or "-",
+				m.cost and string.format("%.0f", m.cost) or "-", tostring(m.state or "-"))
+		end
+	end
+	if next(p.routes) then
+		local arr = {}
+		for key, r in pairs(p.routes) do arr[#arr + 1] = { key, r } end
+		table.sort(arr, function(x, y) return (x[2].seen * x[2].hits) > (y[2].seen * y[2].hits) end)
+		lines[#lines + 1] = "-- combo routes (best first)  hits / times seen / avg damage"
+		for i = 1, math.min(8, #arr) do
+			lines[#lines + 1] = string.format("%-44s %d / %d / %.0f%%", arr[i][1]:gsub(">", " > "), arr[i][2].hits, arr[i][2].seen, arr[i][2].dmg * 100)
+		end
+	end
+	if #self.hints > 0 then
+		local hs = {}
+		for i, h in ipairs(self.hints) do hs[i] = string.format("%s(%d) weight=%s", h.kind, h.idx, tostring(h.weight)) end
+		lines[#lines + 1] = "-- resource hints: " .. U.concat(hs, ", ")
+	end
+	if next(p.obs) then
+		local arr = {}
+		for sn, e in pairs(p.obs) do arr[#arr + 1] = { sn, e } end
+		table.sort(arr, function(x, y) return x[2].n > y[2].n end)
+		lines[#lines + 1] = "-- moves seen from human-controlled play that are not discovered yet (state n hits)"
+		for i = 1, math.min(8, #arr) do lines[#lines + 1] = string.format("state %-6s %d / %d", tostring(arr[i][1]), arr[i][2].n, arr[i][2].hits) end
+	end
+	lines[#lines + 1] = "-- opponents (rounds / wins)"
+	for name, o in pairs(p.opp) do
+		lines[#lines + 1] = string.format("%-20s %d / %d%s%s", name, o.rounds, o.wins,
+			(o.to or 0) > 0 and string.format("   time-outs %d", o.to) or "",
+			((o.gn or 0) >= 8) and string.format("   blocks %d%% of attacks", math.floor((o.gb or 0) * 100 + 0.5)) or "")
+	end
+	return U.concat(lines, "\n") .. "\n"
+end
+
+return B
