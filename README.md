@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.4)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.6)
  
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -115,6 +115,17 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
  
 ## Upgrading
+### To v3.6
+**Rescan your characters**, at least the KOF-style ones (Vans' characters and others with an input buffer helper). Before
+v3.6 the scanner found few or no moves for them, so the AI had little more than jumping, blocking and basic buttons to learn
+from. Nothing else changes; profiles and settings carry over.
+ 
+### To v3.5
+**Rescan your characters** (Roster tab -> untick "only characters without a scan" -> *Scan all*, or
+`python tools/aai_scan.py "path/to/Ikemen GO"`). Old scans keep working and their inputs are corrected when loaded, but only a
+new scan picks up the full version of commands defined more than once, supers that span several states, and State -1 entries
+kept in `.st` files.
+ 
 ### To v3.4
 Balance is **on by default** (`Balance.mode = auto`, `Balance.damage = 0.25`). Ratings start at average, so nothing changes
 until characters have fought; run a few Simulate batches (or *Estimate balance from scans* on the Roster tab) for a head start.
@@ -154,7 +165,8 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
 ## Tests
 `tests/run_all.sh`. Python tests need `pip install lupa pillow`; the GUI test needs python3-tk and xvfb.
 * `test_engine.py` (engine end-to-end), `test_features.py` (33), `test_scan.py` (27), `test_mod_features.py` (18),
-  `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
+  `test_scan_inputs.py` (14: exact scanned inputs, duplicate commands, multi-state supers, one move across scan/movelist,
+  head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_gui.py` (47),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
 * **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
@@ -175,6 +187,8 @@ checked against the engine source and the Lua code against the same VM, but trea
 smoke test. Unconfirmed: Random Test and watch menus, real characters' movelists (formats vary), how complete the scan is on
 unusual characters (it is regex based and the simulator's scan is perfect by construction), and `StateDef -4` compiling in
 your build (it mirrors the engine's own `training.zss`).
+* v3.6: input buffers were checked on LB Chizuru's files (34 moves found, with the inputs her command file expects) and on a
+  synthetic test character, not in a running game.
 * v3.4: `AttackMulSet` behaviour was checked in the Ikemen GO source (the multiplier resets to 1 every round and the
   character's `[Data] attack` is applied separately, so the handicap does not erase it), not in a running game.
 * v3.3: the `NoAILevel`/`NoAICheat` flags and `gameOption("Options.AutoGuard")` exist in current Ikemen GO source, but which
@@ -186,6 +200,53 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
  
 ## Changelog
+ 
+### v3.6 - characters with an input buffer (first character-specific report: LB Chizuru by Vans)
+A user reported that LB Chizuru learned very slowly and only jumped, blocked high and pressed a button now and then. The
+cause was the scanner, not the learning: it found **0 moves** for her (now 34).
+* **Input buffers.** Many KOF-style characters do not check `command = "qcf_x"` in State -1. A helper reads the commands and
+  keeps them in variables, and the moves check those (`helper(10371), var(21)` for the motion, `var(0)` for the button,
+  `var(17)` for "both punches", `sysvar(1) & 8` for "down is held"). The scanner now reads the helper's `VarSet`s to see
+  which command sets which variable, and turns a move's variables back into real inputs: motion, then button(s), with a held
+  direction pressed together with the button. Cross-up mirror triggers (`p2dist X < 0`), tag-partner commands and
+  release-only checks are skipped. This is generic, not a Chizuru patch.
+* **`[State N, label]` headers.** A controller belongs to the Statedef above it; the number in its header is only a label
+  (Chizuru's files copy headers like `[State 205, 1]` into Statedef 200). The scanner went by the label and lost most HitDefs.
+* **State numbers given as expressions**: `ifelse(p2bodydist x <= 22, 205, 200)` (close/far normals; the default 200 is used),
+  `1120 + (var(23) * 10)` and `stateno + 1`.
+* **`cond(AILevel..., a, b)` / `ifelse(AILevel..., a, b)`**: the scanner takes the branch a human player uses.
+* **Throws**: a blockable hit that only sends the opponent into a custom get-hit state (sweeps, knockdowns) is no longer
+  counted as a throw.
+* **Inputs switched off while AILevel is on.** Some characters ignore their own inputs while their AI level is above 0
+  (`!AILevel || ...` on every move). The scan notes it (`ag=1`), and the engine then silences the built-in AI for that
+  character even with `NativeAI.mode = keep`; otherwise the adaptive AI's inputs would do nothing. With the default
+  (`suppress`) this was already the case.
+* Moves found through a buffer get readable names (`sc_qcf_x`, `sc_2qcf_xy`, `sc_down_a`).
+ 
+### v3.5 - exact inputs, multi-state supers, faster start
+From user reports on real characters:
+* **Commands defined more than once** (a full motion plus easier shortcuts, which MUGEN allows) were scanned as the *last*
+  definition, often the shortcut: a half-circle could show up as `D, B, x`. The scanner now keeps the full version, which is
+  also what the movelist shows.
+* **No more added inputs.** After a motion the button used to be pressed together with the motion's last direction
+  (`~D, DF, F, x` became `..., F+x`, and `D, D, x` became `D, D, D+x`, which can make a character crouch and get a different
+  move). Buttons are now pressed exactly as the command says; a direction goes with the button only when the command asks for
+  it (`F+x`, or a held `/F`). Old scans are corrected the same way when they load.
+* **Repeated directions** (`D, D, x`) were sent as one long press, so such moves never came out. A short release now goes
+  between them.
+* **Supers that span several states** (a pause/flash state that changes into the state that hits, typical for level 3s) were
+  discarded as "not an attack". The scanner now follows `ChangeState` chains (and helpers in them), taking damage and reach from
+  the state that hits and adding the pause to the startup. `[Statedef -1]` blocks in `.st`/`.cns` files are read too, not only
+  the `.cmd`.
+* **One move, however it was found.** Moves from the scan, `movelist.dat` and the built-in motions were compared including hold
+  lengths and the added direction, so the same move often counted as two and its learning was split between them. They are now
+  compared by the inputs themselves (a charge counts as a charge whatever its length).
+* **Head start for new characters** (`Scan.prior_weight`, 0.6): until a scanned move has been tried a few times, the AI judges
+  it by its scanned damage and reach instead of treating it as one blind guess among many. Simulator, 24 fresh brains against
+  the hardest opponent: first match won 71% -> 88%; first-four-match learning evaluation 75% -> 90% with the trained result
+  unchanged (92%). A character with **no scan** still has to discover its moves by trial, so scanning is the biggest single
+  step for a character that seems "braindead" at first.
+ 
  
 ### v3.4 - character balance and a simpler GUI
 **Balance** (`[Balance]`, on by default). MUGEN characters are not made equal: some hit far harder, combo longer or come with
