@@ -13,6 +13,7 @@ python3 test_features.py
 python3 test_scan.py
 python3 test_mod_features.py
 python3 test_timeouts.py
+python3 test_balance.py
 python3 evaluate.py
 python3 stalemate_eval.py 8
 if command -v xvfb-run >/dev/null 2>&1 && python3 -c "import tkinter" 2>/dev/null; then xvfb-run -a python3 test_gui.py; else echo "(GUI test skipped: no tkinter/xvfb)"; fi

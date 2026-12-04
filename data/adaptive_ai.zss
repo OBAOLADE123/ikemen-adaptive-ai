@@ -56,3 +56,10 @@ ignoreHitPause if !isHelper && map(aai_on) = 1 {
 		}
 	}
 }
+
+# Balance.damage: damage multiplier (percent) for characters that are much stronger or weaker than the rest.
+# The engine only publishes it around the start of each round (Ikemen resets the multiplier every round), so a
+# character's own AttackMulSet later in the round still works. Applies to characters left on their own AI too.
+ignoreHitPause if !isHelper && map(aai_atk) > 0 {
+	attackMulSet{value: map(aai_atk) / 100.0}
+}

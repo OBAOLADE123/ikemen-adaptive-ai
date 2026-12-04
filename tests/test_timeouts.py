@@ -52,6 +52,12 @@ check(thr >= 10 and any((mm.trn or 0) >= 2 for k, mm in b.p.macros.items() if k.
 o = b.p.opp["autoguard"]
 check((o.gn or 0) >= 8 and (o.gb or 0) > 0.3, "this opponent's block rate is remembered (%.0f%% of %d contacts)" % (100 * (o.gb or 0), o.gn or 0))
 
+bo = brain("[Guard]\nautoguard = on", 22)
+bo.match_start(bo, "foe")
+S0 = sim.Sim()
+bo.tick(bo, L.table_from(S0.obs(S0.hero, S0.opp, 1), recursive=True))
+check(bo.turtle >= 0.6, "Guard.autoguard = on is honoured (the config reader turns 'on' into 1)")
+
 # ------------------------------------------------------------ 3. time-out learning
 print("== 3. learning from rounds that time out ==")
 b = brain("", 31)

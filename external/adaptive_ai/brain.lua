@@ -175,6 +175,7 @@ function B.new(cfg, profile, name, rng, key)
 	self.guardlog = {}
 	self.native_n, self.own_n = 0, 0
 	self.logf = nil
+	self:compute_handicap()
 	return self
 end
 
@@ -186,8 +187,75 @@ function B:set_skill(ai_level)
 	elseif d.scale_with_ai_level == 1 then
 		s = U.lerp(d.min_skill, d.max_skill, U.clamp(((ai_level or 8) - 1) / 7, 0, 1))
 	end
-	self.skill_base = math.max(0.1, s)
+	-- balance: a held-back character reacts, blocks and decides slower; a helped one faster
+	local h = self.hc or 0
+	self.skill_base = math.max(0.1, s) * (h > 0 and (1 - 0.4 * h) or (1 - 0.3 * h))
 	self.skill = self.skill_base
+end
+
+-- ------------------------------------------------------------------ balance (Balance.*)
+-- Rating: Elo-style, 1500 = an average character. A handicap of 1 is modelled as about 400 rating points, so results are
+-- judged against the handicap that was in force (a held-back character that still wins keeps its high rating).
+local RATING0, HC_ELO = 1500, 400
+B.RATING0 = RATING0
+
+-- The config reader turns on/off/yes/no into 1/0; choice settings that use those words are read back through this.
+local function onoff(v)
+	if v == 1 or v == true then return "on" end
+	if v == 0 or v == false then return "off" end
+	return v
+end
+B.onoff = onoff
+
+function B:compute_handicap()
+	local BL = self.c.balance
+	local h = 0
+	if BL and onoff(BL.mode) ~= "off" then
+		local fixed = tonumber(BL.handicap)
+		if fixed then
+			h = U.clamp(fixed, -1, 1)
+		elseif BL.mode == "auto" then
+			local p = self.p
+			local w = math.min(1, (p.elo_n or 0) / math.max(1, BL.min_rounds))
+			local rated = ((p.elo or RATING0) - RATING0) / HC_ELO * BL.strength
+			h = U.clamp(w * rated + (1 - w) * (tonumber(BL.prior) or 0), -BL.max_handicap, BL.max_handicap)
+		end
+	end
+	self.hc = h
+	return h
+end
+
+-- Damage multiplier for Balance.damage (published to the character as map aai_atk at the start of every round).
+function B:damage_mult()
+	local BL = self.c.balance
+	if not BL or onoff(BL.mode) == "off" or (BL.damage or 0) <= 0 then return 1 end
+	return U.clamp(1 - BL.damage * (self.hc or 0), 0.3, 2)
+end
+
+-- Rate one round. sa, sb = lists of brains on each side; result = 1 (side a won), 0 (lost) or 0.5 (draw).
+function B.rate_round(sa, sb, result)
+	if #sa == 0 or #sb == 0 then return end
+	local function eff(side)
+		local t = 0
+		for _, b in ipairs(side) do t = t + (b.p.elo or RATING0) - HC_ELO * (b.hc or 0) end
+		return t / #side
+	end
+	local ea = 1 / (1 + 10 ^ ((eff(sb) - eff(sa)) / 400))
+	local done = {}
+	for _, pr in ipairs({ { sa, result - ea }, { sb, ea - result } }) do
+		for _, b in ipairs(pr[1]) do
+			local p = b.p
+			if not done[p] then -- two slots can share one profile (same character twice in a team)
+				done[p] = true
+				local n = p.elo_n or 0
+				local K = (n < 10 and 40) or (n < 40 and 24) or 16
+				p.elo = (p.elo or RATING0) + K * pr[2]
+				p.elo_n = math.min(100000, n + 1)
+				b.dirty = true
+			end
+			b:compute_handicap()
+		end
+	end
 end
 
 function B:reset_round()
@@ -234,6 +302,7 @@ end
 
 function B:match_start(oppname)
 	local p, L = self.p, self.c.learning
+	self:compute_handicap()
 	self.hist, self.last_use, self.last_whiff, self.last_blocked, self.trail = {}, {}, {}, {}, {}
 	if self:learning_on() then
 		p.matches = p.matches + 1
@@ -509,7 +578,8 @@ function B:score(a, o, k)
 	local patk, pblk, pjmp = self:predict(k.db)
 	local mylife = o.me.life / math.max(1, o.me.lifeMax)
 	local oplife = o.opp.life / math.max(1, o.opp.lifeMax)
-	local aggr = P.aggression + (self.dir and self.dir.aggr or 0) + self:push_now()
+	local hc = self.hc or 0
+	local aggr = P.aggression + (self.dir and self.dir.aggr or 0) + self:push_now() - 0.25 * math.max(0, hc)
 	local tl = self.turtle or 0
 	if oplife < R.enemy_low_pressure then aggr = math.min(1, aggr + 0.25) end
 	if mylife < R.life_caution then aggr = math.max(0, aggr - 0.25) end
@@ -613,8 +683,9 @@ function B:score(a, o, k)
 	if self.last_dec == a.id and not self.last_hit and self.same_streak >= 2 then s = s - DS.repeat_streak * math.min(4, self.same_streak) end
 	if k.oc == 1 and k.db >= 2 and (cat == "wait" or a.dir == -1) then s = s - DS.idle_penalty end
 	if (cat == "super" or (m and m.super)) and m and (m.hits or 0) > 0 then s = s + DS.super_contact end
+	if hc ~= 0 and (cat == "super" or (m and m.super)) then s = s - (hc > 0 and 0.6 or 0.2) * hc end -- balance: fewer supers when held back
 	if k.oc == 3 then
-		local drive = DS.combo_drive * U.clamp((self.skill - 0.3) / 0.7, 0.2, 1)
+		local drive = DS.combo_drive * U.clamp((self.skill - 0.3) / 0.7, 0.2, 1) * (1 - 0.8 * math.max(0, hc))
 		if ATTACK[cat] then s = s + drive elseif cat == "wait" or cat == "move" or cat == "jump" then s = s - drive * 0.6 end
 	end
 
@@ -656,7 +727,7 @@ function B:score(a, o, k)
 		local e = pr and pr[a.id]
 		if e and e.n >= 2 then s = s + CB.pair_weight * e.q * math.min(1, e.n / 5) end
 		local rb = self.route_next and self.route_next[a.id]
-		if rb then s = s + CB.route_bonus * rb end
+		if rb then s = s + CB.route_bonus * rb * (1 - 0.8 * math.max(0, hc)) end
 	end
 
 	-- anti-spam: share of recent decisions
@@ -666,7 +737,7 @@ function B:score(a, o, k)
 		for i = 1, #h do if h[i] == a.id then cnt = cnt + 1 end end
 		local freq = cnt / #h
 		if freq > AS.spam_threshold then
-			s = s - AS.spam_penalty * (freq - AS.spam_threshold) / (1 - AS.spam_threshold)
+			s = s - AS.spam_penalty * (1 + math.max(0, hc)) * (freq - AS.spam_threshold) / (1 - AS.spam_threshold)
 		end
 	end
 	local lb = self.last_blocked[a.id]
@@ -739,6 +810,9 @@ end
 function B:begin(a, o, k)
 	local me = o.me
 	self.exec = { a = a, i = 1, left = a.steps[1][2] }
+	-- balance: a held-back character drops some combos (each cancel link only happens with probability 1 - 0.6 * handicap)
+	local hc = self.hc or 0
+	self.cancel_ok = hc <= 0 or self.rng() >= 0.6 * hc
 	self.last_use[a.id] = o.t
 	local h = self.hist
 	h[#h + 1] = a.id
@@ -1164,7 +1238,7 @@ function B:track_turtle(o, k)
 	end
 	local op = self.opp_p
 	if op and (op.gn or 0) >= 8 and (op.gb or 0) >= G.turtle_block_ratio then tl = math.max(tl, 0.5) end
-	local ag = G.autoguard
+	local ag = onoff(G.autoguard)
 	if ag == "on" or (ag == "auto" and (o.opp.autoguard == true or o.autoguard == true)) then tl = math.max(tl, 0.6) end
 	if self.stall_level > 0.5 and b > h then tl = math.max(tl, 0.4) end
 	self.turtle = tl
@@ -1298,7 +1372,7 @@ function B:tick(o)
 
 	if self.exec then return self:run_exec(), recover end
 
-	local cancel = self.c.timing.combo_cancel == 1 and me.moveType == "A" and (me.moveHit > 0 or me.moveGuarded > 0)
+	local cancel = self.c.timing.combo_cancel == 1 and me.moveType == "A" and (me.moveHit > 0 or me.moveGuarded > 0) and self.cancel_ok ~= false
 	if (me.ctrl or cancel) and o.t >= self.next_t and k.st > 0 then
 		local a = self:choose(o, k, (not me.ctrl) and "cancel" or nil)
 		if a then
@@ -1447,9 +1521,10 @@ end
 
 function B:status_line()
 	local tot = self.native_n + self.own_n
-	return string.format("skill=%s(%.2f) behavior=%s algorithm=%s matches=%d rounds=%d timeouts=%d push=%.2f dirty=%s frozen=%s scan=%s%s%s",
+	return string.format("skill=%s(%.2f) behavior=%s algorithm=%s matches=%d rounds=%d timeouts=%d push=%.2f rating=%d/%d handicap=%+.2f dirty=%s frozen=%s scan=%s%s%s",
 		tostring(self.c.skill_name), self.skill_base, tostring(self.c.behavior.mode), tostring(self.c.learning.algorithm),
-		self.p.matches or 0, self.p.rounds or 0, self.p.timeouts or 0, self:push_now(), tostring(self.dirty), tostring(self.frozen),
+		self.p.matches or 0, self.p.rounds or 0, self.p.timeouts or 0, self:push_now(), math.floor((self.p.elo or RATING0) + 0.5), self.p.elo_n or 0,
+		self.hc or 0, tostring(self.dirty), tostring(self.frozen),
 		(self.scan_info and self.scan_info.listed > 0) and (self.scan_info.listed .. " moves") or "none (run the character scan)",
 		(not self.observer and tot >= 5 and self.native_n > 0) and string.format(" built-in-AI-attacks=%d/%d", self.native_n, tot) or "",
 		self.observer and (self.native_mode and " NATIVE AI (watching)" or " OBSERVER") or "")
@@ -1473,6 +1548,8 @@ function B:report()
 	lines[#lines + 1] = string.format("matches=%d rounds=%d wins=%d exploration=%.3f preferred_range=%s",
 		p.matches, p.rounds, p.wins, p.explore, p.pref_dist and string.format("%.0f", p.pref_dist) or "?")
 	lines[#lines + 1] = string.format("rounds ended by KO=%d  by time-out=%d  learned extra aggression=%.2f", p.kos or 0, p.timeouts or 0, p.push or 0)
+	lines[#lines + 1] = string.format("balance: rating %d after %d rated round(s) (1500 = average)  handicap %+.2f  damage x%.2f",
+		math.floor((p.elo or RATING0) + 0.5), p.elo_n or 0, self.hc or 0, self:damage_mult())
 	local ids = {}
 	for id, m in pairs(p.macros) do ids[#ids + 1] = id end
 	table.sort(ids)

@@ -597,8 +597,69 @@ def scan_character(def_path):
         notes.append("built-in AI: %d AILevel check(s), %d AI-activation command(s) (see NativeAI.mode)" % (ai_trig, ai_cmds))
     else:
         notes.append("no built-in AI found")
-    return dict(meta=dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"],
-                          def_path=def_path, nai=ai_trig + ai_cmds), moves=moves, edges=sorted(edges), notes=notes)
+    meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds)
+    meta.update(power_features(moves, edges, consts["life"]))
+    return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes)
+
+
+def power_features(moves, edges, life):
+    """Rough strength indicators from the scan (compared across the roster by balance_priors):
+    pb = burst (mean damage of the 3 strongest moves, share of a 1000-life bar), ps = fastest normal startup (frames),
+    pc = cancel routes per move (combo potential), pp = projectiles, pl = own life / 1000."""
+    dm = sorted(((m.get("dmg") or 0.0) for m in moves), reverse=True)
+    top = dm[:3]
+    su = sorted(m["su"] for m in moves if m.get("cat") == "normal" and m.get("su"))
+    return dict(nm=len(moves), pb=round(sum(top) / len(top), 4) if top else 0.0, ps=su[0] if su else 0,
+                pc=round(len(edges) / max(1, len(moves)), 3), pp=sum(1 for m in moves if m.get("proj")),
+                pl=round((life or 1000) / 1000.0, 3))
+
+
+def read_scan_meta(path):
+    """The 'v' line of a .scan file as a dict (numbers converted)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                if ln.startswith("v "):
+                    out = {}
+                    for part in ln.split()[1:]:
+                        k, _, v = part.partition("=")
+                        try:
+                            out[k] = float(v)
+                        except ValueError:
+                            out[k] = v
+                    return out
+    except OSError:
+        pass
+    return {}
+
+
+def balance_priors(metas):
+    """{key: prior handicap} from scan meta dicts of the whole roster: characters whose scan looks stronger than the
+    roster's average get a positive prior (held back), weaker ones a negative one (helped). Rough: a starting guess that
+    real results replace once the character has fought enough (Balance.min_rounds)."""
+    # a scan that found (almost) no moves says nothing about strength: leave that character out
+    feats = {k: m for k, m in metas.items() if "pb" in m and float(m.get("nm", 0) or 0) >= 3}
+    if len(feats) < 3:
+        return {}
+
+    def z(name, invert=False):
+        vals = [float(m.get(name) or 0) for m in feats.values()]
+        if name == "ps":   # 0 = unknown startup: use the roster median
+            known = sorted(v for v in vals if v > 0)
+            med = known[len(known) // 2] if known else 6
+            vals = [v if v > 0 else med for v in vals]
+        mu = sum(vals) / len(vals)
+        sd = (sum((v - mu) ** 2 for v in vals) / len(vals)) ** 0.5
+        if sd < 1e-9 * max(1.0, abs(mu)):   # everyone the same on this feature
+            return {k: 0.0 for k in feats}
+        return {k: ((mu - v) if invert else (v - mu)) / sd for k, v in zip(feats, vals)}
+
+    parts = [(z("pb"), 0.4), (z("pc"), 0.25), (z("ps", invert=True), 0.15), (z("pl"), 0.1), (z("pp"), 0.1)]
+    out = {}
+    for k in feats:
+        score = sum(w * zz[k] for zz, w in parts)
+        out[k] = round(max(-0.5, min(0.5, 0.3 * score)), 2)
+    return out
 
 
 # ------------------------------------------------------------------ output
@@ -608,6 +669,9 @@ def write_scan(scan, path):
          "v name=%s life=%d front=%d" % (enc(scan["meta"]["name"] or "?"), scan["meta"]["life"], scan["meta"]["front"])]
     if scan["meta"].get("nai") is not None:
         L[1] += " nai=%d" % scan["meta"]["nai"]
+    for k in ("nm", "pb", "ps", "pc", "pp", "pl"):
+        if scan["meta"].get(k) is not None:
+            L[1] += " %s=%s" % (k, scan["meta"][k])
     for mv in scan["moves"]:
         fields = ["state=%d" % mv["state"], "cat=%s" % mv["cat"], "stance=%s" % mv["stance"], "cost=%d" % mv["cost"],
                   "co=%d" % mv.get("co", 0), "steps=%s" % steps_str(mv["steps"]), "cmd=%s" % enc(mv["cmd"])]

@@ -31,6 +31,7 @@ MOVES = {
 class Fighter:
     def __init__(self, name, x, face):
         self.name, self.x, self.face = name, x, face
+        self.dmul, self.amul = 1.0, 1.0
         self.reset(x, face)
         self.hist = []
 
@@ -253,12 +254,12 @@ class Sim:
         if a["key"] != "throw" and o.stateType != "A" and self.blocking(o, a, bits):
             o.stun, o.stateNo, o.guarding = 12, 150, True
             o.moveType = "H"
-            o.life -= a["dmg"] * (0.08 if (not self.throws or a["key"] in ("fireball", "super", "dp_y")) else 0.0)  # modern rules: normals do no chip
+            o.life -= a["dmg"] * f.dmul * f.amul * (0.08 if (not self.throws or a["key"] in ("fireball", "super", "dp_y")) else 0.0)  # modern rules: normals do no chip
             f.mctype, f.mctime = "G", 1
             o.x += 6 * f.face
             f.x -= 2 * f.face
             return
-        o.life -= a["dmg"]
+        o.life -= a["dmg"] * f.dmul * f.amul   # dmul: how strong this character is; amul: Balance.damage multiplier
         o.stun = 16 + int(a["dmg"] / 8)
         o.atk = None
         o.stateNo, o.moveType = 5000, "H"

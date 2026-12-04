@@ -29,6 +29,15 @@ return {
 	nativeai = {
 		mode = "suppress",
 	},
+	balance = {
+		mode = "auto",
+		strength = 0.9,
+		max_handicap = 0.7,
+		min_rounds = 12,
+		handicap = "auto",
+		prior = 0,
+		damage = 0.25,
+	},
 	learning = {
 		enabled = 1,
 		learning_rate = 0.2,

@@ -465,6 +465,7 @@ local function publish(sl, bits, recover, on)
 	mapSet("aai_on", on and 1 or 0)
 	mapSet("aai_nojam", (on and E.cfg.general.replace_builtin_ai == 1) and 1 or 0)
 	mapSet("aai_noai", noai and 1 or 0)
+	if not on and (sl.atk_pub or 0) ~= 0 and sl.kind ~= "native" then sl.atk_pub = 0 mapSet("aai_atk", 0) end
 	for _, m in ipairs(MAPS) do
 		mapSet(m[1], (on and bits % (m[2] * 2) >= m[2]) and 1 or 0)
 	end
@@ -569,6 +570,26 @@ function E.log_round(entries, cause, mode, mno, rno)
 	if not ok then warn_once("roundlog", "round log could not be written: " .. tostring(err)) end
 end
 
+-- Balance ratings: only rounds where every fighter was CPU-controlled, and no character stood on both sides.
+function E.rate_round(entries)
+	if not E.cfg.balance or E.cfg.balance.mode ~= "auto" then return end
+	local sides, keys = { p1 = {}, p2 = {} }, { p1 = {}, p2 = {} }
+	local res
+	for _, e in ipairs(entries) do
+		if e.kind ~= "ai" and e.kind ~= "native" then return end -- a human took part: not a fair measure of the character
+		local t = sides[e.side]
+		if t and e.brain then
+			t[#t + 1] = e.brain
+			keys[e.side][e.key] = true
+			if e.side == "p1" then res = (e.result == "win" and 1) or (e.result == "loss" and 0) or 0.5 end
+		end
+	end
+	for k in pairs(keys.p1) do if keys.p2[k] then return end end
+	if res == nil or #sides.p1 == 0 or #sides.p2 == 0 then return end
+	local ok, err = pcall(Brain.rate_round, sides.p1, sides.p2, res)
+	if not ok then warn_once("rate", "balance rating failed: " .. tostring(err)) end
+end
+
 -- ------------------------------------------------------------------ main loop
 function E.step()
 	if not E.cfg then E.load_config() end
@@ -653,7 +674,8 @@ function E.step()
 					say(nme .. " round " .. res .. " (" .. tostring(E.round_cause) .. ")")
 					if E.round_entries then
 						E.round_entries[#E.round_entries + 1] = { side = sidename, key = sl.idkey, result = res,
-							life = 100 * (safe(life) or 0) / math.max(1, safe(lifeMax) or 1), stats = sl.brain.last_round }
+							life = 100 * (safe(life) or 0) / math.max(1, safe(lifeMax) or 1), stats = sl.brain.last_round,
+							brain = sl.brain, kind = kind }
 					end
 				end
 				if rs < 2 then sl.fought, sl.said_open = false, false end
@@ -675,6 +697,14 @@ function E.step()
 						local br = sl.brain
 						br.frozen = frozen
 						br:set_skill(ai > 0 and ai or 8)
+						-- Balance.damage: damage multiplier, handed to the character only around the start of each round
+						-- (Ikemen resets the multiplier every round; applying it once leaves characters' own mid-round changes alone)
+						local dm = 0
+						if kind ~= "human" and (rs < 2 or (rs == 2 and E.tick - (E.fight_t0 or E.tick) < 10)) then
+							local m = br:damage_mult()
+							if m ~= 1 then dm = math.floor(m * 100 + 0.5) end
+						end
+						if (sl.atk_pub or 0) ~= dm then sl.atk_pub = dm mapSet("aai_atk", dm) end
 						local me = snap()
 						if #br.hints > 0 then
 							me.vars = {}
@@ -720,6 +750,7 @@ function E.step()
 	if E.round_entries and not E.round_logged and #E.round_entries > 0 then
 		E.round_logged = true
 		E.log_round(E.round_entries, E.round_cause, mode, mno, rno)
+		if not frozen then E.rate_round(E.round_entries) end
 	end
 	if E.tick - E.status_t > 900 then E.write_status() end
 	if E.tick % 600 == 0 then
