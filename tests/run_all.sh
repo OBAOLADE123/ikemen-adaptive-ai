@@ -12,6 +12,7 @@ python3 test_engine.py
 python3 test_features.py
 python3 test_scan.py
 python3 test_mod_features.py
+python3 test_scan_inputs.py
 python3 test_timeouts.py
 python3 test_balance.py
 python3 evaluate.py

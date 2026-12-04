@@ -34,9 +34,32 @@ tok("_XFF", "bad", "dash") tok("_XBB", "bad", "dash") tok("^S", "bad", "start") 
 for _, u in ipairs(UNSUPPORTED) do tok(u, "bad", u:sub(2)) end
 table.sort(TOKENS, function(a, b) return #a.t > #b.t end)
 
+-- Input steps as the engine needs them ({bits, frames} lists from the scan, the movelist or the built-in motions):
+--  * a button that follows a motion is pressed on its own: holding the motion's last direction with it (what older scans
+--    and this reader did) can change the move, e.g. D, D, D+x makes the character crouch before the button;
+--  * a direction that repeats (D, D or F, F+x) is released for 2 frames in between, or the engine sees one long press.
+function M.normalize(steps)
+	local out, ndir = {}, 0
+	for _, st in ipairs(steps) do
+		local bits, hold = st[1], st[2]
+		local dir = bits % 16
+		local btn = bits - dir
+		local prev = out[#out]
+		if btn > 0 and dir > 0 and ndir >= 2 and prev and prev[1] == dir then bits, dir = btn, 0 end
+		if prev and dir > 0 and prev[1] % 16 == dir then out[#out + 1] = { 0, 2 } end
+		out[#out + 1] = { bits, hold }
+		if btn > 0 then ndir = 0 elseif dir > 0 then ndir = ndir + 1 end
+	end
+	return out
+end
+
+-- What the inputs ARE, independent of hold lengths and of how they were written down, so the same move found in the
+-- scan, the movelist and the built-in motions is recognised as one move. A long-held direction counts as a charge.
 function M.signature(steps)
 	local t = {}
-	for i, st in ipairs(steps) do t[i] = st[1] .. ":" .. st[2] end
+	for _, st in ipairs(M.normalize(steps)) do
+		if st[1] ~= 0 then t[#t + 1] = st[1] .. ((st[1] < 16 and st[2] >= 10) and "c" or "") end
+	end
 	return U.concat(t, ";")
 end
 
@@ -105,6 +128,7 @@ local function parse_command(cmd, o)
 		end
 	end
 	if crouch and #steps > 0 then steps[#steps][1] = bor(steps[#steps][1], BIT.D) end
+	steps = M.normalize(steps)
 	return { steps = steps, air = air, crouch = crouch, flag = flag, bad = bad, nmotion = nmotion, nbutton = nbutton }
 end
 

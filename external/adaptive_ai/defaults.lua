@@ -220,6 +220,7 @@ return {
 		use_scan = 1,
 		mode = "auto",
 		prior_bonus = 0.2,
+		prior_weight = 0.6,
 		restrict_cancels = 1,
 	},
 }

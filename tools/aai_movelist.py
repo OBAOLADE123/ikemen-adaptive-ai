@@ -35,8 +35,29 @@ TOKENS += [("_" + u, "bad", u) for u in UNSUPPORTED]
 TOKENS.sort(key=lambda t: -len(t[0]))
 
 
+def normalize(steps):
+    """Same as movelist.lua M.normalize: a button after a motion is pressed on its own, and a repeated direction is
+    released for 2 frames in between."""
+    out, ndir = [], 0
+    for bits, hold in steps:
+        d = bits % 16
+        btn = bits - d
+        prev = out[-1] if out else None
+        if btn and d and ndir >= 2 and prev and prev[0] == d:
+            bits, d = btn, 0
+        if prev and d and prev[0] % 16 == d:
+            out.append([0, 2])
+        out.append([bits, hold])
+        if btn:
+            ndir = 0
+        elif d:
+            ndir += 1
+    return out
+
+
 def signature(steps):
-    return ";".join("%d:%d" % (b, h) for b, h in steps)
+    """What the inputs are, independent of hold lengths (same as movelist.lua M.signature)."""
+    return ";".join("%d%s" % (b, "c" if (b < 16 and h >= 10) else "") for b, h in normalize(steps) if b)
 
 
 def token_at(line, i):
@@ -94,6 +115,7 @@ def parse_command(cmd, mh, bh, cf):
             bad = bad or val
     if crouch and steps:
         steps[-1][0] |= BIT["D"]
+    steps = normalize(steps)
     return dict(steps=steps, air=air, flag=flag, bad=bad, nmotion=nmotion, nbutton=nbutton)
 
 

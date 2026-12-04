@@ -19,7 +19,7 @@ print("== reading a character's files ==")
 check(len(sc["moves"]) == 10, "10 attacks found; the taunt (no hit) and the run (no button) are ignored")
 check(sc["meta"]["life"] == 1200 and sc["meta"]["name"] == "Mini Fighter", "life and name come from the character files")
 f = by_state[1000]
-check(f["steps"] == [(2, "d", 0), (10, "d", 0), (8, "d", 0), (136, "b", 0)] and f["cat"] == "special", "fireball: exact ~D, DF, F, x motion")
+check(f["steps"] == [(2, "d", 0), (10, "d", 0), (8, "d", 0), (128, "b", 0)] and f["cat"] == "special", "fireball: exact ~D, DF, F, x motion (x on its own, nothing added)")
 check(f["proj"] == 1 and abs(f["dmg"] - 55 / 1200) < 1e-3, "fireball is a projectile (helper) and takes its damage from the helper's hit")
 s = by_state[3000]
 check(s["cat"] == "super" and s["cost"] == 1000 and s["stance"] == "S", "super: 1000 power cost, standing only (cancel trigger does not widen it)")

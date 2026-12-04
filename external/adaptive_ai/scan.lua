@@ -20,14 +20,15 @@ function S.parse_steps(str)
 	return out
 end
 
--- apply the configured hold times: {bits, hold}
+-- apply the configured hold times: {bits, hold}; then the same clean-up as movelist moves (older scans pressed the
+-- button together with the motion's last direction, and repeated directions need a release in between)
 function S.steps(raw, mh, bh)
 	local steps = {}
 	for i, st in ipairs(raw) do
 		local hold = (st[2] == "d") and mh or (st[2] == "b") and bh or st[3]
 		steps[i] = { st[1], hold }
 	end
-	return steps
+	return require("external.adaptive_ai.movelist").normalize(steps)
 end
 
 -- returns scan table or nil, info

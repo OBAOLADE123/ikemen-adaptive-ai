@@ -456,7 +456,10 @@ end
 
 -- ------------------------------------------------------------------ input publishing
 local function publish(sl, bits, recover, on)
-	local noai = on and sl.native == "suppress"
+	-- "keep" leaves the built-in AI running, but some characters (input-buffer systems such as Vans' KOF characters)
+	-- refuse all commands while AILevel > 0: their scan says so (ag=1) and the built-in AI is silenced for them anyway
+	local sc = sl.native == "keep" and sl.idkey and E.scans[sl.idkey]
+	local noai = on and (sl.native == "suppress" or (sc and sc.meta and sc.meta.ag == 1) or false)
 	local sig = bits + (recover and 4096 or 0) + (on and 8192 or 0) + (noai and 16384 or 0)
 	if sl.sig == sig and E.tick % 20 ~= 0 then return end
 	sl.sig = sig

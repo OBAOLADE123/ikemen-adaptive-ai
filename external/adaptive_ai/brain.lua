@@ -572,6 +572,12 @@ function B:score(a, o, k)
 	local m = self.p.macros[a.id]
 	local q, n = self:qvalue(a.id, k)
 	local s = q + self.p.explore * 1.5 / math.sqrt(n + 1)
+	-- head start: a scanned attack that has hardly been tried yet is judged by what the scan says (damage, reach)
+	-- instead of being one blind guess among many; fades out as real results come in
+	if a.scan and m and ATTACK[a.cat] and n < 4 and (m.uses or 0) < 8 and C.scan.prior_weight > 0 then
+		local fitp = m.range and math.exp(-((k.d - m.range) / math.max(25, m.rsd or 40)) ^ 2) or 0.5
+		s = s + C.scan.prior_weight * math.min(1, (m.dmg or 0.04) * 12) * fitp * (1 - n / 4)
+	end
 	local now = o.t
 	local d = k.d
 	local cat = a.cat
