@@ -1,41 +1,222 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.3)
-
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.4)
+ 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
-meter deliberately, and plays around spacing, corners and timing. Works on any character without editing it.
+meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
+on a more even level. Works on any character without editing it.
 Everything is configurable in `adaptive_ai.cfg` or the GUI (`python tools/adaptive_ai_gui.py`).
-
+ 
 ## Preview
 *Adaptive AI Test* - the full recording in 13 parts: settings GUI, launching a match, then CPU vs CPU fights with the
 module's console log alongside.
-
+ 
 ![Adaptive AI test, part 1 (0:00)](preview-01.gif)
-
+ 
 ![Adaptive AI test, part 2 (0:30)](preview-02.gif)
-
+ 
 ![Adaptive AI test, part 3 (1:00)](preview-03.gif)
-
+ 
 ![Adaptive AI test, part 4 (1:30)](preview-04.gif)
-
+ 
 ![Adaptive AI test, part 5 (2:00)](preview-05.gif)
-
+ 
 ![Adaptive AI test, part 6 (2:15)](preview-06.gif)
-
+ 
 ![Adaptive AI test, part 7 (2:30)](preview-07.gif)
-
+ 
 ![Adaptive AI test, part 8 (3:00)](preview-08.gif)
-
+ 
 ![Adaptive AI test, part 9 (3:30)](preview-09.gif)
-
+ 
 ![Adaptive AI test, part 10 (4:00)](preview-10.gif)
-
+ 
 ![Adaptive AI test, part 11 (4:30)](preview-11.gif)
-
+ 
 ![Adaptive AI test, part 12 (5:00)](preview-12.gif)
-
+ 
 ![Adaptive AI test, part 13 (5:30)](preview-13.gif)
-
-## New in v3.3: stalemates, time-outs, built-in character AI, match simulator
-**1. Guard stalemates and Ikemen's Auto Guard.** Rounds no longer stall with one side blocking and the other doing nothing.
+ 
+## Install / update
+`python tools/install.py "path/to/Ikemen GO"` (or *Install / update* on the GUI's Home tab) copies the files, registers
+`data/adaptive_ai.zss` and `data/adaptive_ai_native.zss` in `save/config.ini` (backup kept) and **merges every new setting,
+skill and behavior preset into your existing `adaptive_ai.cfg` without touching your values** (sections of removed features,
+such as the old Speech tab, are dropped). Settings apply at the start of the next match.
+* `--scan` also scans every character in `chars/` (see *Character scan* below; strongly recommended).
+* `--no-native-flags` leaves out `adaptive_ai_native.zss`, for Ikemen GO builds that report an error in it (they do not know
+  the `NoAILevel` / `NoAICheat` flags). Everything else keeps working.
+* `--uninstall` removes the pack; learned data in `save/` is kept.
+* **Replace all files; do not mix with patched copies from v1/v2 or from other sources.**
+ 
+This only works on Ikemen GO. MUGEN itself has no Lua mods, no way for characters to write files and no external input
+control, so learning that carries between matches is not possible there. Run your MUGEN characters in Ikemen GO instead.
+ 
+## What it does
+* **Control:** a Lua module reads the fight each frame and writes inputs into character Maps; `data/adaptive_ai.zss`
+  turns them into `AssertInput`, so the character's own command system performs motions. No CMD parsing, and the engine's
+  random CPU button mashing is switched off for the characters it controls.
+* **Learning:** discovers moves by trying generic input macros (or knows them from a scan), measures range/startup/cost, and
+  learns a value table over (distance, opponent behaviour, stance, corner, meter) plus per-opponent tables, a **combo book**
+  (routes and which move follows which) and **imitation** (watches human-controlled characters it already knows moves for).
+  Profiles are saved per character in `save/`, so learning carries between launches.
+* **Skill and behavior are separate** (ported from the Combat AI Strategist mod for *Your Only Move Is Hustle*): skill =
+  novice, adept, brawler, champion, master; behavior = classic, aggressive, dynamic, defensive. Set both globally or per side.
+* **Per player:** `[side:p1]` / `[side:p2]` take `skill`, `behavior`, `profile`, `blacklist` and any `Section.key`.
+  Precedence: defaults < file < skill < behavior < profile < side < `[char:*]` < `[char:name]` < `[char:key]`.
+* **Characters' own built-in AI** (`[NativeAI] mode`, also per character): `suppress` (default) switches a character's
+  own AI off while Adaptive AI plays it (Ikemen's `NoAILevel` / `NoAICheat` flags), `keep` runs both, `native` lets the
+  character's own AI play while Adaptive AI watches and learns.
+* **Balance** (`[Balance]`, on by default): every character gets a rating from its own results and a handicap from it.
+  Strong characters are held back (slower reactions, shorter combos, fewer supers, stricter anti-spam, up to 25% less
+  damage), weak ones are helped. See the v3.4 changelog for details.
+* **Guard stalemates and time-outs** (`[Guard]`, `[Stalemate]`): recognises opponents that block everything (including
+  Ikemen's Auto Guard option), closes in and throws, handles shields and stances, pushes for a KO as the round timer runs
+  down, and learns from rounds that time out.
+* **Fight director:** preferred winner (p1/p2), strength, pacing (natural/competitive/cinematic).
+* **Resource strategy:** adaptive / spend / save, plus super policy, reserve and measured super cost.
+* **Resource hints:** `[hints:name]` `var.12 = weight=0.5 cap=3 curve=diminish threshold=3 bonus=0.4` rewards the
+  change of a character's own variables.
+* **Standoff breaker**, action discipline (throw repeats, repeat streaks), anti-spam (repeat limits, share cap,
+  cooldowns, whiff lockout), whiff punishing, anti-air, corner pressure/escape, crouch/stand blocking, fall recovery.
+* **Character scan:** `python tools/aai_scan.py "path/to/Ikemen GO"` (or the GUI *Roster* tab) reads each character's own
+  `.def`, `.cmd`, `.cns`/`.st` and `.air` files and writes `save/adaptive_ai_<key>.scan`. The AI then knows the real
+  commands (including charge and hold-direction moves), which stance each needs, meter costs, state numbers, startup, hitbox
+  reach, damage, projectile / throw / anti-air moves and which moves cancel into which, instead of trying ~70 generic inputs
+  to find out. In `auto` mode the blind guesses are dropped once the scan found a usable move set; cancels are limited to
+  routes the character really has; slow supers are never thrown out raw. The scan also reports how much built-in AI code a
+  character has and gives Balance a starting estimate of its strength. **Scanning only reads files; nothing in a character
+  is ever modified.** Characters without a scan still work (blind discovery), and `status.txt` shows which ones still need
+  one. Approach inspired by the static analysis in the MUGEN Enhanced AI Generator, which instead writes AI code into each
+  character.
+* **Movelist:** reads `getMovelist()` (movelist.dat text). `hint` mode confirms and adds moves; `strict` also drops
+  blind guesses. Check any file with `python tools/aai_movelist.py movelist.dat`.
+* **Team modes / Random Test:** slots 1-12, benched characters skipped, tag-ins learn, enemies tracked as they change.
+  Demo mode is off (`disabled_modes = demo`); `frozen_modes` plays without learning or saving.
+* **Match simulator:** `python tools/simulate.py "path/to/Ikemen GO"` (or the GUI *Simulate* tab) runs batches of real
+  CPU-vs-CPU matches, reports KOs versus time-outs per character and can tune settings for characters whose rounds keep
+  running out the clock. Every match also trains the AI and updates the balance ratings.
+* **Diagnostics:** `save/adaptive_ai_status.txt` (every slot, why it is or is not learning, its rating and handicap, each
+  profile's last save), `save/adaptive_ai_faults.log`, `save/adaptive_ai_rounds.csv` (one line per round),
+  `save/adaptive_ai_simulate.log` (simulator reports), optional `study_log`. All shown in the GUI *Logs* tab.
+ 
+## The GUI
+`python tools/adaptive_ai_gui.py` (from the Ikemen GO folder, or pass the folder as an argument). Seven tabs:
+* **Home** - one Ikemen GO folder for everything, *Install / update*, the dozen main options in plain words, and a summary of
+  the roster and the round log. After installing, the GUI edits that folder's `adaptive_ai.cfg`.
+* **Settings** - every option, searchable, common sections first and expert ones after; changed values are marked, with a
+  *Default* button per setting and *Reset this section*.
+* **Roster** - every character in `chars/`: scan status, built-in AI found, scan estimate, rating, rated rounds, handicap and
+  own-AI mode. Scan all or selected characters, set a fixed handicap or own-AI mode per character, store scan estimates,
+  forget a rating, and see the moves a scan found.
+* **Players & presets** - Player 1 / Player 2, per-character overrides, skill and play-style presets, custom bundles and
+  resource hints.
+* **Simulate** - runs and summarises batches; *Pairs from Roster selection* builds an everyone-vs-everyone batch.
+* **Learned data** - what each character has learned; clear combo routes, forget opponents or reset learning.
+* **Logs** - status, faults, round log, simulator reports and the study log, each explained.
+ 
+It warns about unsaved changes on close.
+ 
+## Upgrading
+### To v3.4
+Balance is **on by default** (`Balance.mode = auto`, `Balance.damage = 0.25`). Ratings start at average, so nothing changes
+until characters have fought; run a few Simulate batches (or *Estimate balance from scans* on the Roster tab) for a head start.
+Set `Balance.mode = off` to keep the v3.3 behaviour, or `Balance.damage = 0` for a character that uses its own
+`AttackMulSet`. The GUI layout changed (see above); the old Movelist check and Train section are command-line only now.
+ 
+### From v3.0 / v3.1 (character keys changed in v3.2)
+A character is identified by its folder and `.def` name. Earlier versions flattened every space, dot and accent to `_`, so
+**different characters could end up with the same key** ("Alternative Tiga IG" and "alternative_tiga_ig" both became
+`alternative_tiga_ig_alternative_tiga_ig`): the GUI's scan tab crashed on the duplicate, and the two would have shared one scan
+and one learned profile. Now names made only of letters, digits, `_` and `-` keep their old key (`kfm_kfm` is unchanged); any
+other name gets `-<hash of the exact name>` appended. Python and the engine use the same code (checked on the real VM for 14
+awkward names).
+* Your existing learned profiles are still found under the old key and are saved under the new one (the old file is left in place).
+  If two look-alike characters previously shared a profile, both start from that shared data and then diverge.
+* Scans are never borrowed from the old key: every scan records which character it belongs to, and the engine refuses one made
+  for a different character (it logs why in `faults.log`). **Please rescan** (`python tools/aai_scan.py "path/to/Ikemen GO"`).
+ 
+### From v2 (the "registry overflow" crash)
+Ikemen GO embeds *gopher-lua*, where `table.concat` pushes every piece onto a small fixed register stack and fails with
+"registry overflow" above ~2,500 pieces. v1/v2 saved profiles with one giant `table.concat`, so saving failed for most
+characters almost from the start (and an uncaught error also stopped the other characters that frame).
+v3 rewrote persistence for this VM: a line-based `.aai` format streamed in 3 ms slices, written to a temp file and
+renamed, with size caps, independent per-character saves, and a status/fault log. Old `.dat` profiles (up to 512 KB)
+are imported once; anything unreadable is kept as `.bad`. Profiles are keyed by folder+file (`kfm_kfm`).
+ 
+### From v1
+v2 changed profile names from display names to folder+file keys. Old `save/adaptive_ai_<name>.dat` files are not read under
+the new names; rename one to the new key (for example `adaptive_ai_kfm.dat` to `adaptive_ai_kfm_kfm.dat`) to keep it.
+ 
+## Not ported from the YOMI Hustle mod
+Turn-based lookahead search, directional-influence prediction, parry/burst solving, thinking-time limits and
+locked-move UI: they depend on YOMI Hustle's turn-based design and have no real-time MUGEN equivalent. Its "passive idle
+penalty" was ported but defaults to **0**: in real time, backing away from an advancing opponent is often right
+(it cut the hardest simulated matchup from 67% to 31%).
+ 
+## Tests
+`tests/run_all.sh`. Python tests need `pip install lupa pillow`; the GUI test needs python3-tk and xvfb.
+* `test_engine.py` (engine end-to-end), `test_features.py` (33), `test_scan.py` (27), `test_mod_features.py` (18),
+  `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
+  round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_gui.py` (47),
+  `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
+* **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
+  embeds: per-tick cost, persistence (round trip, slicing, caps, damaged/huge/wrong files, unicode), the engine with four
+  large profiles in one match, one failing save not blocking another, legacy import, demo mode, every feature path for
+  thousands of ticks, the scan, and character keys (`test_keys` documents a gopher-lua-only crash the pack avoids).
+* **How v3.3 and v3.4 were tested:** neither lupa nor the gopher-lua VM could be installed in the build environment, so the
+  Python suites ran on a lupa-compatible stand-in over Lua 5.4 and the `tests/vm` scripts on Lua 5.3, both with Lua 5.1
+  compatibility shims. Everything passes there (`test_keys` only passes on the real VM, by design). The GUI test ran against a
+  behavioural stand-in for Tk, not on screen. The last runs on the real gopher-lua VM were for v3.2 (2 + 13 + 18 + 25 + 21 + 6
+  checks); the v3.3/v3.4 Lua avoids everything gopher-lua is known to choke on (no big `table.concat`, no Lua 5.2+ features).
+ 
+The simulator is a simple fake fighting game, so every simulator figure below is indicative; real characters will differ.
+ 
+## Not verified
+The pack was developed without running the real game: no Go build of Ikemen GO or display was available. API usage was
+checked against the engine source and the Lua code against the same VM, but treat the first launch of each version as a
+smoke test. Unconfirmed: Random Test and watch menus, real characters' movelists (formats vary), how complete the scan is on
+unusual characters (it is regex based and the simulator's scan is perfect by construction), and `StateDef -4` compiling in
+your build (it mirrors the engine's own `training.zss`).
+* v3.4: `AttackMulSet` behaviour was checked in the Ikemen GO source (the multiplier resets to 1 every round and the
+  character's `[Data] attack` is applied separately, so the handicap does not erase it), not in a running game.
+* v3.3: the `NoAILevel`/`NoAICheat` flags and `gameOption("Options.AutoGuard")` exist in current Ikemen GO source, but which
+  release added them is unknown (see `--no-native-flags`). `timeRemaining()` units are measured at run time, not assumed.
+  `simulate.py` was tested against a fake Ikemen executable; its command-line flags come from Ikemen's own help text, but
+  whether `-speedtest` runs external mods in your build is untested (use `--speed 9` if not).
+ 
+If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_faults.log` and `save/adaptive_ai_rounds.csv`;
+they were designed to show exactly what each character is doing and why.
+ 
+## Changelog
+ 
+### v3.4 - character balance and a simpler GUI
+**Balance** (`[Balance]`, on by default). MUGEN characters are not made equal: some hit far harder, combo longer or come with
+cheap AI patches. With `NativeAI.mode = suppress` every character is already driven by the same Adaptive AI, so what is left is
+the character's own power. Balance evens that out:
+* Every character gets a **rating** from its own results (Elo-style, 1500 = average), updated after each round in which every
+  fighter was CPU-controlled (no humans, no frozen modes, no mirror matches). Ratings take the handicap in force into account,
+  so a held-back character that keeps winning keeps a high rating.
+* From the rating comes a **handicap** from -1 (help) to +1 (hold back). A held-back character reacts, blocks and decides more
+  slowly, drops some combo links, uses fewer supers and is penalised harder for spamming the same move; a helped one is quicker.
+  With `Balance.damage` (0.25 by default) its damage is also scaled down/up by up to 25%, using Ikemen's `AttackMulSet` once at
+  the start of each round. That is the most effective part; set it to 0 for a character that uses its own attack multiplier.
+* Until a character has `min_rounds` rated rounds, its **scan estimate** counts too: the Roster tab compares every scanned
+  character's damage, cancel routes, startup, life and projectiles with the rest of your roster ("Estimate balance from scans").
+  Reading a character's AI code cannot tell how well it plays, so results are what decide in the end.
+* `manual` mode uses only the handicaps you set per character; any character can be given a fixed handicap in the Roster tab.
+* Simulator: a character that deals 1.6x damage, AI vs AI, sides alternating, 40 matches, six runs: it won about 88% of rounds
+  with balance off and about 63% with the defaults after the first dozen matches (ratings keep converging; `strength = 1`
+  aims for fully even). Behaviour handicaps alone could not close a damage gap that large; damage scaling did.
+* Simulate tab: "Pairs from Roster selection" builds an everyone-vs-everyone batch, the quickest way to rate a roster.
+ 
+**GUI** rebuilt around 7 tabs (was 11 tabs plus 25 settings sub-tabs): Home, Settings (searchable), Roster (scan + built-in AI
++ balance), Players & presets, Simulate, Learned data, Logs. One Ikemen GO folder for everything; unsaved-changes warning on
+close. Removed from the GUI: the Movelist check (scans replace it; `tools/aai_movelist.py` still works) and the old Train
+section (Simulate does the same and reports results; `tools/train.py` still works).
+ 
+**Fixed:** `Guard.autoguard = on` was read as the number 1 and ignored (the config reader turns on/off into 1/0); `auto`, the
+default, was not affected. Character scans that found no moves no longer count toward balance estimates.
+ 
+### v3.3 - stalemates, time-outs, built-in character AI, match simulator
+**Guard stalemates and Ikemen's Auto Guard.** Rounds no longer stall with one side blocking and the other doing nothing.
 * The standoff timer now measures *damage*: blocked attacks, whiffs and chip below `Stalemate.progress_damage` (3% life) no
   longer reset it. Before, every blocked hit reset it, so a fight where everything was blocked never counted as a standoff.
 * Under pressure the AI closes in and commits with moves that can actually reach, instead of throwing attacks at thin air.
@@ -49,28 +230,23 @@ module's console log alongside.
   `leader_plays_safe = 1` lets a side that is clearly ahead run down the clock instead (off by default).
 * **Learning from time-outs:** a round that ends on time devalues the waiting/backing off done in it and raises a learned
   `push` (extra aggression) for that character and against that opponent; KOs slowly lower it again (`Learning.timeout_*`).
-
-**2. Characters' own built-in AI** (`[NativeAI] mode`, settable per character as `NativeAI.mode` in `[char:...]`):
-* `suppress` (default): while Adaptive AI plays a character, its built-in AI is switched off with Ikemen's `NoAILevel` and
-  `NoAICheat` flags (`data/adaptive_ai_native.zss`). That is why characters sometimes acted with their own AI's aggression.
-* `keep`: both run, the old behaviour.  `native`: the character's own AI plays and Adaptive AI watches and learns from it.
-* `status.txt` shows each slot's AI level and mode, and counts attacks the AI did not ask for (`built-in-AI-attacks`); the
-  character scan reports how much built-in AI code a character has.
-* These flags need a recent Ikemen GO build. If Ikemen reports an error in `adaptive_ai_native.zss`, re-run the installer with
-  `--no-native-flags`; everything else keeps working and `suppress` then behaves like `keep`.
-
-**3. Match simulator** (`python tools/simulate.py "path/to/Ikemen GO"`, or the GUI *Simulate* tab): runs batches of real
-CPU-vs-CPU matches (`--pairs ryu:ken,kfm:kfm`, `--random 6`, `--tmode simul --partners a:b`, `--fast` for `-speedtest`),
-then reports KO vs time-out per character, hit and block rates, throws, built-in-AI activity, and any new lines in the faults
-log. `--tune` suggests per-character settings for characters whose rounds keep timing out (the worst offender is blamed
-first, so its opponents are not tuned too); `--apply --cycles 3` writes them into `[char:<key>]` sections (backup
-`adaptive_ai.cfg.sim.bak`) and repeats until the time-out share is below `--target` (20%). `--report` summarises every round
-logged so far, including normal play. Every round is logged to `save/adaptive_ai_rounds.csv` (`General.round_log`); the GUI
-shows it under *Status & logs*.
-
-Measured in the bundled simulator (60-second rounds, 16 matches per scenario, fresh brains; share of rounds that ended on the
-timer, v3.2 -> v3.3, and v3.3 over the second half once trained):
-
+ 
+**Characters' own built-in AI** (`[NativeAI] mode`): `suppress` (default) switches it off with `NoAILevel`/`NoAICheat`
+(`data/adaptive_ai_native.zss`); that is why characters sometimes acted with their own AI's aggression. `keep` runs both (the
+old behaviour); `native` lets the character's own AI play while Adaptive AI watches and learns. `status.txt` counts attacks the
+AI did not ask for, and the scan reports how much built-in AI code a character has.
+ 
+**Match simulator** (`tools/simulate.py`, GUI *Simulate* tab): batches of real CPU-vs-CPU matches (`--pairs ryu:ken,kfm:kfm`,
+`--random 6`, `--tmode simul --partners a:b`, `--fast` for `-speedtest`), a KO / time-out report per character with hit and
+block rates, throws, built-in-AI activity and new faults-log lines. `--tune` suggests per-character settings for characters
+whose rounds keep timing out (the worst offender is blamed first, so its opponents are not tuned too); `--apply --cycles 3`
+writes them into `[char:<key>]` sections (backup `adaptive_ai.cfg.sim.bak`) and repeats until the time-out share is below
+`--target` (20%). `--report` summarises every round logged so far. Every round is logged to `save/adaptive_ai_rounds.csv`.
+ 
+**Fixed:** `[opponent:...]` sections were dropped whenever the GUI saved the config.
+ 
+Measured in the simulator (60-second rounds, 16 matches per scenario, fresh brains; share of rounds that ended on the timer):
+ 
 | Scenario | v3.2 | v3.3 | v3.3 trained |
 |---|---|---|---|
 | AI vs AI, Auto Guard on both sides | 95% | 46% | 25% |
@@ -78,115 +254,76 @@ timer, v3.2 -> v3.3, and v3.3 over the second half once trained):
 | AI vs AI, one side has a damage-soaking shield move | 84% | 24% | 14% |
 | AI vs an opponent that guards everything and rarely attacks | 49% | 3% | 0% |
 | AI vs a bot that keeps raising a shield | 16% | 16% | 0% |
-
-The learning evaluation did not regress (trained win rate 94%, was 92%). The simulator is a simple fake fighting game, so treat
-these as indicative; real characters will differ.
-
-## Install / update
-`python tools/install.py "path/to/Ikemen GO"` copies the files, registers `data/adaptive_ai.zss` and `data/adaptive_ai_native.zss` in `save/config.ini`
-(backup kept) and **merges every new setting, skill and behavior preset into your existing `adaptive_ai.cfg` without
-touching your values** (sections of removed features, such as the old Speech tab, are dropped).
-Add `--scan` to also scan every character in `chars/` (see *Character scan* below; strongly recommended). Uninstall: `--uninstall`. **Replace all files; do not mix with patched copies from v1/v2.**
-Settings apply at the start of the next match.
-
-### Updating from v3.0 / v3.1 (character keys changed)
-A character is identified by its folder and `.def` name. Earlier versions flattened every space, dot and accent to `_`, so
-**different characters could end up with the same key** ("Alternative Tiga IG" and "alternative_tiga_ig" both became
-`alternative_tiga_ig_alternative_tiga_ig`): the GUI's scan tab crashed on the duplicate, and the two would have shared one scan and one
-learned profile. Now names made only of letters, digits, `_` and `-` keep their old key (`kfm_kfm` is unchanged); any other name
-gets `-<hash of the exact name>` appended. Python and the engine use the same code (checked on the real VM for 14 awkward names).
-* Your existing learned profiles are still found under the old key and are saved under the new one (the old file is left in place).
-  If two look-alike characters previously shared a profile, both start from that shared data and then diverge.
-* Scans are never borrowed from the old key: every scan now records which character it belongs to, and the engine refuses one made
-  for a different character (it logs why in `faults.log`). **Please rescan** (`python tools/aai_scan.py "path/to/Ikemen GO"`).
-* The GUI no longer crashes on duplicate names, and its scan tab opens in a folder that already contains characters.
-
-### Updating from v2 (the "registry overflow" crash)
-Ikemen GO embeds *gopher-lua*, where `table.concat` pushes every piece onto a small fixed register stack and fails with
-"registry overflow" above ~2,500 pieces. v1/v2 saved profiles with one giant `table.concat`, so saving failed for most
-characters almost from the start (and an uncaught error also stopped the other characters that frame).
-v3 rewrote persistence for this VM: a line-based `.aai` format streamed in 3 ms slices, written to a temp file and
-renamed, with size caps, independent per-character saves, and a status/fault log. Old `.dat` profiles (up to 512 KB)
-are imported once; anything unreadable is kept as `.bad`. Profiles are keyed by folder+file (`kfm_kfm`).
-
-## What it does
-* **Control:** a Lua module reads the fight each frame and writes inputs into character Maps; `data/adaptive_ai.zss`
-  turns them into `AssertInput`, so the character's own command system performs motions. No CMD parsing.
-* **Learning:** discovers moves by trying generic input macros, measures range/startup/cost, and learns a value table
-  over (distance, opponent behaviour, stance, corner, meter) plus per-opponent tables, a **combo book** (routes and
-  which move follows which) and **imitation** (watches human-controlled characters it already knows moves for).
-* **Skill and behavior are separate** (ported from the Combat AI Strategist mod): skill = novice, adept, brawler,
-  champion, master; behavior = classic, aggressive, dynamic, defensive. Set both globally or per side.
-* **Per player:** `[side:p1]` / `[side:p2]` take `skill`, `behavior`, `profile`, `blacklist` and any `Section.key`.
-  Precedence: defaults < file < skill < behavior < profile < side < `[char:*]` < `[char:name]` < `[char:key]`.
-* **Fight director:** preferred winner (p1/p2), strength, pacing (natural/competitive/cinematic).
-* **Resource strategy:** adaptive / spend / save, plus super policy, reserve and measured super cost.
-* **Resource hints:** `[hints:name]` `var.12 = weight=0.5 cap=3 curve=diminish threshold=3 bonus=0.4` rewards the
-  change of a character's own variables.
-* **Standoff breaker**, action discipline (throw repeats, repeat streaks), anti-spam (repeat limits, share cap,
-  cooldowns, whiff lockout), whiff punishing, anti-air, corner pressure/escape, crouch/stand blocking, fall recovery.
-* **Character scan (new in v3.1):** `python tools/aai_scan.py "path/to/Ikemen GO"` (or the GUI *Character scan* tab) reads
-  each character's own `.def`, `.cmd`, `.cns`/`.st` and `.air` files and writes `save/adaptive_ai_<key>.scan`. The AI then
-  knows the real commands (including charge and hold-direction moves), which stance each needs, meter costs, state numbers,
-  startup, hitbox reach, damage, projectile / throw / anti-air moves and which moves cancel into which, instead of trying
-  ~70 generic inputs to find out. In `auto` mode the blind guesses are dropped once the scan found a usable move set; cancels
-  are limited to routes the character really has; slow supers are never thrown out raw. **Scanning only reads files; nothing
-  in a character is ever modified.** Characters without a scan still work (blind discovery), and `status.txt` shows which
-  ones still need one. Approach inspired by the static analysis in the MUGEN Enhanced AI Generator, which instead writes AI
-  code into each character.
-* **Movelist:** reads `getMovelist()` (movelist.dat text). `hint` mode confirms and adds moves; `strict` also drops
-  blind guesses. Check any file: GUI "Movelist check" or `python tools/aai_movelist.py movelist.dat`.
-* **Team modes / Random Test:** slots 1-12, benched characters skipped, tag-ins learn, enemies tracked as they change.
-  Demo mode is off (`disabled_modes = demo`); `frozen_modes` plays without learning or saving.
-* **Diagnostics:** `save/adaptive_ai_status.txt` (every slot and why it is or is not learning, each profile's last
-  save), `save/adaptive_ai_faults.log`, `save/adaptive_ai_rounds.csv` (one line per round), `save/adaptive_ai_simulate.log`
-  (simulator reports), optional `study_log`. All shown in the GUI "Status & logs" tab.
-
-## Not ported from the mod
-Turn-based lookahead search, directional-influence prediction, parry/burst solving, thinking-time limits and
-locked-move UI: they depend on YOMI Hustle's turn-based design and have no real-time MUGEN equivalent. Its "passive idle
-penalty" was ported but defaults to **0**: in real time, backing away from an advancing opponent is often right
-(it cut the hardest simulated matchup from 67% to 31%).
-
-## Tests
-`tests/run_all.sh`. Python tests need `pip install lupa pillow`; the GUI test needs python3-tk and xvfb.
-v3.3 adds `tests/test_timeouts.py` (26 checks: Auto Guard duels, turtle detection and throws, time-out learning and its
-persistence, timer urgency, standoff timer, shield patience, built-in AI detection, NativeAI modes in the engine, timer unit
-conversion, Auto Guard option, round log and `simulate.py` reading it) and `tests/stalemate_eval.py` (the table above).
-**How v3.3 was tested:** neither lupa nor the gopher-lua VM could be installed in the build environment this time, so the
-Python suites ran on a lupa-compatible stand-in over Lua 5.4 and the `tests/vm` scripts on Lua 5.3 (LuaTeX), both with Lua 5.1
-compatibility shims. All suites pass there (33 feature, 27 scanner, 18 mod-feature, 26 time-out checks, engine end-to-end,
-VM 2 + 13 + 18 + 25 + 21 checks); `test_keys` documents a gopher-lua-only crash and only passes on the real VM. The GUI was
-checked with a stand-in for tkinter (every tab builds, the Simulate tab produces the right commands), not on screen.
-The v3.3 Lua avoids everything gopher-lua is known to choke on (no big `table.concat`, no Lua 5.2+ features), but the
-gopher-lua runs below are from v3.2.
-**Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0 itself:
-per-tick cost (0.08 ms average), persistence (round trip, slicing, caps, damaged/huge/wrong files, unicode),
-the engine with four large profiles in one match, one failing save not blocking another, legacy import, demo mode,
-and every feature path for thousands of ticks, plus the scan (loading, cost gating, cancel routes, strict pruning,
-observer, damaged files, engine pickup). Final run: real-VM 2 + 13 + 18 + 25 + 21 + 6 checks, engine end-to-end, 33 feature,
-27 scanner, 18 mod-feature and 26 GUI checks, all passing.
-
-Simulator measurements (a simple fake fighting game, so treat as indicative):
-* **character scan:** first-four-match win rate against the hardest opponent 15% without a scan, 58% with a scan in hint
-  mode, 92% in the default auto mode (the simulator's scan is perfect by construction; real scans will have gaps, so expect less).
-* win rate 48% random -> 75% first matches -> 88% trained; the hardest opponent is the weak spot (50-85% depending on
-  the brain: the mean of six independent brains was about 80%, minimum 43%).
-* master beats novice 13-1; preferred side under the director wins about 70-80% vs 50% natural (subtle/strong/
-  determined are not reliably separable at this sample size); passive-vs-passive standoffs: no damage in 40 s without the
-  breaker, first damage after ~8 s with it; hints roughly double use of the move that builds the hinted variable (59 vs 23
-  uses); strict movelist raises first-matches win rate against the hardest opponent from ~27% to ~79%.
-
-## Not verified
-v3.3: the `NoAILevel`/`NoAICheat` flags and `gameOption("Options.AutoGuard")` exist in current Ikemen GO source, but I could
-not check which release added them (see `--no-native-flags`). `timeRemaining()` units are measured at run time, not assumed.
-`simulate.py` was tested against a fake Ikemen executable: the command-line flags (`-rounds`, `-time`, `-tmode1`, `-p3`,
-`-speedtest`, `-loadmotif`) come from Ikemen's own help text, but whether `-speedtest` runs external mods in your build is
-untested (use `--speed 9` if not).
-
-The real game was never run: no Go build of Ikemen GO or display was available. API usage was checked against the
-engine source and the Lua code against the same VM, but treat the first launch as a smoke test. Unconfirmed: Random Test and
-watch menus, real characters' movelists (formats vary), how complete the scan is on unusual characters (it is regex based
-and the simulator's scan is perfect by construction), and `StateDef -4` compiling in
-your build (it mirrors the engine's own `training.zss`). If anything misbehaves, send me `save/adaptive_ai_status.txt`
-and `save/adaptive_ai_faults.log`; they were designed to show exactly why a character is or is not being saved.
+ 
+The learning evaluation did not regress (trained win rate 94%, was 92%).
+ 
+### v3.2 - character keys and the scan-tab crash
+* Fixed: the GUI's Character scan tab crashed when two different characters produced the same key (for example
+  "Alternative Tiga IG" and "alternative_tiga_ig"). The cause went deeper than the GUI: the two would also have shared one scan
+  file and one learned profile. Keys are now unique (see *Upgrading from v3.0 / v3.1*), checked for 14 awkward names on the
+  real VM; old profiles are found under their old key.
+* Every scan records which character it belongs to, and the engine refuses a scan made for a different character.
+* The scan tab read a setting before it existed (fix first spotted in a community patch) and now opens in a folder that
+  already contains characters.
+* Added a test documenting a gopher-lua crash (reassigning a function parameter from a parenthesised call); the pack avoids it.
+ 
+### v3.1 - character scan, speech removed
+* **Character scan** (`tools/aai_scan.py`, installer `--scan`, GUI *Character scan* tab that scans in the background): reads
+  each character's `.def`, `.cmd`, `.cns`/`.st` and `.air` files for real inputs (including charge and hold-direction moves),
+  stances, meter costs, startup, reach, damage, projectile / throw / anti-air moves and cancel routes. Only reads; never changes
+  a character. Idea taken from the MUGEN Enhanced AI Generator V36, which writes AI code into characters instead.
+* The AI drops blind input guesses once a scan finds a usable move set, only tries cancels the character really has, and never
+  throws out a slow super raw.
+* Simulator: first-four-match win rate against the hardest opponent 15% without a scan, 58% with a scan in hint mode, 92% in
+  auto mode (the simulator's scan is perfect by construction; real scans will have gaps). Sagat's Tiger Cannon from a real
+  third-party command file decoded to the correct double quarter-circle.
+* Fixed: a character with a missing `.cns` crashed the scanner.
+* Removed: battle speech captions (and the Speech tab); the installer drops the old `[Speech]` section.
+ 
+### v3.0 - save system rewrite and the YOMI Hustle mod port
+* **Fixed the "registry overflow" crash** that stopped saving (see *Upgrading from v2*): new streamed `.aai` profile format,
+  3 ms save/load slices, temp file + rename, size caps that evict dead-move entries first, independent per-character saves,
+  one-time import of old `.dat` profiles, `status.txt` and `faults.log`. It also explains why only some characters saved: the
+  crash aborted the rest of that frame. Tested on the real gopher-lua v1.1.0 VM with four large profiles in one match, a
+  damaged file and a deliberately failing save.
+* Ported from the **Combat AI Strategist** mod for *Your Only Move Is Hustle*: skill (novice ... master) separated from behavior
+  (classic, aggressive, dynamic, defensive), both settable per side; fight director; resource strategy (adaptive / spend / save);
+  combo book; resource hints (`[hints:name]`); standoff breaker; action discipline; choice of learning algorithm.
+* **Imitation:** human-controlled characters are watched and get a profile too (`Learning.observe_humans`).
+* Per-side never-use move lists, a random-skill option for AI vs AI, GUI tab for status and logs, buttons to clear combo routes
+  or forget opponents. Battle speech captions (opt-in; removed again in v3.1).
+* Simulator: master beats novice 13-1; the preferred side under the director wins about 70-80% vs 50% natural; resource
+  strategies used supers 47 / 32 / 15 times (adaptive / spend / save); hints roughly doubled use of the move that builds the
+  hinted variable (59 vs 23 uses); two fully passive AIs went from no damage in 40 s to first damage after ~8 s; overall win
+  rate 48% random -> 75% first matches -> 88% trained (hardest opponent: mean of six brains about 80%, minimum 43%).
+* The mod's "passive idle penalty" made the AI walk into a spamming opponent (67% -> 31%), so it defaults to 0.
+ 
+### v2 - team modes, saving fixes, skill levels, P1/P2, movelists
+* **Team modes and Random Test:** single, simul, turns and tag with up to 4 characters per side. Benched characters (tag
+  partners, turns reserves) get no input and no profile; a tagged-in partner starts learning when it first fights.
+* **Saving fixes:** profiles keyed by folder and file (`kfm_kfm`) instead of display name, so two "Ryu"s and non-Latin names
+  no longer share a file; data was no longer lost when a slot's character changed between matches; KO'd and benched
+  characters are saved; autosave every 15 seconds through a temp file. Demo mode is off by default, and `frozen_modes` lists
+  modes where the AI plays but never learns or saves.
+* **Skill presets:** novice, adept, brawler, champion and master (plus your own).
+* **P1 and P2 configured separately** (`[side:p1]`, `[side:p2]`, Players P1/P2 tab), any setting overridable per side.
+* **movelist.dat support:** `hint` adds listed moves and favours them; `strict` also drops blind guesses (simulator: first-four-
+  match win rate against the hardest opponent 27% -> 79%). A GUI tab showed what would be extracted from any movelist.
+* Fixed: a false "this move is dead" flag could stick forever; dead flags now need repeated evidence, are never set on a move
+  that has worked, and are re-tested now and then (six-brain mean against the hardest opponent 56% -> 84%).
+* The installer merges new settings and presets into an existing config without touching your values.
+ 
+### v1 - first release
+* Lua module + ZSS bridge: reads the fight every frame, writes inputs into character Maps, `AssertInput` performs them through
+  the character's own commands; works on any character, stops the engine's random button mashing for controlled characters.
+* Learns by trying generic inputs (buttons, crouch/forward variants, motions, throws): dead inputs and aliases are detected,
+  range, startup, meter cost and hit/block/whiff are measured, and a value table over distance, opponent behaviour, own stance,
+  corner and meter level is trained after every action, plus per-opponent tables and round-result credit.
+* Anti-spam (repeat limits, share cap, cooldowns, whiff lockout, block/punish penalties), meter policy (smart / always / never /
+  finisher), learned spacing, corner pressure/escape, whiff punishing, reaction delay, crouch/stand blocking, fall recovery;
+  skill scaled with the Ikemen AI level (1-8).
+* About 90 settings in the annotated `adaptive_ai.cfg`, per-character overrides and custom move macros; a Tkinter GUI built
+  from that file with a learned-data viewer/reset, installer and self-play training launcher (`tools/train.py`).
+* Simulator: 56% random baseline -> 80% first matches -> 98% trained; 8 of 9 working moves discovered (aerial attacks missed).
+  These single-run figures turned out to be optimistic; v2 re-measured with six independently trained brains.
+ 
