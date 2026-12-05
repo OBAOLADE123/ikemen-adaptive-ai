@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.7)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.8)
  
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -122,6 +122,12 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
  
 ## Upgrading
+### To v3.8
+**Rescan your characters** (Roster tab: *Scan all*; the box *only new characters and old scans* now picks up scans made
+before v3.8, which show as "old scan: rescan"). POTS-style characters, characters with an explod input buffer
+(KarmaChameleon and others using JustMorphPointman's system) and characters whose damage is written as a formula get far
+more of their moves, plus their dodges, rolls, dashes and Custom Combo / MAX modes. Profiles and settings carry over.
+ 
 ### To v3.7
 Nothing to do: profiles, scans and settings carry over, and teaching is on by default. To teach a character, **play as it**
 (Training mode works well, or a real match against the CPU or a friend); then let the AI play it. The Roster's *Taught*
@@ -179,7 +185,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
 `tests/run_all.sh`. Python tests need `pip install lupa pillow`; the GUI test needs python3-tk and xvfb.
 * `test_engine.py` (engine end-to-end), `test_features.py` (33), `test_scan.py` (27), `test_mod_features.py` (18),
   `test_teach.py` (21: recording, copying, fading, saving, the engine, and the simulator style check), `teach_eval.py`,
-  `test_scan_inputs.py` (24: exact scanned inputs, input buffers, duplicate commands, multi-state supers, one move across scan/movelist,
+  `test_systems.py` (11: the AI-level switch, evasions), `test_scan_inputs.py` (41: exact scanned inputs, input buffers, POTS maps, explod buffers, duplicate commands, multi-state supers, one move across scan/movelist,
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_gui.py` (55),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -201,6 +207,9 @@ checked against the engine source and the Lua code against the same VM, but trea
 smoke test. Unconfirmed: Random Test and watch menus, real characters' movelists (formats vary), how complete the scan is on
 unusual characters (it is regex based and the simulator's scan is perfect by construction), and `StateDef -4` compiling in
 your build (it mirrors the engine's own `training.zss`).
+* v3.8: the AI-level switch (`NativeAI.silence`) relies on Ikemen's `setAILevel`, checked against the Ikemen GO source and
+  the test stub, not in a running game. While it is active, that player's own keys / pad also reach the character, as for a
+  human player: leave them alone. `NativeAI.silence = flag` turns it off.
 * v3.7: teaching was tested in the simulator with a scripted player standing in for a human. How quickly it feels right
   with a real player and a real character is the open question; send the status file if it copies the wrong things.
 * v3.6: input buffers were checked on LB Chizuru's files (34 moves found, with the inputs her command file expects) and on a
@@ -216,6 +225,46 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
  
 ## Changelog
+ 
+### v3.8 - POTS-style characters, explod buffers, dodges/rolls/dashes/Custom Combos
+From a Discord report on a mostly POTS-style roster: characters by POTS "could barely do anything other than block",
+KarmaChameleon's mostly spammed a handful of moves, and the AI never used dashes, rolls, dodges, Custom Combos or level 2/3
+supers (Nexus and BDS characters did well). Checked on POTS's Yuri, KarmaChameleon's Yun, Nexus' Daigo and BDS's Supergirl:
+ 
+| Character | moves found before | v3.8 |
+|---|---|---|
+| Yuri (POTS) | 1 | 48 (specials, EX, level 1-3 supers, dodge, rolls, dashes, Custom Combo) |
+| Yun (KarmaChameleon) | 22 (normals only) | 47 (specials, EX, supers, Genei-Jin, rolls, dashes, Custom Combo) |
+| Daigo (Nexus) | 46 | 49 (+ rolls, MAX mode); damage was read as 11 for every move, now the real values |
+| Supergirl (BDS) | 48 | 51 (+ roll, modes) |
+ 
+* **POTS input maps.** POTS characters read their inputs in a ZSS State -4 and store them in maps named in numpad
+  notation; the moves check `map(cmd_236p)`, `map(cmd_2363214kk)`, `map(cmd_623pp)`. The scanner reads those names
+  (p = punch, pp = two punches, k / kk = kicks, `root236p` = the air version, `66` = dash). Maps named after a command are
+  read too.
+* **The built-in AI switch came too late for them.** That input reader only runs while `AILevel` is 0, and it runs in the
+  character's own State -4, *before* the common state that asserts NoAILevel (Ikemen compiles common states after the
+  character's). So the character never saw the AI's inputs at all; it could only walk, jump and block. When a scan finds
+  such a check, the slot's AI level is now set to 0 while the round is fought and restored afterwards
+  (`NativeAI.silence = auto|flag|level`).
+* **Explod buffers** (JustMorphPointman's EXPLODsive Buffering System, used by KarmaChameleon and others): moves check
+  `NumExplod(90010006)` instead of commands. The scanner reads the ID legend the system carries in its comments
+  (`;D, DR, R: (QCF) 90010006`), including held directions for crouching normals and "any two of x / y / z" checks (exactly
+  two buttons are pressed, never all three).
+* **System moves.** Moves that do not hit are no longer thrown away when they are useful: dodges and rolls (invincible
+  states) become **evasions** the AI uses against incoming attacks instead of blocking (`Defense.evade_chance`, default 0.2;
+  which one is learned; never in neutral), and power-ups that cost a bar or more (Custom Combo, MAX / Genei-Jin modes) are
+  kept as supers used up close. Dashes are confirmed (the AI's own double-tap dash covers them).
+* **Scanner fixes:** `a || b` keeps only the first alternative at every bracket level (throws no longer press forward and
+  back at once); `ifelse(map(cmd_reverse), ...)`, `ifelse(P2Dist x < 0, ...)` and mode switches take one branch; damage
+  formulas such as `ceil(ifelse(fvar(11) * 25 < 7, 7, fvar(11) * 25))` read as 25, not 11; state numbers like
+  `1000 + 10 * (var(50) > 0)` give the base move; literal `command = "/$F"` counts as holding forward.
+* **Teaching** (Pedro: "I don't think it had any effect"): the chance to copy is no longer cut by the AI level or a balance
+  handicap, and the console prints after each match how many examples were stored and copied, e.g.
+  `teach: Chizuru stored 41 example(s) this match (118 kept), copied them 63 time(s)`. Reminder: teach by playing *as*
+  the character; playing against her teaches the character you are using.
+* GUI: scans made before v3.8 show as "old scan: rescan" and are included when scanning "only new characters and old scans".
+* New tests: `test_systems.py` (11), `test_scan_inputs.py` now 41.
  
 ### v3.7 - teach a character by playing it; sort the roster
 From the Discord: "I wish there was a way to teach the character by playing against them, like CBR AI" (LB Chizuru was
