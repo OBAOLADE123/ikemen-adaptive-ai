@@ -93,3 +93,7 @@ function STUB.round_end(side1_wins, frames)
   RS = 0
   STUB.step(1)
 end
+
+-- setAILevel (redirectable: acts on the current player) - records calls for the tests
+AILEVEL_CALLS = {}
+function setAILevel(l) STATE[CUR].ai = l AILEVEL_CALLS[#AILEVEL_CALLS + 1] = { CUR, l } end

@@ -28,6 +28,7 @@ return {
 	},
 	nativeai = {
 		mode = "suppress",
+		silence = "auto",
 	},
 	balance = {
 		mode = "auto",
@@ -133,6 +134,7 @@ return {
 	},
 	defense = {
 		block_skill = 0.75,
+		evade_chance = 0.2,
 		crouch_block_logic = 1,
 		block_hold_extra = 6,
 		auto_recovery = 1,

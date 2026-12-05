@@ -5,6 +5,7 @@ Built from user reports: a command defined twice (full motion + shortcut) was sc
 D, D, D+x and the two Ds were sent as one long press; a level 3 that starts with a pause state was not found (nor one whose
 State -1 entry lives in a .st file); the same move from movelist.dat and from the scan counted as two moves."""
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -385,6 +386,253 @@ check(1200 in bym and bym[1200].get("dmg", 0) > 0, "a HitDef whose header carrie
 check(bsc["meta"].get("ag") == 1 and any("ignored while AILevel" in n for n in bsc["notes"]),
       "inputs gated by !AILevel are reported, and the scan tells the engine to silence the built-in AI")
 check(not any(m["state"] == 195 for m in bsc["moves"]), "nothing is invented for states the buffer never reaches")
+
+
+# ------------------------------------------------------------ POTS-style input maps (map(cmd_236p), a State -4 input reader)
+# From a user report: POTS characters "could barely do anything other than block". Their moves check maps named in numpad
+# notation, set by a ZSS input reader in State -4 that only runs while AILevel is 0.
+pd = os.path.join(d, "potsish")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), pd)
+cmd = open(os.path.join(pd, "mini.cmd"), encoding="utf-8").read()
+cmd = cmd[:cmd.index("[Statedef -1]")] + """
+[Statedef -1]
+
+[State -1, Super]
+type = changestate
+value = 3000
+triggerall = !AIlevel
+triggerall = map(cmd_236236p)
+triggerall = power >= 1000 && map(customcombo) <= 60
+trigger1 = ctrl
+
+[State -1, EX DP]
+type = changestate
+value = 1100
+triggerall = !AIlevel
+triggerall = map(cmd_623pp)
+triggerall = power >= 500
+trigger1 = ctrl
+
+[State -1, Fireball]
+type = changestate
+value = 1000
+triggerall = !AIlevel
+triggerall = map(cmd_236p)
+trigger1 = ctrl || stateno = [100, 101]
+
+[State -1, Forward Roll]
+type = changestate
+value = 720
+triggerall = !AIlevel
+triggerall = map(cmd_ax)
+trigger1 = ifelse(map(cmd_reverse), command = "/$B", command = "/$F")
+trigger1 = ctrl
+
+[State -1, Dodge]
+type = changestate
+value = 710
+triggerall = !AIlevel
+triggerall = map(cmd_ax)
+trigger1 = ctrl
+
+[State -1, Custom Combo]
+type = changestate
+value = ifelse(statetype = A, 905, 900)
+triggerall = !AIlevel
+triggerall = map(cmd_cz)
+triggerall = power >= 2000
+trigger1 = ctrl
+
+[State -1, Throw]
+type = changestate
+value = 800
+triggerall = command = "holdfwd" || command = "holdback"
+triggerall = map(cmd_pp) || map(cmd_kk)
+trigger1 = ctrl
+
+[State -1, Crouch A]
+type = changestate
+value = 400
+triggerall = map(cmd_a)
+triggerall = statetype != A && command = "holddown"
+trigger1 = ctrl
+
+[State -1, Forward Dash]
+type = changestate
+value = 102
+triggerall = map(cmd_66)
+trigger1 = ctrl
+"""
+open(os.path.join(pd, "mini.cmd"), "w", encoding="utf-8").write(cmd)
+with open(os.path.join(pd, "mini.st"), "a", encoding="utf-8") as f:
+    f.write("""
+[Statedef 102]
+type = S
+movetype = I
+anim = 0
+[State 102, go]
+type = VelSet
+trigger1 = 1
+x = 6
+
+[Statedef 710]
+type = S
+movetype = I
+anim = 0
+[State 710, invincible]
+type = NotHitBy
+trigger1 = 1
+value = SCA
+
+[Statedef 720]
+type = S
+movetype = I
+anim = 0
+[State 720, invincible]
+type = NotHitBy
+trigger1 = 1
+value = SCA
+[State 720, roll]
+type = VelSet
+trigger1 = 1
+x = 5
+
+[Statedef 900]
+type = S
+movetype = I
+anim = 0
+[State 900, cost]
+type = PowerAdd
+trigger1 = 1
+value = -2000
+[State 900, invincible during the flash]
+type = NotHitBy
+trigger1 = 1
+value = SCA
+
+[Statedef 800]
+type = S
+movetype = A
+anim = 200
+[State 800, grab]
+type = HitDef
+trigger1 = 1
+attr = S, NT
+damage = 0
+p2stateno = 820
+""")
+open(os.path.join(pd, "inputs.zss"), "w", encoding="utf-8").write("""[Statedef -4]
+
+# Human players only
+ignorehitpause if !AIlevel && !ishelper {
+	let button_a = inputTime(a);
+	if $button_a = 1 {mapSet{map: "cmd_a"; value: 5}}
+}
+""")
+dtxt = open(os.path.join(pd, "mini.def"), encoding="utf-8").read()
+dtxt = re.sub(r"(?im)^(st\s*=.*)$", r"\1\nst9 = inputs.zss", dtxt, count=1)
+open(os.path.join(pd, "mini.def"), "w", encoding="utf-8").write(dtxt)
+st = open(os.path.join(pd, "mini.cns"), encoding="utf-8").read()
+st = re.sub(r"(?i)(damage\s*=\s*)(\d+)", lambda m: m.group(1) + "ceil(ifElse(fvar(11) * %s < 7, 7, fvar(11) * %s))" % (m.group(2), m.group(2)), st, count=1)
+open(os.path.join(pd, "mini.cns"), "w", encoding="utf-8").write(st)
+
+psc = S.scan_character(os.path.join(pd, "mini.def"))
+pym = {m["state"]: m for m in psc["moves"]}
+pdesc = lambda n: S.describe(pym[n]) if n in pym else None
+check(pdesc(1000) == "D, D+F, F, x", "map(cmd_236p) is read as quarter circle forward + punch (%s)" % pdesc(1000))
+check(pdesc(1100) == "F, D, D+F, x+y" and pym[1100]["cost"] == 500, "map(cmd_623pp): dragon punch with two punches, an EX move costing 500 (%s)" % pdesc(1100))
+check(pdesc(3000) == "D, D+F, F, D, D+F, F, x" and pym[3000]["cat"] == "super", "map(cmd_236236p) is a super (%s)" % pdesc(3000))
+check(pdesc(400) == "D+a", "map(cmd_a) + holddown is a crouching kick (%s)" % pdesc(400))
+check(pdesc(800) == "F+x+y", "a throw with holdfwd || holdback presses forward only, never both (%s)" % pdesc(800))
+check(pym.get(720, {}).get("cat") == "evade" and pdesc(720) == "F+a+x" and pym[720].get("dir") == 1,
+      "the forward roll is found as an evasion, F+a+x, moving forward (ifelse(map(cmd_reverse), ...) takes the normal side)")
+check(pym.get(710, {}).get("cat") == "evade" and pdesc(710) == "a+x" and pym[710].get("dir") == 0, "the dodge (invincible, no hit) is an evasion too")
+check(pym.get(900, {}).get("cat") == "super" and pym[900].get("buff") == 1 and pym[900]["cost"] == 2000,
+      "Custom Combo (costs 2000, no hit of its own) is kept as a power-up used up close")
+check(pym.get(102, {}).get("cat") == "move" and pdesc(102) == "F, F", "the dash (map(cmd_66)) is found")
+check(psc["meta"].get("a4") == 1 and any("State -4" in n for n in psc["notes"]),
+      "an input reader in the character's own State -4 that checks AILevel is detected (the AI level gets set to 0)")
+dmg0 = [m for m in sc["moves"] if m["state"] == min(m2["state"] for m2 in sc["moves"] if m2["cat"] == "normal")]
+check(S.state_value("1000 + 10 * (var(50) > 0)") == 1000 and S.state_value("ifelse(abs(map(truebodydistx)) <= 13, 201, 200)") == 200,
+      "state numbers written as 'base + mode offset' or close/far ifelse give the base move")
+check(S.damage_value("ceil(ifElse(fvar(11) * 25 < 7, 7, fvar(11) * 25)), 0") == 25 and S.damage_value("60, 8") == 60,
+      "damage written as a scaling expression is read as its constant (25), not the variable number (11)")
+
+# ------------------------------------------------------------ explod buffers (EXPLODsive Buffering System, e.g. KarmaChameleon)
+ed = os.path.join(d, "explodish")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), ed)
+cmd = open(os.path.join(ed, "mini.cmd"), encoding="utf-8").read()
+cmd = cmd[:cmd.index("[Statedef -1]")] + """
+;Down:										90000002
+;Down-right:									90000003
+;Down-left:									90000001
+;x:										90000200
+;y:										90000210
+;z:										90000220
+;a:										90000230
+;Down (3 ticks):					(D with a 3 tick buffer)		90000012
+;D, DR, R:					(QCF)				90010006
+;D, DL, L:					(QCB)				90010104
+;D, DR, R, D, DR, R:				(QCFx2)				90030016
+
+[Statedef -1]
+
+[State -1, Press x]
+type = Explod
+trigger1 = NumHelper(90000005) && !IsHelper && !AILevel
+trigger1 = Helper(90000005), command = "x"
+anim = 1
+ID = 90000200
+
+[State -1, Super]
+type = ChangeState
+value = 3000
+triggerAll = !AILevel
+triggerAll = (ifElse(P2Dist x < 0, Facing = -1, Facing = 1) && NumExplod(90030016)) || (ifElse(P2Dist x < 0, Facing = 1, Facing = -1) && NumExplod(90030114))
+triggerAll = NumExplod(90000200) || NumExplod(90000205) || NumExplod(90000210)
+triggerAll = Power >= 1000
+trigger1 = ctrl
+
+[State -1, EX Fireball]
+type = ChangeState
+value = 1100
+triggerAll = !AILevel
+triggerAll = (ifElse(P2Dist x < 0, Facing = -1, Facing = 1) && NumExplod(90010006)) || (ifElse(P2Dist x < 0, Facing = 1, Facing = -1) && NumExplod(90010104))
+triggerAll = (ifElse(NumExplod(90000200), 1, 0) + ifElse(NumExplod(90000210), 1, 0) + ifElse(NumExplod(90000220), 1, 0) >= 2) || (ifElse(NumExplod(90000205), 1, 0) + ifElse(NumExplod(90000215), 1, 0) >= 2)
+triggerAll = Power >= 500
+trigger1 = ctrl
+
+[State -1, Fireball]
+type = ChangeState
+value = 1000
+triggerAll = !AILevel
+triggerAll = (ifElse(P2Dist x < 0, Facing = -1, Facing = 1) && NumExplod(90010006)) || (ifElse(P2Dist x < 0, Facing = 1, Facing = -1) && NumExplod(90010104))
+triggerAll = NumExplod(90000200) || NumExplod(90000205)
+trigger1 = ctrl
+
+[State -1, Crouching Light Kick]
+type = ChangeState
+value = 400
+triggerAll = !AILevel
+triggerAll = (NumExplod(90000002) || NumExplod(90000003) || NumExplod(90000001)) && (NumExplod(90000230) || command = "a")
+trigger1 = ctrl
+
+[State -1, Standing Light Kick]
+type = ChangeState
+value = 200
+triggerAll = !AILevel
+triggerAll = (!NumExplod(90000002) && !NumExplod(90000003) && !NumExplod(90000001)) && (NumExplod(90000230) || command = "a")
+trigger1 = ctrl
+"""
+open(os.path.join(ed, "mini.cmd"), "w", encoding="utf-8").write(cmd)
+esc = S.scan_character(os.path.join(ed, "mini.def"))
+eym = {m["state"]: m for m in esc["moves"]}
+edesc = lambda n: S.describe(eym[n]) if n in eym else None
+check(any("explod" in n for n in esc["notes"]), "an explod buffer is recognised from its legend (%s)" % esc["notes"][:1])
+check(edesc(1000) == "D, D+F, F, x", "NumExplod(90010006) + NumExplod(90000200) = quarter circle forward + x (%s)" % edesc(1000))
+check(edesc(1100) == "D, D+F, F, x+y", "'any two of x/y/z' presses exactly two buttons, not three (%s)" % edesc(1100))
+check(edesc(3000) == "D, D+F, F, D, D+F, F, x" and eym[3000]["cat"] == "super", "the QCFx2 super (%s)" % edesc(3000))
+check(edesc(400) == "D+a" and edesc(200) == "a", "held-down explods make the crouching kick D+a; the standing one is a (%s / %s)" % (edesc(400), edesc(200)))
 
 print("\n%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

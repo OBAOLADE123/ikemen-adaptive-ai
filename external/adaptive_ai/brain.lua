@@ -474,6 +474,7 @@ end
 function B:valid(a, o, k, mode)
 	local m = self.p.macros[a.id]
 	if m and m.dead then return false end
+	if (a.cat == "evade") ~= (mode == "evade") then return false end
 	if not a.stance[k.st] then return false end
 	if a.cancel_only and mode ~= "cancel" then return false end
 	if mode == "cancel" and self.scan_edges and self.c.scan.restrict_cancels == 1 then
@@ -1312,6 +1313,7 @@ end
 function B:teach_store(f, id, t)
 	if not self.byid[id] then return end
 	local c = TEACH.add(self.p._ts, f, id, self.c.teach.max_cases or 1000, self.rng)
+	self.teach_new = (self.teach_new or 0) + 1
 	self.p.teach = self.p._ts.list
 	self.t_last = { id = id, t = t }
 	self.dirty = true
@@ -1369,7 +1371,8 @@ end
 function B:teach_pick(o, k, mode, cands)
 	local TC = self.c.teach
 	local ramp = self:teach_ramp()
-	if ramp <= 0 or self.rng() >= (TC.weight or 0.75) * ramp * math.min(1, self.skill) then return nil end
+	-- not scaled by skill or balance handicap: copying the player is what was asked for
+	if ramp <= 0 or self.rng() >= (TC.weight or 0.75) * ramp then return nil end
 	local allowed = {}
 	for _, a in ipairs(cands) do allowed[a.id] = a end
 	local f = TEACH.features(o, self.tpv, o.t)
@@ -1418,6 +1421,7 @@ function B:defend(o, k)
 		self.threat_t0 = now
 		self.threat_contact = false
 		self.block_ok = self.rng() < D.block_skill * self.skill
+		self.evade_try = self.evades and #self.evades > 0 and self.rng() < (D.evade_chance or 0) * math.min(1, self.skill)
 	end
 	if threat and (me.moveType == "H" or (me.stateNo >= 120 and me.stateNo <= 159)) then self.threat_contact = true end
 	if threat and self.block_ok and not self.threat_contact and now - (self.threat_t0 or now) > self.c.guard.max_block_frames then
@@ -1476,6 +1480,23 @@ function B:tick(o)
 	end
 
 	local blk = self:defend(o, k)
+	if blk and self.evade_try and me.ctrl and not self.exec then
+		-- dodge / roll through the attack instead of blocking it (the learned value of each evasion decides which)
+		self.evade_try = false
+		local best, bs = nil, -1e9
+		for _, a in ipairs(self.evades) do
+			if self:valid(a, o, k, "evade") then
+				local sc = (self:qvalue(a.id, k) or 0) + 0.3 * self.rng()
+				if a.dir == 1 and k.d > 90 then sc = sc - 1 end      -- rolling forward from far away lands short
+				if a.dir == -1 and k.corner == 1 then sc = sc - 1 end -- no room to roll back
+				if sc > bs then best, bs = a, sc end
+			end
+		end
+		if best then
+			self:begin(best, o, k)
+			return self:run_exec(), recover
+		end
+	end
 	if blk then
 		if self.exec and (self.exec.a.cat == "move" or self.exec.a.cat == "wait" or self.exec.a.cat == "jump") then self.exec = nil end
 		if not self.exec then return blk, recover end
@@ -1511,7 +1532,28 @@ function B:set_scan(scan)
 		if ATTACK[a.cat] then sigs[ML.signature(a.steps) .. ((a.stance[3] and not a.stance[1] and not a.stance[2]) and "A" or "G")] = a end
 	end
 	local nattack, nspecial = 0, 0
+	-- system moves: dodges/rolls become defensive options; dashes/runs are already covered by dash_f / dash_b
+	local moves = {}
+	self.evades = {}
 	for _, mv in ipairs(scan.moves) do
+		if mv.cat == "evade" then
+			if not self.byid[mv.id] then
+				local a = { id = mv.id, cat = "evade", steps = SC.steps(mv.raw, T.motion_hold, T.button_hold), stance = {},
+					name = mv.cmd, dir = tonumber(mv.dir) or 0, scan = true }
+				for k in pairs(mv.stanceset) do a.stance[k] = true end
+				self.actions[#self.actions + 1] = a
+				self.byid[a.id] = a
+				local m = self:macro(a.id)
+				m.state = m.state or mv.state
+				if mv.total and mv.total > 0 then m.dur = m.dur or mv.total end
+			end
+			self.evades[#self.evades + 1] = self.byid[mv.id]
+			info.listed = info.listed + 1
+		elseif mv.cat ~= "move" then
+			moves[#moves + 1] = mv
+		end
+	end
+	for _, mv in ipairs(moves) do
 		local steps = SC.steps(mv.raw, T.motion_hold, T.button_hold)
 		local key = ML.signature(steps) .. ((mv.stanceset[3] and not mv.stanceset[1] and not mv.stanceset[2]) and "A" or "G")
 		local a = sigs[key]

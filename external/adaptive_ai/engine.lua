@@ -395,6 +395,7 @@ end
 
 -- ------------------------------------------------------------------ brains
 local function slot_ai(pn, sl)
+	if sl and sl.lvl_forced then return sl.ai_seen or 8 end -- we set its AI level to 0 ourselves (NativeAI.silence)
 	local ai = aiLevel()
 	if ai > 0 then
 		if sl then sl.ai_seen = ai end
@@ -457,11 +458,36 @@ local function slot_kind(sidenum, ai, native)
 end
 
 -- ------------------------------------------------------------------ input publishing
+-- NativeAI.silence: the NoAILevel flag is asserted from the common state file, whose State -4 runs after the
+-- character's own -4. A character that reads its inputs in its own -4 only while AILevel is 0 (POTS-style input readers)
+-- would never see the adaptive AI's inputs. For those, the slot's AI level itself is set to 0 while the round is being
+-- fought, and put back afterwards. (With AI level 0 Ikemen also reads that player's keys/pad: leave them alone.)
+local function want_level_off(sl)
+	local mode = tostring(E.cfg.nativeai.silence or "auto")
+	if mode == "flag" or type(setAILevel) ~= "function" then return false end
+	if mode == "level" then return true end
+	local sc = sl.idkey and E.scans[sl.idkey]
+	return (sc and sc.meta and sc.meta.a4 == 1) or false
+end
+
+local function level_off(sl, off)
+	if off and not sl.lvl_forced then
+		if pcall(setAILevel, 0) then
+			sl.lvl_forced = true
+			if not sl.lvl_said then sl.lvl_said = true say(string.format("slot %s: AI level set to 0 while the adaptive AI plays (NativeAI.silence)", tostring(sl.pn))) end
+		end
+	elseif not off and sl.lvl_forced then
+		pcall(setAILevel, sl.ai_seen or 8)
+		sl.lvl_forced = false
+	end
+end
+
 local function publish(sl, bits, recover, on)
 	-- "keep" leaves the built-in AI running, but some characters (input-buffer systems such as Vans' KOF characters)
 	-- refuse all commands while AILevel > 0: their scan says so (ag=1) and the built-in AI is silenced for them anyway
 	local sc = sl.native == "keep" and sl.idkey and E.scans[sl.idkey]
 	local noai = on and (sl.native == "suppress" or (sc and sc.meta and sc.meta.ag == 1) or false)
+	level_off(sl, noai and E.rs == 2 and want_level_off(sl))
 	local sig = bits + (recover and 4096 or 0) + (on and 8192 or 0) + (noai and 16384 or 0)
 	if sl.sig == sig and E.tick % 20 ~= 0 then return end
 	sl.sig = sig
@@ -479,7 +505,7 @@ end
 
 function E.release_all()
 	for pn, sl in pairs(E.slots) do
-		if sl.sig and sl.sig ~= 0 and player(pn) then publish(sl, 0, false, false) end
+		if ((sl.sig and sl.sig ~= 0) or sl.lvl_forced) and player(pn) then publish(sl, 0, false, false) end
 	end
 end
 
@@ -503,6 +529,14 @@ end
 function E.finish_match()
 	pcall(E.release_all)
 	E.settle_until = E.tick + 3
+	for _, sl in pairs(E.slots) do               -- what teaching did this match (Teach section), for the console / log
+		local b = sl.brain
+		if b and ((b.teach_new or 0) > 0 or (b.teach_n or 0) > 0) then
+			say(string.format("teach: %s stored %d example(s) this match (%d kept), copied them %d time(s)", tostring(b.name),
+				b.teach_new or 0, b:teach_count(), b.teach_n or 0))
+			b.teach_new, b.teach_n = 0, 0
+		end
+	end
 	save_all()
 	E.drain()
 	E.profiles, E.scans, E.loads, E.load_job, E.idc, E.legacy_of, E.defname, E.rand_skill = {}, {}, {}, nil, {}, {}, {}, nil
@@ -601,6 +635,7 @@ function E.step()
 	E.tick = E.tick + 1
 	local mode = tostring(safe(gameMode) or "")
 	local rs, rno = roundState(), roundNo()
+	E.rs = rs
 	local over = safe(matchOver) or false
 	local mno = safe(matchNo) or 0
 
@@ -639,7 +674,7 @@ function E.step()
 				E.slots[pn] = nil
 			end
 		elseif not isHelper() then
-			if not sl then sl = {} E.slots[pn] = sl end
+			if not sl then sl = { pn = pn } E.slots[pn] = sl end
 			local sidenum = safe(teamSide) or ((pn % 2 == 1) and 1 or 2)
 			local sidename = sidenum == 1 and "p1" or "p2"
 			sl.side, sl.member = sidename, math.ceil(pn / 2)

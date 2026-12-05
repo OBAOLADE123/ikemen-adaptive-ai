@@ -584,7 +584,7 @@ class App(tk.Tk):
         self.scan_only_new = tk.IntVar(value=1)
         ttk.Button(row, text="Scan all", command=lambda: self.scan_start(False)).pack(side="left")
         ttk.Button(row, text="Scan selected", command=lambda: self.scan_start(True)).pack(side="left", padx=4)
-        ttk.Checkbutton(row, text="only characters without a scan", variable=self.scan_only_new).pack(side="left", padx=6)
+        ttk.Checkbutton(row, text="only new characters and old scans", variable=self.scan_only_new).pack(side="left", padx=6)
         ttk.Button(row, text="Estimate balance from scans", command=self.estimate_priors).pack(side="left", padx=(16, 0))
         ttk.Button(row, text="Refresh", command=self.scan_refresh).pack(side="left", padx=4)
         row2 = ttk.Frame(f)
@@ -714,7 +714,7 @@ class App(tk.Tk):
         if meta is None:
             scan, ai = "not scanned", "?"
         else:
-            scan = "scanned"
+            scan = "scanned" if (meta.get("sv") or 0) >= aai_scan.SCAN_VERSION else "old scan: rescan"
             nai = meta.get("nai")
             ai = "?" if nai is None else ("yes (%d)" % nai if nai else "no")
         est = self.priors.get(key) if hasattr(self, "priors") else None
@@ -776,10 +776,11 @@ class App(tk.Tk):
             return
         keys = list(self.scan_list.selection()) if selected_only else list(self.scan_defs)
         if self.scan_only_new.get() and not selected_only:
-            keys = [k for k in keys if not os.path.exists(self.scan_file(k))]
+            keys = [k for k in keys if not os.path.exists(self.scan_file(k))
+                    or (aai_scan.read_scan_meta(self.scan_file(k)).get("sv") or 0) < aai_scan.SCAN_VERSION]
         defs = [self.scan_defs[k] for k in keys if self.scan_defs.get(k)]
         if not defs:
-            self.scan_msg.set("nothing to scan (every character already has a scan; untick 'only characters without a scan' to rescan)")
+            self.scan_msg.set("nothing to scan (every character has an up-to-date scan; untick 'only new characters and old scans' to rescan all)")
             return
         self.scan_busy, results, done = True, {}, []
 
