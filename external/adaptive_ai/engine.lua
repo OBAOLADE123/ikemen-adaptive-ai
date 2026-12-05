@@ -451,6 +451,8 @@ local function slot_kind(sidenum, ai, native)
 	if ai_on and native == "native" and ai > 0 then return "native" end -- the character's own AI plays, we watch and learn
 	if ai_on then return "ai" end
 	if ai == 0 and E.cfg.learning.observe_humans == 1 and E.cfg.learning.algorithm ~= "reinforcement" then return "human" end
+	local tm = E.cfg.teach and tostring(E.cfg.teach.mode) or "off"
+	if ai == 0 and (tm == "auto" or tm == "record") then return "human" end -- watched only to record taught examples
 	return nil
 end
 

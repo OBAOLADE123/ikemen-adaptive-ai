@@ -18,7 +18,7 @@ ZSS = "data/adaptive_ai.zss"
 NATIVE_ZSS = "data/adaptive_ai_native.zss"   # silences characters' built-in AI (needs a recent Ikemen GO build)
 CORE = [
     "external/adaptive_ai/util.lua", "external/adaptive_ai/defaults.lua", "external/adaptive_ai/movelist.lua",
-    "external/adaptive_ai/persist.lua", "external/adaptive_ai/scan.lua",
+    "external/adaptive_ai/persist.lua", "external/adaptive_ai/scan.lua", "external/adaptive_ai/teach.lua",
     "external/adaptive_ai/brain.lua", "external/adaptive_ai/engine.lua", "external/mods/adaptive_ai.lua", ZSS, NATIVE_ZSS,
 ]
 TOOLS = [

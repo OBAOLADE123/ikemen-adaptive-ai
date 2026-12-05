@@ -285,7 +285,7 @@ class Sim:
                 "autoguard": bool(a.autoguard),
                 "backEdge": self.edge_back(a), "frontEdge": self.edge_front(a),
                 "canRecover": False, "guardflag": "L" if (b.atk and b.atk["low"]) else "HA",
-                "vars": dict(a.vars),
+                "vars": dict(a.vars), "posX": a.x,
             }
         o = {"t": t, "roundState": 2, "dist": self.dist(), "disty": 0, "me": view(me, op), "opp": view(op, me)}
         if self.time_left is not None:

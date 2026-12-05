@@ -53,11 +53,11 @@ print("files:", files)
 assert wins >= 3, "AI should beat the rusher"
 assert used > 500 and "adaptive_ai_hero_hero.aai" in files and "adaptive_ai_hero_hero.txt" in files
 assert "adaptive_ai_rusher_rusher.aai" in files, "the human-controlled P2 is watched (observer profile)"
-# observer off -> a human-controlled character gets no profile
-e2 = Env("[Learning]\nobserve_humans = 0")
+# observer and teaching off -> a human-controlled character gets no profile
+e2 = Env("[Learning]\nobserve_humans = 0\n[Teach]\nmode = use")
 e2.set_slots([dict(pn=1, name="Hero", **{"def": "chars/hero/hero.def"}, ai=8, posX=300), dict(pn=2, name="Rusher", **{"def": "chars/rusher/rusher.def"}, ai=0, posX=500)])
 e2.G.RS = 2
 e2.step(60)
 e2.round_flow(True, 10)
-assert not any("rusher" in f for f in e2.files()), "observe_humans = 0 must not create a profile for human characters"
+assert not any("rusher" in f for f in e2.files()), "observe_humans = 0 and Teach.mode = use must not create a profile for human characters"
 print("ENGINE END-TO-END OK")

@@ -13,7 +13,7 @@ for f in ("adaptive_ai.cfg", "adaptive_ai.default.cfg"):
     shutil.copy(os.path.join(ROOT, f), tmp)
 open(os.path.join(tmp, "save", "adaptive_ai_ryu_ryu.txt"), "w").write("Adaptive AI profile: Ryu [ryu_ryu]\nmatches=3\n")
 open(os.path.join(tmp, "save", "adaptive_ai_ryu_ryu.aai"), "w").write(
-    "AAI3\nn matches 3\nn elo 1620\nn elo_n 4\nq 1 311 st_a 0.5 4\ncr 2 3 0.2 st_a%3est_b\ncp st_a st_b 0.4 3 0.1\no foe 1 1 1\nox foe push=0.1 to=1 gb=0.5 gn=3\noq foe 311 st_a 0.2 2\n")
+    "AAI3\nn matches 3\nn elo 1620\nn elo_n 4\nq 1 311 st_a 0.5 4\ntc qcf_x 150 0 1 1 0 0 0 0 0 0 - 0.2 3 0\ntc cr_a 40 0 1 1 0 0 0 0 0 0 qcf_x 0 2 1\ncr 2 3 0.2 st_a%3est_b\ncp st_a st_b 0.4 3 0.1\no foe 1 1 1\nox foe push=0.1 to=1 gb=0.5 gn=3\noq foe 311 st_a 0.2 2\n")
 open(os.path.join(tmp, "save", "adaptive_ai_ken_x.aai"), "w").write("AAI3\n")
 open(os.path.join(tmp, "save", "adaptive_ai_status.txt"), "w").write("Adaptive AI status\nslot 1 p1 Ryu key=ryu_ryu\n")
 os.environ["AAI_BASE"] = tmp
@@ -182,6 +182,22 @@ app.set_handicap()
 app.native_val.set("native")
 app.set_native()
 r = app.scan_list.item("mini_mini")["values"]
+# sorting by rating (requested by a user): click the column title; numbers highest first, again to reverse
+open(os.path.join(tmp, "save", "adaptive_ai_mini2_mini2.aai"), "w").write("AAI3\nn elo 1400\nn elo_n 12\n")
+open(os.path.join(tmp, "save", "adaptive_ai_mini3_mini3.aai"), "w").write("AAI3\nn elo 1550\nn elo_n 12\ntc st_x 80 0 1 1 0 0 0 0 0 0 - 0 4 0\n")
+app.scan_refresh()
+app.sort_roster("rating")
+order = list(app.scan_list.get_children())
+check(order == ["mini_mini", "mini3_mini3", "mini2_mini2", "broken_broken"], "clicking 'Rating' sorts the roster best first, unrated last (%s)" % order)
+app.sort_roster("rating")
+order = list(app.scan_list.get_children())
+check(order[:3] == ["mini2_mini2", "mini3_mini3", "mini_mini"], "clicking it again reverses the order (%s)" % order)
+app.scan_refresh()
+check(list(app.scan_list.get_children())[:3] == ["mini2_mini2", "mini3_mini3", "mini_mini"], "the chosen order survives a refresh")
+check(str(app.scan_list.item("mini3_mini3")["values"][8]) == "4" and str(app.scan_list.item("mini2_mini2")["values"][8]) == "-",
+      "the Taught column counts the examples a player showed the character")
+app.sort_roster("char")
+check(list(app.scan_list.get_children())[0] == "broken_broken", "names sort A-Z")
 check("+0.30 (set)" in str(r[6]) and str(r[7]) == "native" and app.dirty, "a fixed handicap and own-AI mode can be set for the selected character")
 check(app.overrides["char"]["mini_mini"] == {"Balance.handicap": "0.30", "NativeAI.mode": "native"}, "they are per-character overrides")
 app.estimate_priors()
@@ -231,6 +247,15 @@ check("cr " not in txt and "cp " not in txt and "q 1 311" in txt and "oq foe" in
 app.strip_profile(("o", "oq", "om", "or", "ow", "ox"), "opponent knowledge")
 txt = open(os.path.join(tmp, "save", "adaptive_ai_ryu_ryu.aai")).read()
 check("oq foe" not in txt and "\no foe" not in txt and "ox foe" not in txt and "q 1 311" in txt and "n elo 1620" in txt, "'Forget opponents' removes only opponent lines")
+teach_file = os.path.join(tmp, "ryu.teach")
+app.export_teaching(teach_file)
+check(open(teach_file).read().count("\ntc ") == 2, "'Export teaching' writes the taught examples to a file to share")
+app.strip_profile(("tc",), "everything you taught it")
+txt = open(os.path.join(tmp, "save", "adaptive_ai_ryu_ryu.aai")).read()
+check("tc " not in txt and "q 1 311" in txt, "'Forget teaching' removes only the taught examples")
+app.import_teaching(teach_file)
+txt = open(os.path.join(tmp, "save", "adaptive_ai_ryu_ryu.aai")).read()
+check(txt.count("tc ") == 2 and "q 1 311" in txt, "'Import teaching' adds them back (or to another character)")
 
 # ---- Logs
 tab("Logs")

@@ -11,6 +11,7 @@ import contextlib
 import io
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -29,7 +30,7 @@ EXTRA_KEYS = ["blacklist", "whitelist", "force_super"]
 # (section, title shown in the GUI, expert?)  sections not listed here are shown under their own name, as expert
 SECTIONS = [
     ("General", "General", False), ("Difficulty", "Difficulty", False), ("NativeAI", "Characters' own AI", False),
-    ("Balance", "Balance", False), ("Behavior", "Play styles", False), ("Director", "Fight director", False),
+    ("Balance", "Balance", False), ("Teach", "Teaching (play it yourself)", False), ("Behavior", "Play styles", False), ("Director", "Fight director", False),
     ("Stalemate", "Stalemates & timer", False), ("Guard", "Guard breaking", False), ("Combos", "Combos", False),
     ("AntiSpam", "Anti-spam", False),
     ("Learning", "Learning", True), ("Rewards", "Rewards", True), ("Resources", "Meter & supers", True),
@@ -52,6 +53,8 @@ QUICK = [
     ("Guard", "autoguard", "Auto Guard", "auto reads Ikemen's Auto Guard option and how often attacks get blocked."),
     ("Stalemate", "timer_urgency_seconds", "Go for the KO with ... s left", "Seconds left on the round timer when the AI stops waiting."),
     ("Learning", "enabled", "Keep learning", "Off = play with what was learned, change nothing."),
+    ("Teach", "mode", "Learn from my play", "auto = what you do when you play a character is copied when the AI plays it."),
+    ("Teach", "weight", "Copy my play", "How often the AI copies you when a stored situation fits (0-1)."),
     ("Director", "preferred", "Help a side win", "natural = no steering."),
 ]
 
@@ -595,15 +598,18 @@ class App(tk.Tk):
         ttk.Combobox(row2, textvariable=self.native_val, width=9, state="readonly", values=["(global)", "suppress", "keep", "native"]).pack(side="left", padx=4)
         ttk.Button(row2, text="Set", command=self.set_native).pack(side="left")
         ttk.Button(row2, text="Forget rating", command=self.forget_rating).pack(side="left", padx=(16, 0))
+        ttk.Label(row2, text="   Click a column title to sort (again to reverse).").pack(side="left")
         self.scan_msg = tk.StringVar(value="")
         ttk.Label(f, textvariable=self.scan_msg).pack(anchor="w", padx=8)
         body = ttk.PanedWindow(f, orient="vertical")
         body.pack(fill="both", expand=True, padx=8, pady=4)
-        cols = ("char", "status", "ai", "est", "rating", "rounds", "handicap", "ownai")
+        cols = ("char", "status", "ai", "est", "rating", "rounds", "handicap", "ownai", "taught")
         self.scan_list = ttk.Treeview(body, columns=cols, show="headings", height=12, selectmode="extended")
-        for c, t, w in zip(cols, ("Character", "Scan", "Built-in AI", "Scan estimate", "Rating", "Rated rounds", "Handicap", "Own AI"),
-                           (190, 170, 80, 90, 70, 85, 110, 80)):
-            self.scan_list.heading(c, text=t)
+        self.roster_titles = dict(zip(cols, ("Character", "Scan", "Built-in AI", "Scan estimate", "Rating", "Rated rounds", "Handicap",
+                                             "Own AI", "Taught")))
+        self.roster_sort = None          # (column, descending) - kept across refreshes
+        for c, w in zip(cols, (190, 150, 80, 90, 70, 85, 110, 80, 70)):
+            self.scan_list.heading(c, text=self.roster_titles[c], command=lambda c=c: self.sort_roster(c))
             self.scan_list.column(c, width=w)
         self.scan_list.bind("<<TreeviewSelect>>", lambda e: self.scan_show())
         mcols = ("id", "cat", "state", "stance", "cost", "su", "reach", "dmg", "inputs")
@@ -628,6 +634,13 @@ class App(tk.Tk):
                         parts = ln.split()
                         if len(parts) >= 3 and parts[1] in ("elo", "elo_n", "rounds", "wins"):
                             out[parts[1]] = float(parts[2])
+                    elif ln.startswith("tc "):         # a taught example; its weight = how often it was shown
+                        parts = ln.split()
+                        out["taught"] = out.get("taught", 0) + 1
+                        try:
+                            out["shown"] = out.get("shown", 0) + int(float(parts[14]))
+                        except (IndexError, ValueError):
+                            out["shown"] = out.get("shown", 0) + 1
         except OSError:
             pass
         return out
@@ -692,6 +705,7 @@ class App(tk.Tk):
                 continue
             self.scan_defs[key] = d
             self.scan_list.insert("", "end", iid=key, values=self.roster_values(key, label, metas.get(key)))
+        self.sort_roster(None)
         self.scan_msg.set("%d character(s), %d scanned" % (len(defs), len(metas)))
 
     def roster_values(self, key, label, meta):
@@ -706,7 +720,41 @@ class App(tk.Tk):
         est = self.priors.get(key) if hasattr(self, "priors") else None
         rating = "%.0f" % prof["elo"] if "elo" in prof else "-"
         return (label, scan, ai, "" if est is None else "%+.2f" % est, rating, "%d" % prof.get("elo_n", 0),
-                self.handicap_text(key, prof, est), ov.get("NativeAI.mode", "(global)"))
+                self.handicap_text(key, prof, est), ov.get("NativeAI.mode", "(global)"),
+                "%d" % prof.get("shown", 0) if prof.get("taught") else "-")
+
+    @staticmethod
+    def sort_value(col, text):
+        """Sort key for a roster cell: numbers as numbers ("auto +0.25" -> 0.25), "-"/empty below every number."""
+        if col in ("char", "status", "ai", "ownai"):
+            return (0, str(text).lower())
+        m = re.search(r"[-+]?\d+(\.\d+)?", str(text))
+        return (1, float(m.group(0))) if m else (0, 0.0)
+
+    def sort_roster(self, col=None, toggle=True):
+        if col is None:
+            if not self.roster_sort:
+                return
+            col, desc = self.roster_sort
+        else:
+            prev = self.roster_sort
+            # numbers start highest first (best rating on top), names A-Z; clicking the same title again reverses
+            desc = (not prev[1]) if (toggle and prev and prev[0] == col) else col not in ("char", "status", "ai", "ownai")
+            self.roster_sort = (col, desc)
+        idx = list(self.scan_list["columns"]).index(col)
+        rows = []
+        for i in self.scan_list.get_children():
+            vals = list(self.scan_list.item(i)["values"] or [])
+            rows.append((self.sort_value(col, vals[idx] if len(vals) > idx else ""), i))
+        num = col not in ("char", "status", "ai", "ownai")
+        filled = [r for r in rows if not num or r[0][0] == 1]
+        empty = [r for r in rows if num and r[0][0] == 0]      # unrated / no value: always at the bottom
+        filled.sort(key=lambda r: r[0], reverse=desc)
+        rows = filled + empty
+        for pos, (_, i) in enumerate(rows):
+            self.scan_list.move(i, "", pos)
+        for c, t in self.roster_titles.items():
+            self.scan_list.heading(c, text=t + ((" \u25bc" if desc else " \u25b2") if c == col else ""))
 
     def scan_run(self, defs, progress=None):
         """Scan the given .def files (synchronously). Returns {key: (ok, text)}."""
@@ -891,6 +939,9 @@ class App(tk.Tk):
         ttk.Button(top, text="Refresh", command=self.refresh_profiles).pack(side="left")
         ttk.Button(top, text="Clear combo routes", command=lambda: self.strip_profile(("cr", "cp"), "combo routes")).pack(side="left", padx=(12, 4))
         ttk.Button(top, text="Forget opponents", command=lambda: self.strip_profile(("o", "oq", "om", "or", "ow", "ox"), "opponent knowledge")).pack(side="left")
+        ttk.Button(top, text="Forget teaching", command=lambda: self.strip_profile(("tc",), "everything you taught it")).pack(side="left", padx=(12, 4))
+        ttk.Button(top, text="Export teaching...", command=self.export_teaching).pack(side="left")
+        ttk.Button(top, text="Import teaching...", command=self.import_teaching).pack(side="left", padx=(4, 0))
         ttk.Button(top, text="Reset character", command=self.reset_profile).pack(side="left", padx=(12, 4))
         ttk.Button(top, text="Reset ALL learning", command=lambda: self.reset_profile(all_=True)).pack(side="left")
         body = ttk.Frame(f)
@@ -941,6 +992,57 @@ class App(tk.Tk):
             t = os.path.join(self.base, self.prefix + self.prof_keys[sel[0]] + ".txt")
             self.prof_text.delete("1.0", "end")
             self.prof_text.insert("1.0", open(t, encoding="utf-8", errors="replace").read() if os.path.exists(t) else "(no report yet)")
+
+    def selected_profile(self):
+        sel = self.prof_list.curselection()
+        if not sel:
+            self.status.set("Select a character first")
+            return None
+        return self.prof_keys[sel[0]]
+
+    def export_teaching(self, dest=None):
+        """Write a character's taught examples to a .teach file (to share, or to keep before a reset)."""
+        key = self.selected_profile()
+        if not key:
+            return
+        src = os.path.join(self.base, self.prefix + key + ".aai")
+        lines = []
+        if os.path.exists(src):
+            with open(src, encoding="utf-8", errors="replace") as f:
+                lines = [ln.rstrip("\n") for ln in f if ln.startswith("tc ")]
+        if not lines:
+            messagebox.showinfo("Export teaching", "Nothing taught to %s yet: play it yourself (Teach.mode = auto) first." % key)
+            return
+        dest = dest or filedialog.asksaveasfilename(defaultextension=".teach", initialfile=key + ".teach",
+                                                    filetypes=[("Taught examples", "*.teach"), ("All files", "*.*")])
+        if not dest:
+            return
+        with open(dest, "w", encoding="utf-8", newline="\n") as f:
+            f.write("AAITEACH1 %s\n" % key)
+            f.write("\n".join(lines) + "\n")
+        self.status.set("Exported %d taught example(s) of %s" % (len(lines), key))
+
+    def import_teaching(self, src=None):
+        """Add the examples in a .teach file to the selected character (close the game first)."""
+        key = self.selected_profile()
+        if not key:
+            return
+        src = src or filedialog.askopenfilename(filetypes=[("Taught examples", "*.teach"), ("All files", "*.*")])
+        if not src:
+            return
+        with open(src, encoding="utf-8", errors="replace") as f:
+            lines = [ln.rstrip("\n") for ln in f if ln.startswith("tc ")]
+        if not lines:
+            messagebox.showerror("Import teaching", "No taught examples in that file.")
+            return
+        dst = os.path.join(self.base, self.prefix + key + ".aai")
+        new = not os.path.exists(dst)
+        with open(dst, "a", encoding="utf-8", newline="\n") as f:
+            if new:
+                f.write("AAI3\n")
+            f.write("\n".join(lines) + "\n")
+        self.status.set("Imported %d taught example(s) into %s (the game keeps up to Teach.max_cases)" % (len(lines), key))
+        self.refresh_profiles()
 
     def reset_profile(self, all_=False):
         keys = list(self.prof_keys)

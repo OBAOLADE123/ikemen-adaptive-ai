@@ -12,6 +12,7 @@ local U = require("external.adaptive_ai.util")
 local ML = require("external.adaptive_ai.movelist")
 local PR = require("external.adaptive_ai.persist")
 local SC = require("external.adaptive_ai.scan")
+local TEACH = require("external.adaptive_ai.teach")
 
 local B = {}
 B.__index = B
@@ -143,6 +144,9 @@ function B.new(cfg, profile, name, rng, key)
 	self.p.routes = self.p.routes or {}
 	self.p.pairs = self.p.pairs or {}
 	self.p.obs = self.p.obs or {}
+	-- taught examples: one store per profile, shared by every brain of this character (human slot and AI slot)
+	if not self.p._ts then self.p._ts = TEACH.new_store(self.p.teach or {}) end
+	self.p.teach = self.p._ts.list
 	self.hints = cfg.hints or {}
 	self.stall_level = 0
 	self.ml_info = { listed = 0, matched = 0, added = 0, unusable = 0, pruned = 0 }
@@ -271,6 +275,7 @@ function B:reset_round()
 	self.prog, self.urgency, self.escape, self.turtle = nil, 0, false, 0
 	self.threat_contact, self.op_guard_end, self.prev_mt, self.last_begin_t = false, nil, nil, nil
 	self.last_dec, self.same_streak, self.throw_streak, self.obs_prev = nil, 0, 0, nil
+	self.t_prevf, self.t_pend, self.t_last, self.t_idle, self.teach_case, self.t_lastpx = nil, nil, nil, 0, nil, nil
 	self.passive = {}
 	self.rstat = { atk = 0, hit = 0, blk = 0, whf = 0, thr = 0 }
 end
@@ -782,6 +787,11 @@ function B:choose(o, k, mode)
 		end
 	end
 	if #cands == 0 then return self.byid["wait"] end
+	local taught = self:teach_pick(o, k, mode, cands)
+	if taught then
+		if self.study then self.study(string.format("t=%d taught %s", o.t, taught.id)) end
+		return taught
+	end
 	if self.study then
 		local idx = {}
 		for i = 1, #cands do idx[i] = i end
@@ -792,7 +802,7 @@ function B:choose(o, k, mode)
 			self.dir and (self.dir.pref and "pref" or "other") or "-", self.skill, U.concat(top, " ")))
 	end
 	local rng = self.rng
-	if rng() < self.p.explore * (0.5 + 0.5 * (2 - self.skill)) then
+	if rng() < self.p.explore * (0.5 + 0.5 * (2 - self.skill)) * (1 - 0.7 * self:teach_ramp()) then
 		local tot, w = 0, {}
 		for i, a in ipairs(cands) do
 			w[i] = (ATTACK[a.cat] and 1 or 0.5) * (a.cat == "super" and 0.3 or 1)
@@ -828,6 +838,9 @@ function B:begin(a, o, k)
 	self.throw_streak = (a.cat == "throw") and ((lastcat == "throw") and self.throw_streak + 1 or 1) or 0
 	self.last_dec = a.id
 	self.last_hit = false
+	self.tpv = { id = a.id, t = o.t }
+	local tcase = self.teach_case
+	self.teach_case = nil
 	if a.cat == "wait" or a.dir == -1 then -- remembered in case the round times out
 		local ps = self.passive
 		local e = { k = k, id = a.id }
@@ -846,7 +859,7 @@ function B:begin(a, o, k)
 		sp0 = spacing(self, k.d), oback0 = o.opp.backEdge, mback0 = me.backEdge,
 		attack = ATTACK[a.cat] or false, started = false, hit = 0, guard = 0, dealt = 0, taken = 0,
 		expires = o.t + total + self.c.timing.eval_window, opp_air = false,
-		hv0 = self:hint_vals(me),
+		hv0 = self:hint_vals(me), case = tcase,
 	}
 	self.open[#self.open + 1] = rec
 	if self.logf then self.logf(string.format("t=%d %s ctx=%d d=%d", o.t, a.id, k.c1, k.d)) end
@@ -979,6 +992,7 @@ function B:finalize(rec, o)
 		return
 	end
 	self:update(rec.k, rec.id, R, 1, "self", connected)
+	if rec.case and learn then TEACH.credit(rec.case, R) end
 	if rec.combo_prev then self:update_pair(rec.combo_prev, rec.id, R, rec.dealt) end
 	local tr = self.trail
 	tr[#tr + 1] = { k = rec.k, id = rec.id }
@@ -1278,6 +1292,96 @@ function B:state_map()
 	return t
 end
 
+-- ---------------------------------------------------------- teaching by example (teach.lua)
+local function teach_mode(self)
+	local m = tostring(self.c.teach and self.c.teach.mode or "off")
+	return (m == "auto" or m == "record"), (m == "auto" or m == "use")
+end
+
+function B:teach_count() return #self.p._ts.list end
+
+-- 0..1: how much taught material there is (full at twice Teach.min_cases demonstrations); 0 when not in use
+function B:teach_ramp()
+	local _, use = teach_mode(self)
+	local need = self.c.teach.min_cases or 30
+	local n = self.p._ts.total or 0
+	if not use or n < need then return 0 end
+	return math.min(1, n / (2 * need))
+end
+
+function B:teach_store(f, id, t)
+	if not self.byid[id] then return end
+	local c = TEACH.add(self.p._ts, f, id, self.c.teach.max_cases or 1000, self.rng)
+	self.p.teach = self.p._ts.list
+	self.t_last = { id = id, t = t }
+	self.dirty = true
+	-- what came of it: damage dealt minus damage taken over the next second
+	self.t_out = { c = c, t = t, ol = self.t_ol, ml = self.t_ml }
+	return c
+end
+
+-- called every frame while a human plays this character
+function B:teach_record(o)
+	local me, op, now = o.me, o.opp, o.t
+	local sn, pv = me.stateNo, self.obs_prev
+	local f0 = self.t_prevf
+	self.t_prevf = TEACH.features(o, self.t_last, now)
+	-- outcome of the last stored case (one second window)
+	local to = self.t_out
+	if to and now - to.t >= 60 then
+		if to.ol and to.ml then
+			local r = 8 * (to.ol - op.life / math.max(1, op.lifeMax)) - 6 * (to.ml - me.life / math.max(1, me.lifeMax))
+			to.c.v = (to.c.v or 0) + 0.3 * (math.max(-1, math.min(1, r / 3)) - (to.c.v or 0))
+		end
+		self.t_out = nil
+	end
+	self.t_ol, self.t_ml = op.life / math.max(1, op.lifeMax), me.life / math.max(1, me.lifeMax)
+	-- a movement whose direction is known only a few frames in (walk, jump)
+	local pd = self.t_pend
+	if pd and now - pd.t >= pd.wait then
+		local dx = ((me.posX or 0) - pd.x) * (me.facing or 1)
+		local id = pd.kind == "jump" and (dx > 3 and "jump_f" or dx < -3 and "jump_b" or "jump_n")
+			or (dx > 1 and "walk_f" or dx < -1 and "walk_b" or nil)
+		if id then self:teach_store(pd.f, id, pd.t) end
+		self.t_pend = nil
+	end
+	if not (pv and f0) then return end
+	local id
+	if sn ~= pv.sn then
+		self.t_idle = 0
+		if me.moveType == "A" and me.stateType ~= "L" then
+			id = self:state_map()[sn]
+			if not id and pv.mt ~= "A" then self.t_last = { id = "obs_" .. sn, t = now } end -- an attack we cannot reproduce
+		elseif sn == 20 then self.t_pend = { kind = "walk", f = f0, t = now, wait = 4, x = me.posX or 0 }
+		elseif sn == 40 then self.t_pend = { kind = "jump", f = f0, t = now, wait = 8, x = me.posX or 0 }
+		elseif sn == 100 then id = "dash_f"
+		elseif sn == 105 then id = "dash_b" end
+	elseif me.ctrl and sn == 0 and op.moveType ~= "H" then
+		-- standing still on purpose (a third of a second with control and nothing pressed) is a choice too
+		self.t_idle = (self.t_idle or 0) + 1
+		if self.t_idle == 20 then id = "wait" f0 = self.t_idlef or f0 end
+		if self.t_idle == 1 then self.t_idlef = f0 end
+	else self.t_idle = 0 end
+	if id then self:teach_store(f0, id, now) end
+end
+
+-- AI side: the closest stored example, if one fits well enough and is a legal action now
+function B:teach_pick(o, k, mode, cands)
+	local TC = self.c.teach
+	local ramp = self:teach_ramp()
+	if ramp <= 0 or self.rng() >= (TC.weight or 0.75) * ramp * math.min(1, self.skill) then return nil end
+	local allowed = {}
+	for _, a in ipairs(cands) do allowed[a.id] = a end
+	local f = TEACH.features(o, self.tpv, o.t)
+	local c = TEACH.pick(self.p._ts, f, allowed, TC.min_similarity or 0.78, o.t, self.rng)
+	if not c then return nil end
+	if (c.v or 0) < 0 and self.rng() < -c.v then return nil end -- this example keeps failing for the AI: think for itself
+	c.lt = o.t
+	self.teach_case = c
+	self.teach_n = (self.teach_n or 0) + 1
+	return allowed[c.id]
+end
+
 -- Human-controlled character: watch its moves and learn from them (imitation).
 function B:tick_observer(o)
 	if o.roundState ~= 2 then
@@ -1288,6 +1392,7 @@ function B:tick_observer(o)
 	self.now = o.t
 	local k = self:context(o)
 	self:observe(o, k)
+	if teach_mode(self) and self:learning_on() then self:teach_record(o) end
 	local pv = self.obs_prev
 	if pv and me.stateNo ~= pv.sn and me.moveType == "A" and pv.mt ~= "A" and me.stateType ~= "L" then
 		local id = self:state_map()[me.stateNo]
@@ -1534,6 +1639,7 @@ function B:status_line()
 		(self.scan_info and self.scan_info.listed > 0) and (self.scan_info.listed .. " moves") or "none (run the character scan)",
 		(not self.observer and tot >= 5 and self.native_n > 0) and string.format(" built-in-AI-attacks=%d/%d", self.native_n, tot) or "",
 		self.observer and (self.native_mode and " NATIVE AI (watching)" or " OBSERVER") or "")
+		.. string.format(" taught=%d%s", #self.p._ts.list, (self.teach_n or 0) > 0 and (" used=" .. self.teach_n) or "")
 end
 
 -- ---------------------------------------------------------- reporting

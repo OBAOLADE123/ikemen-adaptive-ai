@@ -223,4 +223,11 @@ return {
 		prior_weight = 0.6,
 		restrict_cancels = 1,
 	},
+	teach = {
+		mode = "auto",
+		weight = 0.75,
+		min_similarity = 0.78,
+		max_cases = 1000,
+		min_cases = 30,
+	},
 }

@@ -9,6 +9,7 @@
 --   * bounds the profile with caps, evicting the least-experienced knowledge first,
 --   * loads line by line and ignores damaged lines instead of failing.
 local U = require("external.adaptive_ai.util")
+local TEACH = require("external.adaptive_ai.teach")
 local P = {}
 
 P.FORMAT = "AAI3"
@@ -221,6 +222,9 @@ function P.start_save(p, path, slice_ms)
 			local e = p.obs[sn]
 			if e then emit(string.format("ob %s %d %d %s %s", sn, e.n or 0, e.hits or 0, num(e.dmg or 0), num(e.range or 0))) end
 		end
+		-- taught cases (teach.lua), oldest first
+		local tl = p._ts and p._ts.list or p.teach
+		if tl then for i = 1, #tl do emit(TEACH.line(tl[i], enc, num)) end end
 		flush()
 	end)
 	return job
@@ -334,6 +338,11 @@ local function parse_line(p, line)
 		local row = p.pairs[pv]
 		if not row then row = {} p.pairs[pv] = row end
 		row[dec(t[3])] = { q = q, n = n, dmg = tonumber(t[6]) or 0 }
+	elseif tag == "tc" then
+		local c = TEACH.parse(t, nt, dec)
+		if not c then return false end
+		p.teach = p.teach or {}
+		p.teach[#p.teach + 1] = c
 	elseif tag == "ob" and nt >= 6 then
 		local sn = tonumber(t[2])
 		if not sn then return false end
