@@ -404,9 +404,14 @@ function E.auto_native(key)
 		return nil
 	end
 	local m = sc.meta or {}
-	local ao, nm = tonumber(m.ao) or 0, tonumber(m.nm) or 0
+	local ao, nm, am = tonumber(m.ao) or 0, tonumber(m.nm) or 0, tonumber(m.am) or 0
 	if ao >= 3 and ao >= nm then
 		E.auto_why = string.format("%d move(s) only its own AI can do, %d by input: an AI-only character", ao, nm)
+		return "native"
+	end
+	if am >= 3 and am * 2 >= nm then
+		-- its own AI starts many things no input was found for (shots fired by helpers, AI-only modes...)
+		E.auto_why = string.format("its own AI uses %d state(s) the scan found no input for, against %d move(s) by input", am, nm)
 		return "native"
 	end
 	if ao >= 3 and (tonumber(m.ag) or 0) == 0 then

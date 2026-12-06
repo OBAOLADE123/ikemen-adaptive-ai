@@ -633,7 +633,49 @@ def parse_state_minus1(secs):
 RE_AIPOS = re.compile(r"(?<![!\w])\s*(root\s*,\s*)?ailevelf?\b(?!\s*=\s*0)", re.I)
 
 
-def parse_ai_only(secs):
+def ai_flag_vars(secs):
+    """Variables a character uses as its 'AI is on' switch: set to a non-zero value in a negative state by a trigger
+    group that checks AILevel (e.g. `[State -1, AI ON] type = VarSet  triggerall = AILevel  v = 59  value = 15`)."""
+    out, cur = set(), None
+    for head, kv in secs:
+        m = re.match(r"^statedef\s+(-?\d+)", head)
+        if m:
+            cur = int(m.group(1))
+            continue
+        if cur is None or cur >= 0 or not re.match(r"^state\b", head):
+            continue
+        d = dict(kv)
+        if d.get("type", "").lower() != "varset":
+            continue
+        target = None
+        for k, v in kv:
+            mm = re.fullmatch(r"var\((\d+)\)", k.replace(" ", ""))
+            if mm and (first_int(v, 0) or 0) != 0:
+                target = int(mm.group(1))
+        if target is None and "v" in d and (first_int(d.get("value", ""), 0) or 0) != 0:
+            target = first_int(d["v"])
+        if target is None:
+            continue
+        for g in groups_of(kv):
+            txt = " && ".join(g)
+            if RE_AIPOS.search(re.sub(r"!\s*\(?\s*(root\s*,\s*)?ailevelf?\b", " ", txt, flags=re.I)):
+                out.add(target)
+    return out
+
+
+def ai_flag_on(txt, flags):
+    """the trigger text requires one of the AI switch variables to be on (var(59), var(59) > 0, var(59) != 0)"""
+    for n in flags:
+        for m in re.finditer(r"(!\s*)?\bvar\s*\(\s*%d\s*\)\s*(<=?\s*0\b|=\s*0\b|!=\s*0\b|>=?\s*\d+)?" % n, txt, re.I):
+            if m.group(1) or (m.group(2) and re.match(r"<=?\s*0|=\s*0", m.group(2))):
+                continue
+            if m.start() > 0 and txt[max(0, m.start() - 6):m.start()].rstrip().endswith(","):
+                continue                                   # helper(x), var(59): somebody else's variable
+            return True
+    return False
+
+
+def parse_ai_only(secs, flags=()):
     """Target states of ChangeStates in negative states that only the built-in AI takes: their trigger group checks
     AILevel (not `!AILevel`) and reads no input. AI-only characters (made to be played by their own AI) have most or
     all of their moves behind these."""
@@ -653,9 +695,11 @@ def parse_ai_only(secs):
             continue
         for g in groups_of(kv):
             txt = " && ".join(g)
-            if RE_AIPOS.search(re.sub(r"!\s*\(?\s*(root\s*,\s*)?ailevelf?\b", " ", txt, flags=re.I)):
+            if RE_AIPOS.search(re.sub(r"!\s*\(?\s*(root\s*,\s*)?ailevelf?\b", " ", txt, flags=re.I)) \
+                    or ai_flag_on(txt, flags):
                 a = analyse_group(g)
-                if not a["cmds"] and not a["bufs"]:
+                bufs = [b for b in a["bufs"] if not (b[0] == "r" and b[1] in flags)]   # the AI switch is no input
+                if not a["cmds"] and not bufs:
                     out.add(to)
     return out
 
@@ -1081,7 +1125,11 @@ def scan_character(def_path):
     cmd_secs = sections(read_text(f["cmd"])) if f["cmd"] else []
     commands = parse_commands(cmd_secs)
     m1 = parse_state_minus1(cmd_secs)
-    ai_targets = parse_ai_only(cmd_secs)
+    all_secs = [cmd_secs] + [sections(read_text(p)) for p in [f["cns"]] + list(f["st"]) if p and os.path.exists(p)]
+    flags = set()
+    for sx in all_secs:
+        flags |= ai_flag_vars(sx)
+    ai_targets = parse_ai_only(cmd_secs, flags)
     states = parse_states(cmd_secs)
     consts = dict(life=1000, xscale=1.0, front=16)
     if not f["cns"]:
@@ -1103,7 +1151,7 @@ def scan_character(def_path):
             if no not in states or not states[no]["ctrls"]:
                 states[no] = st
         m1 += parse_state_minus1(secs)            # [Statedef -1] is allowed in any state file, not only the .cmd
-        ai_targets |= parse_ai_only(secs)
+        ai_targets |= parse_ai_only(secs, flags)
     air = parse_air(read_text(f["air"])) if f["air"] else {}
     if f["air"] is None:
         notes.append("no animation (.air) file found: reach and timing unknown")
@@ -1297,6 +1345,11 @@ def scan_character(def_path):
     have = set(m["state"] for m in moves)
     ai_only = sorted(t for t in ai_targets if t not in have and t in states
                      and (lambda fx: fx["hitdefs"] or fx["proj"])(state_facts(states[t], states)))
+    # everything the built-in AI starts on its own (moves it shares with players included), to compare with what the scan found
+    ai_reach = sorted(t for t in ai_targets if t >= 200 and t in states and t not in (195,))
+    # states the built-in AI starts that the scan found no input for (its shots, helpers or modes may not be readable
+    # as attacks here, so they are counted whether or not a hit was found)
+    ai_miss = [t for t in ai_reach if t not in have]
     if ai_only:
         notes.append("%d attack state(s) only the built-in AI can reach (no input leads to them)%s" % (
             len(ai_only), ": an AI-only character - NativeAI.mode = auto lets its own AI play" if len(ai_only) >= max(3, len(moves)) else ""))
@@ -1304,7 +1357,7 @@ def scan_character(def_path):
     fol = parse_followups(states, commands, buf, sorted(have))
     fol = [x for x in fol if x[1] != x[0] and x[1] not in have]   # cancels into other moves are combo routes, not prompts
     meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds, ag=1 if ai_gate else 0, a4=1 if f.get("_early") else 0,
-                ao=len(ai_only), sv=SCAN_VERSION)
+                ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
     meta.update(power_features(moves, edges, consts["life"]))
     return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes, followups=fol)
 
@@ -1380,8 +1433,9 @@ def write_scan(scan, path):
         L[1] += " ag=1"
     if scan["meta"].get("a4"):
         L[1] += " a4=1"
-    if scan["meta"].get("ao"):
-        L[1] += " ao=%d" % scan["meta"]["ao"]
+    for k in ("ao", "ar", "am"):
+        if scan["meta"].get(k):
+            L[1] += " %s=%d" % (k, scan["meta"][k])
     for k in ("sv", "nm", "pb", "ps", "pc", "pp", "pl"):
         if scan["meta"].get(k) is not None:
             L[1] += " %s=%s" % (k, scan["meta"][k])

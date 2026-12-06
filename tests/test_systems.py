@@ -283,11 +283,77 @@ bn.match_start(bn, "foe")
 tries = 0
 for i in range(40):
     tries += hit_combo(bn, 30000 + i * 200, 6, 0, "I") > 0
-check((bn.p.brk_n or 0) >= 8 and tries < 20, "a character / system without breakers stops trying after a few failures (%d tries in 40 combos)" % tries)
+check((bn.p.brk_n or 0) >= 10 and tries < 22, "a character / system without breakers stops trying after a few failures (%d tries in 40 combos)" % tries)
 bo = L.eval("new_brain")(CFG + "\n[Breaker]\nmode = off", 8, "")
 bo.set_scan(bo, scan2)
 bo.match_start(bo, "foe")
 check(hit_combo(bo, 40000, 6, 0, "I") == 0, "Breaker.mode = off never presses")
+
+
+# ------------------------------------------------------------ v3.10: prompts, breakers held, AI switch variables
+print("== v3.10 ==")
+# a Retro-Suika-style prompt: the move stops (movetype I, no control) and waits for a, b or x (y needs power)
+open(path, "w").write(scan_text(False, "s sc_qcf_a state=1300 cat=special stance=S cost=0 co=0 steps=2d,10d,8d,16b cmd=qcf_a su=6 rf=60 dmg=0.07\n").replace("AAISCAN2", fmt)
+                      + "f 1300 1304 256b\nf 1300 1301 16b\nf 1300 1302 32b\nf 1300 1303 128b\n")
+scan3 = L.eval("function(p) return require('external.adaptive_ai.scan').load(p) end")(path)[0]
+bp = L.eval("new_brain")(CFG + "\n[Combos]\nfollowup_chance = 1", 11, "")
+bp.set_scan(bp, scan3)
+bp.match_start(bp, "foe")
+seen = set()
+for f in range(70):
+    me = view(1300, "I", x=300)
+    me["ctrl"] = False
+    r = bp.tick(bp, obs(50000 + f, me, view(x=360), 50))
+    r = int((r[0] if isinstance(r, tuple) else r) or 0)
+    if r:
+        seen.add(r)
+check(len(seen) >= 2, "in a prompt that is not an attack state (movetype I, no control) it presses, and moves on to another "
+      "button when one does nothing (e.g. needs power) (%s)" % sorted(seen))
+
+bh = L.eval("new_brain")(CFG + "\n[Breaker]\nchance = 1", 12, "")
+bh.set_scan(bh, scan2)
+bh.match_start(bh, "foe")
+held = hit_combo(bh, 60000, 8, 0, "I")
+check(held >= 25, "the breaker button is held for as long as the combo lasts, so a system that only allows it from the "
+      "5th hit on still sees it (%d frames held)" % held)
+bk = L.eval("new_brain")(CFG, 13, "")
+bk.set_scan(bk, scan2)
+bk.match_start(bk, "foe")
+bk.p.brk_n, bk.p.brk_ok = 3, 1
+used = sum(hit_combo(bk, 70000 + i * 200, 5, 0, "I") > 0 for i in range(20))
+check(used >= 17, "once a break has worked for a character it is tried in nearly every combo (%d of 20)" % used)
+
+# AI switch variables (Youmu-Chan's characters): AILevel sets var(59), the AI's ChangeStates check var(59)
+rd = os.path.join(base, "aiswitch")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), rd)
+cmdtxt = open(os.path.join(rd, "mini.cmd"), encoding="utf-8").read()
+cmdtxt = cmdtxt[:cmdtxt.index("[Statedef -1]")] + """[Statedef -1]
+
+[State -1, AI ON]
+Type = Varset
+Triggerall = Ailevel
+Trigger1 = roundstate = 2
+v = 59
+value = 15
+""" + "".join("""
+[State -1, AI move %d]
+type = ChangeState
+value = %d
+triggerall = var(59)
+trigger1 = ctrl && random <= var(59)*10
+""" % (n, n) for n in (200, 210, 230, 400, 1000, 1100)) + """
+[State -1, human jab]
+type = ChangeState
+value = 200
+triggerall = !var(59)
+trigger1 = command = "x" && ctrl
+"""
+open(os.path.join(rd, "mini.cmd"), "w", encoding="utf-8").write(cmdtxt)
+rsc = S.scan_character(os.path.join(rd, "mini.def"))
+check(rsc["meta"].get("am", 0) >= 5 and rsc["meta"].get("ao", 0) >= 4,
+      "moves behind an 'AI on' variable (var(59) set from AILevel) count as the built-in AI's (am=%s ao=%s)" % (rsc["meta"].get("am"), rsc["meta"].get("ao")))
+check(auto_mode("nm=3 am=3") == "native", "auto: its own AI starts as many things as the scan found inputs for -> native (Reisa: 3 and 3)")
+check(auto_mode("nm=21 am=6") == "suppress", "auto: a few extra AI states next to many moves by input -> suppress (Momoi Wang: 6 vs 21)")
 
 print("\n%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

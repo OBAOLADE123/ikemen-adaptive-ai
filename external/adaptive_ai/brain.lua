@@ -1300,7 +1300,8 @@ end
 function B:followup(o, k)
 	local me = o.me
 	local row = self.followups and self.followups[me.stateNo]
-	if not row or me.moveType ~= "A" then
+	-- (a prompt state need not be an attack state: Retro Suika's card choice is movetype I with no control)
+	if not row or (me.ctrl and me.moveType ~= "A") or me.moveType == "H" then
 		self.fu = nil
 		return nil
 	end
@@ -1310,17 +1311,22 @@ function B:followup(o, k)
 			self.fu = { sno = me.stateNo, skip = true }
 			return nil
 		end
-		local pick = row[1 + math.floor(self.rng() * #row)]
-		fu = { sno = me.stateNo, t0 = o.t, raw = pick.raw, i = 1, left = 0 }
+		local first = 1 + math.floor(self.rng() * #row)
+		local pick = row[first]
+		fu = { sno = me.stateNo, t0 = o.t, raw = pick.raw, i = 1, left = 0, row = row, k = first }
 		fu.tap = (#pick.raw == 1)
 		self.fu = fu
 	end
 	if fu.skip then return nil end
 	local t = o.t - fu.t0
 	if fu.tap then
-		if t > 60 then return nil end
-		local st = fu.raw[1]
-		return (t % 4 < 2) and st[1] or 0
+		if t > 70 then return nil end
+		-- the chosen button may not be allowed right now (not enough power, wrong moment): every 12 frames without
+		-- leaving the state, try the next option
+		local k = fu.k + math.floor(t / 12)
+		local opt = fu.row[(k - 1) % #fu.row + 1]
+		if #opt.raw ~= 1 then opt = fu.row[fu.k] end
+		return (t % 4 < 2) and opt.raw[1][1] or 0
 	end
 	-- a motion: play it once, step by step (each step held 2 frames, buttons 3)
 	local st = fu.raw[fu.i]
@@ -1347,16 +1353,18 @@ function B:breaker(o)
 	h.t = o.t
 	local b = self.brk
 	if b then
-		if o.t - b.t0 < (BC.hold_frames or 10) then return b.bits end
+		-- hold while the combo goes on (VPFG reads a held button), up to hold_frames (0 = as long as it lasts)
+		local hf = BC.hold_frames or 0
+		if hf <= 0 or o.t - b.t0 < hf then return b.bits end
 		return 0
 	end
-	if h.n < (BC.min_hits or 4) or h.tried then return 0 end
+	if h.n < (BC.min_hits or 3) or h.tried then return 0 end
 	h.tried = true
 	local n, ok = self.p.brk_n or 0, self.p.brk_ok or 0
-	local chance = BC.chance or 0.5
-	if n >= 8 and ok == 0 then chance = 0.05                    -- never worked for this character: rarely retry
-	elseif n >= 4 then chance = math.min(0.95, chance * 2 * (ok + 1) / (n + 2)) end
-	if self.rng() >= chance * math.min(1, 0.5 + self.skill) then return 0 end
+	local chance = BC.chance or 0.8
+	if n >= 10 and ok == 0 then chance = 0.1                    -- never worked for this character: rarely retry
+	elseif ok > 0 then chance = math.max(chance, 0.95) end      -- it works: use it nearly every time
+	if self.rng() >= chance then return 0 end
 	local bits = 0
 	for ch in tostring(BC.buttons or "x"):gmatch("[abcxyzs]") do bits = U.bor(bits, BIT[ch]) end
 	self.brk = { t0 = o.t, bits = bits }
@@ -1371,7 +1379,7 @@ function B:breaker_done(o)
 	if not b then return end
 	-- out of the hit state straight into an attack (or a custom state) right after pressing = the break worked
 	local me = o.me
-	if o.t - b.t0 <= 30 and (me.moveType == "A" or (me.stateNo >= 1000 and (me.stateNo < 5000 or me.stateNo > 5300))) then
+	if (me.moveType == "A" or (me.stateNo >= 1000 and (me.stateNo < 5000 or me.stateNo > 5300))) then
 		self.p.brk_ok = (self.p.brk_ok or 0) + 1
 	end
 end

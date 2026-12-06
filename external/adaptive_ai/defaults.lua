@@ -228,10 +228,10 @@ return {
 	},
 	breaker = {
 		mode = "auto",
-		min_hits = 4,
-		chance = 0.5,
+		min_hits = 3,
+		chance = 0.8,
 		buttons = "x",
-		hold_frames = 10,
+		hold_frames = 0,
 	},
 	teach = {
 		mode = "auto",

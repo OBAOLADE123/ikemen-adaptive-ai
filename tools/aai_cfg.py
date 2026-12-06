@@ -155,6 +155,10 @@ def write_settings(values, overrides=None, path=None):
         f.write(text)
 
 
+# (section, key) -> a previous shipped default that has since changed
+OLD_DEFAULTS = {("breaker", "min_hits"): "4", ("breaker", "chance"): "0.5", ("breaker", "hold_frames"): "10"}
+
+
 def upgrade_cfg(user_path, default_path):
     """Add settings / sections / profiles that exist in the shipped default but not in the user's cfg.
     The user's own values and comments are never touched. Returns a list of what was added."""
@@ -175,6 +179,24 @@ def upgrade_cfg(user_path, default_path):
     if removed:
         lines = kept
         added.extend("removed [%s]" % r for r in removed)
+
+    # defaults that changed between versions: a value still equal to the old shipped default was never chosen by the
+    # user, so it moves to the new default (anything else is left alone)
+    newdef = {(x.section.lower(), x.key.lower()): x.value for x in load_settings(default_path)}
+    sect = None
+    for i, ln in enumerate(lines):
+        m = SECTION_RE.match(ln.strip())
+        if m:
+            sect = m.group(1).lower()
+            continue
+        mk = KEY_RE.match(ln.strip())
+        if not mk or sect is None:
+            continue
+        key = (sect, mk.group(1).lower())
+        old = OLD_DEFAULTS.get(key)
+        if old is not None and ln.split("=", 1)[1].split(";")[0].strip() == old and key in newdef and newdef[key] != old:
+            lines[i] = ln.split("=", 1)[0] + "= " + newdef[key]
+            added.append("%s.%s %s -> %s (new default)" % (key[0], key[1], old, newdef[key]))
 
     def header_index(section):
         for i, ln in enumerate(lines):
