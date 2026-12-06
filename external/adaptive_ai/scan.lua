@@ -66,6 +66,17 @@ function S.load(path, max_kb)
 				scan.moves[#scan.moves + 1] = m
 				ok = true
 			end
+		elseif tag == "f" then
+			-- an input a move waits for once started: f <state it is read in> <target> <steps>
+			local sno, to, steps = line:match("^f (%d+) (%d+) (%S+)$")
+			local raw = steps and S.parse_steps(steps)
+			if sno and raw then
+				scan.followups = scan.followups or {}
+				local row = scan.followups[tonumber(sno)]
+				if not row then row = {} scan.followups[tonumber(sno)] = row end
+				row[#row + 1] = { to = tonumber(to), raw = raw }
+				ok = true
+			end
 		elseif tag == "e" then
 			local fr, to = line:match("^e (%S+) (%d+)$")
 			if fr and to then

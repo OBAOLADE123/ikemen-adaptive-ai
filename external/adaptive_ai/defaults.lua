@@ -27,7 +27,7 @@ return {
 		max_skill = 1.0,
 	},
 	nativeai = {
-		mode = "suppress",
+		mode = "auto",
 		silence = "auto",
 	},
 	balance = {
@@ -199,6 +199,7 @@ return {
 		leader_plays_safe = 0,
 	},
 	combos = {
+		followup_chance = 0.85,
 		enabled = 1,
 		min_hits = 2,
 		max_seq = 6,
@@ -224,6 +225,13 @@ return {
 		prior_bonus = 0.2,
 		prior_weight = 0.6,
 		restrict_cancels = 1,
+	},
+	breaker = {
+		mode = "auto",
+		min_hits = 4,
+		chance = 0.5,
+		buttons = "x",
+		hold_frames = 10,
 	},
 	teach = {
 		mode = "auto",

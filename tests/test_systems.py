@@ -129,5 +129,165 @@ check(not any(p.startswith("sc_evade") for p in picked), "evasions are never pic
 check(L.eval("function(b) local m = b.p.macros['sc_mode_cz'] return m and m.super and m.cost == 2000 end")(b),
       "a power-up such as Custom Combo is known as a 2-bar super")
 
+
+# ------------------------------------------------------------ ZSS characters (kfm_zss style)
+print("== ZSS ==")
+import shutil, re
+base = tempfile.mkdtemp()
+zd = os.path.join(base, "zsschar")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), zd)
+cmdtxt = open(os.path.join(zd, "mini.cmd"), encoding="utf-8").read()
+open(os.path.join(zd, "mini.cmd"), "w", encoding="utf-8").write(cmdtxt[:cmdtxt.index("[Statedef -1]")] +
+    "[Command]\nname = \"QCF_a\"\ncommand = ~D, DF, F, a\n\n")
+open(os.path.join(zd, "command.zss"), "w", encoding="utf-8").write("""
+[Function Combo() ret]
+let ret = 0;
+if stateType != A && ctrl { let ret = 1; }
+
+[StateDef -1]
+if roundState = 2 && !aiLevelF { # human inputs only
+let canCombo = call Combo();
+#Super
+if command = "QCFx2_x" && power >= 1000 && stateType != A &&
+	(ctrl || (stateNo = [200, 299] && moveContact)) {
+	changeState{value: 3000}
+}
+if command = "QCF_x" && $canCombo {
+	changeState{value: 1000}
+} else if command = "DP_y" && $canCombo {
+	changeState{value: 1100}
+}
+ignoreHitPause if command = "x" && command != "holddown" && stateType = S && ctrl {
+	changeState{value: 200}
+}
+}
+""")
+open(os.path.join(zd, "moves.zss"), "w", encoding="utf-8").write("""
+[StateDef 1300; type: S; movetype: A; physics: S; anim: 200; ctrl: 0;]
+if animElem = 2 {
+	hitDef{
+		attr: S, SA;
+		damage: 70, 5;   # a special
+		guardflag: MA;
+		hitflag: MAF;
+	}
+}
+if command = "x" && moveContact {
+	changeState{value: 1305}  # follow-up on a button press
+}
+
+[StateDef 1305; type: S; movetype: A; physics: S; anim: 200;]
+hitDef{attr: S, SA; damage: 40; guardflag: MA}
+""")
+with open(os.path.join(zd, "command.zss"), "a", encoding="utf-8") as f:
+    f.write("""
+[StateDef -1]
+if command = "QCF_a" && stateType != A && ctrl {
+	changeState{value: 1300}
+}
+""")
+dtxt = open(os.path.join(zd, "mini.def"), encoding="utf-8").read()
+dtxt = re.sub(r"(?im)^(st\s*=.*)$", r"\1\nst2 = command.zss\nst3 = moves.zss", dtxt, count=1)
+open(os.path.join(zd, "mini.def"), "w", encoding="utf-8").write(dtxt)
+zs = S.scan_character(os.path.join(zd, "mini.def"))
+zm = {m["state"]: m for m in zs["moves"]}
+zdesc = lambda n: S.describe(zm[n]) if n in zm else None
+check(zdesc(1000) == "D, D+F, F, x" and zdesc(3000) == "D, D+F, F, D, D+F, F, x" and zdesc(200) == "x",
+      "moves whose State -1 is written in ZSS (if command = ... { changeState{...} }) are found (%s, %s, %s)" % (zdesc(1000), zdesc(3000), zdesc(200)))
+check(zdesc(1100) == "F, D, D+F, y", "an 'else if' branch is a move of its own (%s)" % zdesc(1100))
+check(1300 in zm and abs(zm[1300]["dmg"] - 70.0 / zs["meta"]["life"]) < 1e-3, "a ZSS state ([StateDef 1300; ...] + hitDef{...}) gives its damage (%s)" % zm.get(1300, {}).get("dmg"))
+check(any(fsn == 1300 and to == 1305 for fsn, to, _st in zs["followups"]),
+      "a button the move waits for (command = x inside state 1300 -> 1305) is found as a follow-up")
+check(zs["meta"].get("ag") == 1, "!aiLevelF on the inputs is seen as inputs switched off while the built-in AI is on")
+
+# ------------------------------------------------------------ AI-only characters -> NativeAI.mode auto
+print("== AI-only characters ==")
+ad = os.path.join(base, "aionly")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), ad)
+cmdtxt = open(os.path.join(ad, "mini.cmd"), encoding="utf-8").read()
+cmdtxt = cmdtxt[:cmdtxt.index("[Statedef -1]")] + "[Statedef -1]\n" + "".join("""
+[State -1, AI attack %d]
+type = ChangeState
+value = %d
+triggerall = AILevel && RoundState = 2
+trigger1 = ctrl && random < 200 && p2bodydist x < 80
+""" % (n, n) for n in (200, 210, 230, 400, 1000, 1100)) + """
+[State -1, human jab]
+type = ChangeState
+value = 200
+triggerall = !AILevel
+trigger1 = command = "x" && ctrl
+"""
+open(os.path.join(ad, "mini.cmd"), "w", encoding="utf-8").write(cmdtxt)
+asc = S.scan_character(os.path.join(ad, "mini.def"))
+check(asc["meta"].get("ao", 0) >= 4 and asc["meta"]["ao"] >= len(asc["moves"]),
+      "attacks only the built-in AI can reach are counted (%s AI-only vs %d by input)" % (asc["meta"].get("ao"), len(asc["moves"])))
+check(any("AI-only character" in n for n in asc["notes"]), "and the scan says it is an AI-only character")
+
+def auto_mode(meta_extra):
+    e = Env("")
+    fmt = open(os.path.join(sim.ROOT, "external", "adaptive_ai", "scan.lua"), encoding="utf-8").read()
+    tag = re.search(r'S\.FORMAT\s*=\s*"([^"]+)"', fmt).group(1)
+    open(os.path.join(e.tmp, "adaptive_ai_hero_hero.scan"), "w").write(scan_text(False).replace("AAISCAN2", tag).replace(
+        "front=16", "front=16 " + meta_extra))
+    e.set_slots([dict(pn=1, name="Rusher", **{"def": "chars/rusher/rusher.def"}, ai=0, posX=300),
+                 dict(pn=2, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, posX=420)])
+    e.G.RS = 2
+    e.step(40)
+    return e.L.eval("function() local E = require('external.adaptive_ai.engine') return E.slots[2] and E.slots[2].native end")()
+
+check(auto_mode("nm=2 ao=9") == "native", "auto: an AI-only character (9 AI-only attacks, 2 by input) lets its own AI play")
+check(auto_mode("nm=20 ao=4") == "keep", "auto: a few AI-only moves -> both AIs play")
+check(auto_mode("nm=20 ao=0") == "suppress", "auto: everything reachable by input -> the adaptive AI alone")
+
+# ------------------------------------------------------------ follow-up inputs and combo breakers (brain)
+print("== follow-ups and breakers ==")
+open(path, "w").write(scan_text(False, "s sc_qcf_a state=1300 cat=special stance=S cost=0 co=0 steps=2d,10d,8d,16b cmd=qcf_a su=6 rf=60 dmg=0.07\n").replace("AAISCAN2", fmt)
+                      + "f 1300 1305 128b\n")
+scan2 = L.eval("function(p) return require('external.adaptive_ai.scan').load(p) end")(path)[0]
+bf = L.eval("new_brain")(CFG + "\n[Combos]\nfollowup_chance = 1", 5, "")
+bf.set_scan(bf, scan2)
+bf.match_start(bf, "foe")
+outs = []
+for f in range(30):
+    me = view(1300, "A", x=300)
+    r = bf.tick(bf, obs(9000 + f, me, view(x=360), 50))
+    outs.append(r[0] if isinstance(r, tuple) else r)
+check(sum(1 for b in outs[:12] if b and (int(b) & 128)) >= 3, "in a state waiting for a button it taps that button straight away (%s)" % outs[:12])
+
+def hit_combo(b, t0, hits, after_state, after_mt):
+    pressed = 0
+    life = 1000
+    for f in range(hits * 6):
+        if f % 6 == 0:
+            life -= 30
+        me = view(5000, "H", x=300)
+        me["life"] = life
+        me["ctrl"] = False
+        r = b.tick(b, obs(t0 + f, me, view(210, "A", x=340), 40))
+        r = r[0] if isinstance(r, tuple) else r
+        pressed += 1 if r and (int(r) & 128) else 0
+    me = view(after_state, after_mt, x=300)
+    b.tick(b, obs(t0 + hits * 6 + 1, me, view(x=340), 40))
+    return pressed
+
+bb = L.eval("new_brain")(CFG + "\n[Breaker]\nchance = 1\nmin_hits = 3", 6, "")
+bb.set_scan(bb, scan2)
+bb.match_start(bb, "foe")
+p1 = hit_combo(bb, 20000, 6, 1915201910, "A")
+check(p1 >= 5, "after 3 hits of a combo it holds the breaker button (%d frames)" % p1)
+check((bb.p.brk_ok or 0) == 1, "going straight from being hit into an attack state counts as a successful break")
+bn = L.eval("new_brain")(CFG + "\n[Breaker]\nchance = 1\nmin_hits = 3", 7, "")
+bn.set_scan(bn, scan2)
+bn.match_start(bn, "foe")
+tries = 0
+for i in range(40):
+    tries += hit_combo(bn, 30000 + i * 200, 6, 0, "I") > 0
+check((bn.p.brk_n or 0) >= 8 and tries < 20, "a character / system without breakers stops trying after a few failures (%d tries in 40 combos)" % tries)
+bo = L.eval("new_brain")(CFG + "\n[Breaker]\nmode = off", 8, "")
+bo.set_scan(bo, scan2)
+bo.match_start(bo, "foe")
+check(hit_combo(bo, 40000, 6, 0, "I") == 0, "Breaker.mode = off never presses")
+
 print("\n%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

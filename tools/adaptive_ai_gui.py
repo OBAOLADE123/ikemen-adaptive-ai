@@ -595,7 +595,7 @@ class App(tk.Tk):
         ttk.Button(row2, text="Set", command=self.set_handicap).pack(side="left")
         ttk.Label(row2, text="   own AI").pack(side="left")
         self.native_val = tk.StringVar(value="(global)")
-        ttk.Combobox(row2, textvariable=self.native_val, width=9, state="readonly", values=["(global)", "suppress", "keep", "native"]).pack(side="left", padx=4)
+        ttk.Combobox(row2, textvariable=self.native_val, width=9, state="readonly", values=["(global)", "auto", "suppress", "keep", "native"]).pack(side="left", padx=4)
         ttk.Button(row2, text="Set", command=self.set_native).pack(side="left")
         ttk.Button(row2, text="Forget rating", command=self.forget_rating).pack(side="left", padx=(16, 0))
         ttk.Label(row2, text="   Click a column title to sort (again to reverse).").pack(side="left")

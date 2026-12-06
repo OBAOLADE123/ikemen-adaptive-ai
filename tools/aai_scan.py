@@ -102,8 +102,152 @@ def strip_comment(line):
     return "".join(out).strip()
 
 
+RE_ZSS_HINT = re.compile(r"(?im)^\s*(?:ignorehitpause\s+|persistent\s*\(\s*\d+\s*\)\s+)*(?:if\b[^\n]*\{|[a-z_][a-z0-9_.]*\s*\{)")
+
+
+def is_zss(text):
+    """ZSS (Ikemen's brace syntax) rather than CNS: controllers written as name{...} / if ... {...}, no 'type =' lines."""
+    return bool(RE_ZSS_HINT.search(text)) and not re.search(r"(?im)^\s*type\s*=", text)
+
+
+def zss_sections(text):
+    """A ZSS file in the same shape as sections() gives for CNS: [("statedef N", params), ("state N, zss", kv), ...].
+    Every controller becomes one state section whose `triggerall` lines are the conditions of the `if`s around it
+    (an `else` branch keeps only the outer ones), so the CNS analysis applies unchanged.
+    [Function ...] blocks are skipped; let / call / for / switch bodies are walked with the conditions they sit in."""
+    # comments: '#' to the end of the line, outside strings
+    lines = []
+    for ln in text.splitlines():
+        out, q = [], False
+        for ch in ln:
+            if ch == '"':
+                q = not q
+            if ch == "#" and not q:
+                break
+            out.append(ch)
+        lines.append("".join(out))
+    t = "\n".join(lines)
+    res = []
+    n = len(t)
+
+    def match_close(i, op, cl):
+        """index just past the bracket closing the one at t[i]"""
+        depth, q = 0, False
+        while i < n:
+            ch = t[i]
+            if ch == '"':
+                q = not q
+            elif not q:
+                if ch == op:
+                    depth += 1
+                elif ch == cl:
+                    depth -= 1
+                    if depth == 0:
+                        return i + 1
+            i += 1
+        return n
+
+    def params_of(body):
+        kv, depth, cur, q = [], 0, "", False
+        for ch in body + ";":
+            if ch == '"':
+                q = not q
+            if not q and ch in "([":
+                depth += 1
+            elif not q and ch in ")]":
+                depth -= 1
+            if not q and depth == 0 and ch in ";\n":
+                part = cur.strip()
+                cur = ""
+                if not part:
+                    continue
+                m = re.match(r"^([a-z_][a-z0-9_.]*)\s*[:=]\s*(.*)$", part, re.I | re.S)
+                if m:
+                    kv.append((m.group(1).lower(), " ".join(m.group(2).split())))
+                continue
+            cur += ch
+        return kv
+
+    def block(i, end, conds, sno):
+        prev = []                                     # conditions of the if / else-if chain being continued
+        while i < end:
+            m = re.compile(r"\s+|;").match(t, i)
+            if m and m.end() > i:
+                i = m.end()
+                continue
+            m = re.compile(r"(ignorehitpause|persistent\s*\(\s*\d+\s*\))\s*", re.I).match(t, i)
+            if m:
+                i = m.end()
+                continue
+            m = re.compile(r"else\s+if\b", re.I).match(t, i)
+            if m or re.compile(r"if\b", re.I).match(t, i):
+                chain = bool(m)
+                j = m.end() if m else i + 2
+                k = t.find("{", j, end)
+                if k < 0:
+                    return
+                cond = " ".join(t[j:k].split())
+                close = match_close(k, "{", "}")
+                # (the conditions of earlier branches are not repeated negated: an input check inside a negation
+                # would read as an input of this branch)
+                block(k + 1, close - 1, conds + [cond], sno)
+                prev = (prev if chain else []) + [cond]
+                i = close
+                continue
+            m = re.compile(r"else\s*\{", re.I).match(t, i)
+            if m:
+                close = match_close(m.end() - 1, "{", "}")
+                block(m.end(), close - 1, conds, sno)
+                prev, i = [], close
+                continue
+            m = re.compile(r"(for|while|switch)\b[^{]*\{", re.I).match(t, i)
+            if m:
+                close = match_close(m.end() - 1, "{", "}")
+                block(m.end(), close - 1, conds, sno)
+                prev, i = [], close
+                continue
+            m = re.compile(r"(case\b[^:]*|default)\s*:", re.I).match(t, i)
+            if m:
+                i = m.end()
+                continue
+            m = re.compile(r"(let|call|break|continue)\b", re.I).match(t, i)
+            if m:
+                e = min([x for x in (t.find(";", i), t.find("\n", i)) if x >= 0] or [end])
+                i = e + 1
+                continue
+            m = re.compile(r"([a-z_][a-z0-9_.]*)\s*\{", re.I).match(t, i)
+            if m:
+                close = match_close(m.end() - 1, "{", "}")
+                kv = [("type", m.group(1))] + [("triggerall", c) for c in conds] + [("trigger1", "1")]
+                res.append(("state %s, zss" % sno, kv + params_of(t[m.end():close - 1])))
+                prev, i = [], close
+                continue
+            e = t.find("\n", i)                       # anything else: skip the line
+            i = end if e < 0 else e + 1
+
+    i = 0
+    while True:
+        m = re.compile(r"\[\s*(statedef|function)\b", re.I).search(t, i)
+        if not m:
+            break
+        hclose = match_close(m.start(), "[", "]")
+        header = t[m.start() + 1:hclose - 1]
+        nxt = re.compile(r"\[\s*(statedef|function)\b", re.I).search(t, hclose)
+        body_end = nxt.start() if nxt else n
+        if m.group(1).lower() == "statedef":
+            hm = re.match(r"\s*statedef\s+(-?\d+)\s*;?(.*)$", header, re.I | re.S)
+            if hm:
+                sno = hm.group(1)
+                res.append(("statedef " + sno, params_of(hm.group(2))))
+                block(hclose, body_end, [], sno)
+        i = body_end
+    return res
+
+
 def sections(text):
-    """[(header_lowercase, [(key_lowercase, value), ...])] in file order."""
+    """[(header_lowercase, [(key_lowercase, value), ...])] in file order. ZSS files are converted (zss_sections)."""
+    if is_zss(text):
+        return zss_sections(text)
     res, cur = [], None
     for raw in text.splitlines():
         line = strip_comment(raw)
@@ -486,6 +630,73 @@ def parse_state_minus1(secs):
     return out
 
 
+RE_AIPOS = re.compile(r"(?<![!\w])\s*(root\s*,\s*)?ailevelf?\b(?!\s*=\s*0)", re.I)
+
+
+def parse_ai_only(secs):
+    """Target states of ChangeStates in negative states that only the built-in AI takes: their trigger group checks
+    AILevel (not `!AILevel`) and reads no input. AI-only characters (made to be played by their own AI) have most or
+    all of their moves behind these."""
+    out, cur = set(), None
+    for head, kv in secs:
+        m = re.match(r"^statedef\s+(-?\d+)", head)
+        if m:
+            cur = int(m.group(1))
+            continue
+        if cur is None or cur >= 0 or not re.match(r"^state\b", head):
+            continue
+        d = dict(kv)
+        if d.get("type", "").lower() not in ("changestate", "selfstate"):
+            continue
+        to = state_value(d.get("value", ""))
+        if to is None:
+            continue
+        for g in groups_of(kv):
+            txt = " && ".join(g)
+            if RE_AIPOS.search(re.sub(r"!\s*\(?\s*(root\s*,\s*)?ailevelf?\b", " ", txt, flags=re.I)):
+                a = analyse_group(g)
+                if not a["cmds"] and not a["bufs"]:
+                    out.add(to)
+    return out
+
+
+def parse_followups(states, commands, buf, starts, depth_max=3):
+    """Inputs a move waits for once it has started: a ChangeState inside the move's own states triggered by a command
+    (rekkas, 'press a button now' prompts, follow-up hits). -> [(state the input is read in, target, steps)]."""
+    out, seen = [], set()
+    todo = [(s0, 0) for s0 in starts]
+    while todo:
+        sno, depth = todo.pop()
+        if sno in seen or sno not in states:
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() not in ("changestate", "selfstate"):
+                continue
+            to = state_value(d.get("value", ""), sno)
+            if to is None:
+                continue
+            got = False
+            for g in groups_of(kv):
+                a = analyse_group(g)
+                steps = []
+                if a["bufs"] and buf:
+                    steps = buffer_steps(a["bufs"], buf)[0]
+                if not steps:
+                    for n in a["cmds"]:
+                        st = command_steps(commands.get(n.lower(), ""))
+                        if len(st) > len(steps):
+                            steps = st
+                if steps and any(k == "b" for _b, k, _n in steps):
+                    out.append((sno, to, steps))
+                    got = True
+                    break
+            if not got and depth < depth_max and to >= 200:
+                todo.append((to, depth + 1))             # the move goes on in another state: look there too
+    return out
+
+
 def parse_buffers(secs_list, commands):
     """Input buffers: {(owner, n): (direction steps, button bits)} for variables a buffer sets from a command.
     owner 'r' = set in the character's own negative states, 'h' = set in a helper's state. The normal-facing trigger group
@@ -827,7 +1038,7 @@ def find_files(def_path):
 
 AI_TRIGGER_RE = re.compile(r"\bailevelf?\b", re.I)
 # "!AILevel || ..." on a command move or an input buffer: the character ignores its own inputs while its AI level is on
-AI_GATE_RE = re.compile(r"!\s*(root\s*,\s*)?ailevel\s*(\|\||$)", re.I)
+AI_GATE_RE = re.compile(r"!\s*(root\s*,\s*)?ailevelf?\s*(\|\||&&|\{|$)", re.I)
 AI_COMMAND_RE = re.compile(r'^\s*name\s*=\s*"?\s*(ai|cpu|com)[\s_-]*\d*\s*"?\s*(;.*)?$', re.I | re.M)
 
 
@@ -843,7 +1054,7 @@ def native_ai_info(f):
             m = re.match(r"\s*\[\s*statedef\s+(-?\d+)", ln, re.I)
             if m:
                 cur = int(m.group(1))
-            elif cur == -4 and re.search(r"\bailevel\b", ln.split(";")[0].split("#")[0], re.I):
+            elif cur == -4 and re.search(r"\bailevelf?\b", ln.split(";")[0].split("#")[0], re.I):
                 early += 1
     f["_early"] = early
     for p in [f.get("cmd"), f.get("cns")] + list(f.get("st") or []):
@@ -870,6 +1081,7 @@ def scan_character(def_path):
     cmd_secs = sections(read_text(f["cmd"])) if f["cmd"] else []
     commands = parse_commands(cmd_secs)
     m1 = parse_state_minus1(cmd_secs)
+    ai_targets = parse_ai_only(cmd_secs)
     states = parse_states(cmd_secs)
     consts = dict(life=1000, xscale=1.0, front=16)
     if not f["cns"]:
@@ -891,6 +1103,7 @@ def scan_character(def_path):
             if no not in states or not states[no]["ctrls"]:
                 states[no] = st
         m1 += parse_state_minus1(secs)            # [Statedef -1] is allowed in any state file, not only the .cmd
+        ai_targets |= parse_ai_only(secs)
     air = parse_air(read_text(f["air"])) if f["air"] else {}
     if f["air"] is None:
         notes.append("no animation (.air) file found: reach and timing unknown")
@@ -1080,10 +1293,20 @@ def scan_character(def_path):
                      "character, even with NativeAI.mode = keep" % ai_gate)
     else:
         notes.append("no built-in AI found")
+    # moves only the character's own AI uses (no input leads to them)
+    have = set(m["state"] for m in moves)
+    ai_only = sorted(t for t in ai_targets if t not in have and t in states
+                     and (lambda fx: fx["hitdefs"] or fx["proj"])(state_facts(states[t], states)))
+    if ai_only:
+        notes.append("%d attack state(s) only the built-in AI can reach (no input leads to them)%s" % (
+            len(ai_only), ": an AI-only character - NativeAI.mode = auto lets its own AI play" if len(ai_only) >= max(3, len(moves)) else ""))
+    # inputs a move waits for after it started (follow-ups, button prompts)
+    fol = parse_followups(states, commands, buf, sorted(have))
+    fol = [x for x in fol if x[1] != x[0] and x[1] not in have]   # cancels into other moves are combo routes, not prompts
     meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds, ag=1 if ai_gate else 0, a4=1 if f.get("_early") else 0,
-                sv=SCAN_VERSION)
+                ao=len(ai_only), sv=SCAN_VERSION)
     meta.update(power_features(moves, edges, consts["life"]))
-    return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes)
+    return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes, followups=fol)
 
 
 def power_features(moves, edges, life):
@@ -1157,6 +1380,8 @@ def write_scan(scan, path):
         L[1] += " ag=1"
     if scan["meta"].get("a4"):
         L[1] += " a4=1"
+    if scan["meta"].get("ao"):
+        L[1] += " ao=%d" % scan["meta"]["ao"]
     for k in ("sv", "nm", "pb", "ps", "pc", "pp", "pl"):
         if scan["meta"].get(k) is not None:
             L[1] += " %s=%s" % (k, scan["meta"][k])
@@ -1170,6 +1395,8 @@ def write_scan(scan, path):
         L.append("s %s %s" % (mv["id"], " ".join(fields)))
     for fr, to in scan["edges"]:
         L.append("e %s %d" % ("*" if fr < 0 else fr, to))
+    for sno, to, steps in scan.get("followups", [])[:200]:
+        L.append("f %d %d %s" % (sno, to, steps_str(steps)))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(L) + "\n")

@@ -1293,6 +1293,89 @@ function B:state_map()
 	return t
 end
 
+-- ---------------------------------------------------------- inputs a move waits for (scan "f" lines)
+-- Some moves stop and wait for another button (a follow-up hit, a "press now" prompt, a rekka's next part). Once the
+-- character is in such a state, the AI gives that input straight away and keeps tapping a lone button for up to a second,
+-- because the moment the move starts reading it is not known.
+function B:followup(o, k)
+	local me = o.me
+	local row = self.followups and self.followups[me.stateNo]
+	if not row or me.moveType ~= "A" then
+		self.fu = nil
+		return nil
+	end
+	local fu = self.fu
+	if not fu or fu.sno ~= me.stateNo then
+		if self.rng() >= (self.c.combos.followup_chance or 0.85) then
+			self.fu = { sno = me.stateNo, skip = true }
+			return nil
+		end
+		local pick = row[1 + math.floor(self.rng() * #row)]
+		fu = { sno = me.stateNo, t0 = o.t, raw = pick.raw, i = 1, left = 0 }
+		fu.tap = (#pick.raw == 1)
+		self.fu = fu
+	end
+	if fu.skip then return nil end
+	local t = o.t - fu.t0
+	if fu.tap then
+		if t > 60 then return nil end
+		local st = fu.raw[1]
+		return (t % 4 < 2) and st[1] or 0
+	end
+	-- a motion: play it once, step by step (each step held 2 frames, buttons 3)
+	local st = fu.raw[fu.i]
+	if not st then return nil end
+	fu.left = fu.left + 1
+	local bits = st[1]
+	local hold = (st[2] == "b") and 3 or 2
+	if fu.left >= hold then fu.i, fu.left = fu.i + 1, 0 end
+	return bits
+end
+
+-- ---------------------------------------------------------- combo breakers / bursts while being hit
+-- Systems such as VPFG's Combo Breaker or OHMSBY-style bursts let a character escape a combo by pressing or holding a
+-- button while being hit. The AI tries it once a combo has gone on for Breaker.min_hits hits, and learns per character
+-- whether it ever works (a jump straight from being hit into an attack state counts as a break).
+function B:breaker(o)
+	local BC = self.c.breaker
+	local me = o.me
+	if not BC or tostring(BC.mode) == "off" or tostring(BC.mode) == "0" then return 0 end -- the cfg reader turns "off" into 0
+	local hp = me.life
+	local h = self.brk_h
+	if not h or o.t - h.t > 40 then h = { n = 0, t = o.t, life = hp } self.brk_h = h end
+	if hp < h.life then h.n, h.life = h.n + 1, hp end
+	h.t = o.t
+	local b = self.brk
+	if b then
+		if o.t - b.t0 < (BC.hold_frames or 10) then return b.bits end
+		return 0
+	end
+	if h.n < (BC.min_hits or 4) or h.tried then return 0 end
+	h.tried = true
+	local n, ok = self.p.brk_n or 0, self.p.brk_ok or 0
+	local chance = BC.chance or 0.5
+	if n >= 8 and ok == 0 then chance = 0.05                    -- never worked for this character: rarely retry
+	elseif n >= 4 then chance = math.min(0.95, chance * 2 * (ok + 1) / (n + 2)) end
+	if self.rng() >= chance * math.min(1, 0.5 + self.skill) then return 0 end
+	local bits = 0
+	for ch in tostring(BC.buttons or "x"):gmatch("[abcxyzs]") do bits = U.bor(bits, BIT[ch]) end
+	self.brk = { t0 = o.t, bits = bits }
+	self.p.brk_n = n + 1
+	self.dirty = true
+	return bits
+end
+
+function B:breaker_done(o)
+	local b = self.brk
+	self.brk = nil
+	if not b then return end
+	-- out of the hit state straight into an attack (or a custom state) right after pressing = the break worked
+	local me = o.me
+	if o.t - b.t0 <= 30 and (me.moveType == "A" or (me.stateNo >= 1000 and (me.stateNo < 5000 or me.stateNo > 5300))) then
+		self.p.brk_ok = (self.p.brk_ok or 0) + 1
+	end
+end
+
 -- ---------------------------------------------------------- teaching by example (teach.lua)
 local function teach_mode(self)
 	local m = tostring(self.c.teach and self.c.teach.mode or "off")
@@ -1476,9 +1559,12 @@ function B:tick(o)
 
 	if me.moveType == "H" or me.stateType == "L" then
 		self.exec = nil
-		return 0, recover
+		return self:breaker(o), recover
 	end
+	if self.brk then self:breaker_done(o) end
 
+	local fb = self:followup(o, k)
+	if fb then return fb, recover end
 	local blk = self:defend(o, k)
 	if blk and self.evade_try and me.ctrl and not self.exec then
 		-- dodge / roll through the attack instead of blocking it (the learned value of each evasion decides which)
@@ -1532,6 +1618,7 @@ function B:set_scan(scan)
 		if ATTACK[a.cat] then sigs[ML.signature(a.steps) .. ((a.stance[3] and not a.stance[1] and not a.stance[2]) and "A" or "G")] = a end
 	end
 	local nattack, nspecial = 0, 0
+	self.followups = scan.followups
 	-- system moves: dodges/rolls become defensive options; dashes/runs are already covered by dash_f / dash_b
 	local moves = {}
 	self.evades = {}

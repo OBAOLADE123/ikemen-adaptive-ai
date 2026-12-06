@@ -394,6 +394,29 @@ function E.write_status()
 end
 
 -- ------------------------------------------------------------------ brains
+-- NativeAI.mode = auto: how much of the character only its own AI can use decides (scan meta ao = attack states
+-- reachable only through AILevel triggers, nm = moves reachable by input). nil = not known yet (still loading).
+function E.auto_native(key)
+	local sc = key and E.scans[key]
+	if not sc then
+		E.auto_why = "no scan"
+		if key and E.profiles[key] then return "suppress" end
+		return nil
+	end
+	local m = sc.meta or {}
+	local ao, nm = tonumber(m.ao) or 0, tonumber(m.nm) or 0
+	if ao >= 3 and ao >= nm then
+		E.auto_why = string.format("%d move(s) only its own AI can do, %d by input: an AI-only character", ao, nm)
+		return "native"
+	end
+	if ao >= 3 and (tonumber(m.ag) or 0) == 0 then
+		E.auto_why = string.format("%d move(s) only its own AI can do: both AIs play", ao)
+		return "keep"
+	end
+	E.auto_why = "the adaptive AI can reach its moves"
+	return "suppress"
+end
+
 local function slot_ai(pn, sl)
 	if sl and sl.lvl_forced then return sl.ai_seen or 8 end -- we set its AI level to 0 ourselves (NativeAI.silence)
 	local ai = aiLevel()
@@ -683,11 +706,23 @@ function E.step()
 			if not sl.idkey or sl.name ~= nme then
 				sl.idkey, sl.name, sl.native = identity(pn, nme), nme, nil
 			end
-			if not sl.native then -- what to do with this character's built-in AI (NativeAI.mode, can be set per character)
-				local ok, c = pcall(E.raw_cfg.resolve, E.raw_cfg, nme, sidename, sl.idkey)
-				local m = ok and type(c) == "table" and c.nativeai and tostring(c.nativeai.mode) or "suppress"
-				sl.native = (m == "keep" or m == "native") and m or "suppress"
-				player(pn)
+			if not sl.native or sl.native_auto then -- what to do with its built-in AI (NativeAI.mode, can be set per character)
+				local m = sl.native_auto and "auto"
+				if not m then
+					local ok, c = pcall(E.raw_cfg.resolve, E.raw_cfg, nme, sidename, sl.idkey)
+					m = ok and type(c) == "table" and c.nativeai and tostring(c.nativeai.mode) or "suppress"
+					player(pn)
+				end
+				if m == "auto" then
+					local am = E.auto_native(sl.idkey)
+					sl.native_auto = not am                -- not known until the scan / profile has loaded
+					sl.native = am or "suppress"
+					if am and am ~= "suppress" then
+						say(string.format("%s: NativeAI.mode auto -> %s (%s)", tostring(nme), am, E.auto_why or ""))
+					end
+				else
+					sl.native = (m == "keep" or m == "native") and m or "suppress"
+				end
 			end
 			if sl.brain and sl.brain.p.key ~= sl.idkey then
 				request_save(sl.brain.p.key) -- a different character moved into this slot
