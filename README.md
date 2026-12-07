@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.11)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.12)
  
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -122,6 +122,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
  
 ## Upgrading
+### To v3.12
+Rescan (old scans show as "old scan: rescan"): reach, damage and inputs change for many characters (see below).
+ 
 ### To v3.11
 Rescan (old scans show as "old scan: rescan"): charge characters written MASA-style and characters that idle in a state of
 their own get their moves found, and self-damaging moves are marked.
@@ -200,7 +203,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
 `tests/run_all.sh`. Python tests need `pip install lupa pillow`; the GUI test needs python3-tk and xvfb.
 * `test_engine.py` (engine end-to-end), `test_features.py` (33), `test_scan.py` (27), `test_mod_features.py` (18),
   `test_teach.py` (21: recording, copying, fading, saving, the engine, and the simulator style check), `teach_eval.py`,
-  `test_systems.py` (42: the AI-level switch, evasions, ZSS, AI-only characters and AI switch variables, follow-ups and prompts, breakers, charge moves, self-damage), `test_scan_inputs.py` (46: exact scanned inputs, input buffers, POTS maps, explod buffers, MASA-style choices, hub states, self-damage, duplicate commands, multi-state supers, one move across scan/movelist,
+  `test_systems.py` (42: the AI-level switch, evasions, ZSS, AI-only characters and AI switch variables, follow-ups and prompts, breakers, charge moves, self-damage), `test_scan_inputs.py` (50: exact scanned inputs, input buffers, POTS maps, explod buffers, MASA-style choices, hub states, self-damage, grapplers, duplicate commands, multi-state supers, one move across scan/movelist,
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_gui.py` (55),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -243,6 +246,27 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
  
 ## Changelog
+ 
+### v3.12 - grapplers (MASA's Zangief), and fixes that affect many characters
+From the Discord (MP): MASA's Zangief only used normals, never his command grabs or lariats. Five separate scanner bugs:
+* **Scale written as `.8`** was read as 8: every reach was ten times too long. This affects any character whose
+  `Size.XScale` (or other scale) is written without the leading 0. Zangief's jab now reaches 79 instead of 888.
+* **Buttons that must be pressed together** (`Command="x" && Command="y" && Command="z"`, MASA's Double Lariat) were
+  scanned as x alone. Now x+y+z, and such moves in the 1000+ range count as specials.
+* **`Ctrl || (Time < 2 && StateNo = [200,399])`** made the Spinning Piledriver and lariats look like cancel-only moves, so
+  the AI never used them from neutral. A trigger that also allows `Ctrl` is now a neutral move.
+* **Damage formulas** such as `Ceil((22 + (Random<600 && ...) ...) * IFelse(P2Life>210, 1, ...)) * 7` were read as their
+  largest number (600). They are now worked out for a typical hit: variables 0, float variables 1, random checks false,
+  the opponent at full life (154 here). Formulas the scanner cannot read fall back to the old method.
+* **Throw damage** lives in the states a throw puts the opponent in, not in the HitDef (`Damage = 0`). The scanner now
+  follows `p2stateno` and the thrower's `TargetState` and counts the LifeAdd there: the Spinning Piledriver went from
+  0 to 0.62 of a life bar, normal throws from 0 to about 0.27.
+* MASA writes each 360 eight ways under one name; the scanner keeps one that ends on up (`B, D, F, U, x`), so the button
+  comes during the jump start (his trigger allows `StateNo = 40`) instead of after leaving the ground.
+* With these, a fresh Zangief picks the lariats and the Spinning Piledriver up close in the simulator; before, only normals.
+  His mode-specific moves (`Var(10) = 2`, Super/X mode) are listed too: in the other modes they do nothing, and the AI
+  drops them after a few tries.
+* Tests: `test_scan_inputs.py` 50.
  
 ### v3.11 - charge moves, self-damaging moves, more input styles
 From the Discord (MP), with MASA's SF2 Guile, Magic Geese, Rage Rock (K-Rock_WLS) and Kirbey's Manda:
