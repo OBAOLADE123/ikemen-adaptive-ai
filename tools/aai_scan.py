@@ -15,6 +15,7 @@ Generator, but instead of writing code into the character it only *reads* it and
 import argparse
 import glob
 import os
+import math
 import re
 import sys
 
@@ -268,7 +269,7 @@ def first_int(v, default=None):
 
 
 def first_float(v, default=None):
-    m = re.search(r"-?\d+(\.\d+)?", str(v))
+    m = re.search(r"-?(\d+(\.\d*)?|\.\d+)", str(v))      # (".8" is 0.8, not 8)
     return float(m.group(0)) if m else default
 
 
@@ -340,9 +341,18 @@ def parse_commands(secs):
             continue
         raw = d.get("command", "")
         old = cmds.get(name)
-        if old is None or len(command_steps(raw)) > len(command_steps(old)):
+        if old is None or len(command_steps(raw)) > len(command_steps(old)) or \
+                (len(command_steps(raw)) == len(command_steps(old)) and _up_early(old) and not _up_early(raw)):
             cmds[name] = raw
     return cmds
+
+
+def _up_early(raw):
+    """a motion that goes through up before its last direction: the character jumps before it is done (of the eight
+    ways MASA writes a 360, prefer one that ends on up, so the button comes during the jump start)"""
+    dirs = [t.strip().lstrip("~/$>0123456789") for t in raw.split(",")]
+    dirs = [d for d in dirs if re.fullmatch(r"[UDBF]{1,2}", d)]
+    return any("U" in d for d in dirs[:-1])
 
 
 RE_CMD = re.compile(r'(?<![!\w.,])(?<!,\s)command\s*=\s*"([^"]+)"', re.I)
@@ -413,7 +423,8 @@ def strip_ai_cond(text):
 # POTS-style input maps: map(cmd_236p) / map(cmd_2363214kk) / map(cmd_root236pp) / map(cmd_cz), named in numpad notation
 # 2: buttons no longer pressed with the last direction of a motion; 3: input maps / explod buffers, system moves (v3.8)
 # 4: input choices in one ChangeState, idle hub states, self-damage (v3.11)
-SCAN_VERSION = 4
+# 5: buttons pressed together, 360s ending on up, damage formulas, throw damage in target states (v3.12)
+SCAN_VERSION = 5
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -563,8 +574,44 @@ def analyse_group(lines):
         power = max(power, int(m.group(2)) + (1 if m.group(1) == ">" else 0))
     stnos = {int(x) for x in RE_STNO.findall(text)}
     ranges = [(int(lo), int(hi)) for lo, hi in RE_STNO_RANGE.findall(text)]
+    has_ctrl = bool(re.search(r"(?<![!\w.,])\s*ctrl\b(?!\s*=\s*0)", text, re.I))
     return dict(cmds=cmds, stance="".join(c for c in "SCA" if c in stance), explicit=explicit, power=power, stnos=stnos,
+                has_ctrl=has_ctrl,
                 ranges=ranges, contact=bool(RE_CONTACT.search(text)), bufs=buffer_refs(lines))
+
+
+class _Zero(dict):
+    def __missing__(self, key):
+        return 0
+
+
+def eval_damage(expr):
+    """Work out a damage formula for a typical hit: integer variables 0, float variables 1 (damage scaling), random checks false, the opponent at full life
+    ('P2Life > 210' true), IfElse / Cond evaluated. MASA writes Ceil((22 + (Random<600) ...) * IFelse(P2Life>210, 1, ...)) * 7.
+    None if the formula cannot be read."""
+    e = expr.lower()
+    e = re.sub(r"\b(?:sys)?fvar\s*\(\s*\d+\s*\)", "1", e)     # float variables are mostly scaling factors
+    e = re.sub(r"\b(?:sys)?var\s*\(\s*\d+\s*\)", "0", e)
+    e = re.sub(r"\b(?:p2life|life|p2power|power)\b", "1000", e)
+    e = re.sub(r"\brandom\b", "999", e)
+    e = re.sub(r"\bp2(?:body)?dist\s+[xy]\b", "50", e)
+    e = re.sub(r"\b[a-z_][a-z0-9_]*\s+[xy]\b", "0", e)            # vel x, pos y ...
+    e = re.sub(r"\bconst\s*\([^)]*\)", "1", e)
+    e = re.sub(r"\bif\s*else\s*\(", "IF(", e)
+    e = re.sub(r"\bcond\s*\(", "IF(", e)
+    e = e.replace("&&", " and ").replace("||", " or ")
+    e = re.sub(r"!(?!=)", " not ", e)
+    e = re.sub(r"(?<![<>!=])=(?!=)", "==", e)
+    e = e.replace("^", "**")
+    if re.search(r"[^\w\s().,+\-*/<>=!%]", e) or "__" in e:
+        return None
+    env = _Zero(IF=lambda c, a, b: a if c else b, ceil=lambda x: math.ceil(x), floor=lambda x: math.floor(x),
+                abs=abs, min=min, max=max)
+    try:
+        val = eval(compile(e, "<damage>", "eval"), {"__builtins__": {}}, env)
+        return int(max(0, round(float(val))))
+    except Exception:
+        return None
 
 
 def damage_value(v):
@@ -584,6 +631,9 @@ def damage_value(v):
     hit = v[:cut]
     if re.fullmatch(r"\s*-?\d+(\.\d+)?\s*", hit):
         return int(float(hit))
+    ev = eval_damage(hit)
+    if ev is not None and ev > 0:
+        return ev
     hit = re.sub(r"\b[a-z_]+\s*\(\s*\d+\s*\)", " ", hit, flags=re.I)    # var(11), fvar(3), numexplod(900), ...
     nums = [float(x) for x in re.findall(r"(?<![\w.])\d+(?:\.\d+)?", hit)]
     return int(max(nums)) if nums else 0
@@ -1062,6 +1112,54 @@ def parse_states(secs):
     return states
 
 
+def throw_targets(start, states, depth_max=4):
+    """from the thrower's own states: the states TargetState sends the opponent to, and the largest TargetLifeAdd"""
+    out, tla, seen, todo = [], 0, set(), [(start, 0)]
+    while todo:
+        sno, depth = todo.pop()
+        if sno in seen or sno not in states:
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            t = d.get("type", "").lower()
+            if t == "targetstate":
+                v = state_value(d.get("value", ""), sno)
+                if v is not None:
+                    out.append(v)
+            elif t == "targetlifeadd":
+                v = d.get("value", "").strip()
+                if v.startswith("-"):
+                    tla += damage_value(v[1:])
+            elif t in ("changestate", "selfstate") and depth < depth_max:
+                to = state_value(d.get("value", ""), sno)
+                if to is not None:
+                    todo.append((to, depth + 1))
+    return out, tla
+
+
+def opp_state_damage(start, states, depth_max=4):
+    """life taken by LifeAdd (negative) in the custom states a throw puts the opponent in, following its ChangeStates"""
+    total, seen, todo = 0, set(), [(start, 0)]
+    while todo:
+        sno, depth = todo.pop()
+        if sno in seen or sno not in states:
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            t = d.get("type", "").lower()
+            if t == "lifeadd":
+                v = d.get("value", "").strip()
+                if v.startswith("-"):
+                    total += damage_value(v[1:])
+            elif t in ("changestate", "selfstate") and depth < depth_max:
+                to = state_value(d.get("value", ""), sno)
+                if to is not None:
+                    todo.append((to, depth + 1))
+    return total
+
+
 def state_facts(st, states, depth=0, seen=None):
     """Attack facts of one state: hitdef, power, projectile/helper, cancels. Follows ChangeState into the states that
     come next (up to 3 deep): many supers start with a pause/flash state and only hit in the state after it."""
@@ -1089,6 +1187,19 @@ def state_facts(st, states, depth=0, seen=None):
             # custom get-hit state (knockdown, spin) is not a throw
             if ("p2stateno" in d or "p1stateno" in d) and not d.get("guardflag", "").strip():
                 f["throw"] = True
+            p2 = first_int(d.get("p2stateno", ""), None)
+            if p2 is not None and (f["damage"] or 0) == 0:
+                # throws (MASA's Spinning Piledriver...) hurt in the states they put the opponent in, not in the HitDef:
+                # the p2stateno state and those the thrower's own states send it to (TargetState), or TargetLifeAdd
+                p1 = first_int(d.get("p1stateno", ""), None)
+                cands, tla = [p2], 0
+                if p1 is not None:
+                    ts, tl = throw_targets(p1, states)
+                    cands += ts
+                    tla = tl
+                dmg = max([opp_state_damage(c, states) for c in cands] + [tla])
+                if dmg:
+                    f["damage"] = dmg
         elif t == "reversaldef":
             f["reversal"] = True
         elif t in ("nothitby", "hitby"):                 # invincible frames: a dodge or a roll
@@ -1378,13 +1489,21 @@ def scan_character(def_path):
         if not primary[1]:
             continue                                   # walking / holds / no button
         steps = list(primary[1])
+        # buttons that must all be pressed (Command="x" && Command="y" && Command="z": a three-punch lariat)
+        lone = [st[0][0] for n, st in steps_list if len(st) == 1 and st[0][1] == "b" and st[0][0] & 15 == 0]
+        if len(lone) >= 2 and steps and steps[-1][1] == "b":
+            bits = steps[-1][0]
+            for b in lone:
+                bits |= b
+            steps[-1] = (bits, "b", steps[-1][2])
         for n, st in steps_list:                       # "holddown + x" style combinations
             raw = commands.get(n.lower()) or (n if re.fullmatch(r"[~/$>]*[UDBF]{1,2}", n) else "")
             if n is not primary[0] and not st and re.fullmatch(r"\s*/?\$?[UDBF]\s*", raw):
                 bits = DIRS[re.sub(r"[^UDBF]", "", raw)]
                 b, k, c = steps[-1]
                 steps[-1] = (b | bits, k, c)
-        neutral = not g["stnos"] and not g["ranges"] and not g["contact"]
+        # (`Ctrl || (Time < 2 && StateNo = [200, 399])`: usable from neutral as well as a cancel)
+        neutral = g.get("has_ctrl") or (not g["stnos"] and not g["ranges"] and not g["contact"])
         key = (primary[0].lower(), g["to"])
         if key in by_key:
             mv = by_key[key]
@@ -1491,7 +1610,11 @@ def scan_character(def_path):
             cat = "super"
         elif is_throw:
             cat = "throw"
-        elif nmotion >= 2 or any(k == "c" for _, k, _n in mv["steps"]) or mv["cost"] > 0:
+        elif nmotion >= 2 or any(k == "c" for _, k, _n in mv["steps"]) or mv["cost"] > 0 \
+                or attr2[:1] == "S" \
+                or (mv["state"] >= 1000 and sum(1 for b in (16, 32, 64, 128, 256, 512)
+                                                 if mv["steps"] and mv["steps"][-1][0] & b) >= 2):
+            # (attr "S, SA" = special attack; MASA's lariats are three punches at once in a 1000+ state)
             cat = "special"
         else:
             cat = "normal"

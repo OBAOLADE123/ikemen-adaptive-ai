@@ -766,5 +766,93 @@ check(abs(hym.get(3600, {}).get("sd", 0) - 120.0 / hsc["meta"]["life"]) < 1e-3 a
           hym.get(3600, {}).get("sd"), hym.get(3500, {}).get("sd")))
 check(not hym.get(200, {}).get("sd"), "going back to the idle state does not make every move look self-damaging")
 
+
+# ------------------------------------------------------------ MASA's Zangief (v3.12)
+zd2 = os.path.join(d, "grappler")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), zd2)
+cmd = open(os.path.join(zd2, "mini.cmd"), encoding="utf-8").read()
+cmd = cmd[:cmd.index("[Statedef -1]")] + """
+[Command]
+name = "z"
+command = z
+time = 1
+[Command]
+name = "spd"
+command = ~F, U, B, D, x
+time = 15
+[Command]
+name = "spd"
+command = ~B, D, F, U, x
+time = 15
+
+[Statedef -1]
+[State -1]
+Type = ChangeState
+Trigger1 = Command = "spd" && (StateType!=A) && (Ctrl||StateNo=40) && AILevel=0
+Value = 1400
+[State -1]
+Type = ChangeState
+Trigger1 = (Command="x"&&Command="y"&&Command="z") && StateType!=A && Ctrl && AILevel=0
+Value = 1500
+"""
+open(os.path.join(zd2, "mini.cmd"), "w", encoding="utf-8").write(cmd)
+with open(os.path.join(zd2, "mini.st"), "a", encoding="utf-8") as f:
+    f.write("""
+[StateDef 1400]
+Type = U
+MoveType = A
+Anim = 200
+[State 1400]
+Type = HitDef
+Trigger1 = Time = 0
+Damage = 0
+P1StateNo = 1401
+P2StateNo = 1402
+[StateDef 1401]
+Type = S
+MoveType = A
+Anim = 200
+[State 1401]
+Type = TargetState
+Trigger1 = AnimTime = 0
+Value = 1403
+[StateDef 1402]
+Type = S
+MoveType = H
+Anim = 200
+[State 1402]
+Type = ChangeAnim2
+Trigger1 = 1
+Value = 1
+[StateDef 1403]
+Type = A
+MoveType = H
+Anim = 200
+[State 1403]
+Type = LifeAdd
+Trigger1 = Time = 0
+Value = -350
+[StateDef 1500]
+Type = S
+MoveType = A
+Anim = 200
+[State 1500]
+Type = HitDef
+Trigger1 = 1
+Attr = S, SA
+Damage = Ceil((26+(Random<600&&Var(10)!=1)-(Var(10)=1)*5) *IFelse(P2Life>210,1,IFelse(P2Life>179,.875,.25)))*7
+""")
+gsc = S.scan_character(os.path.join(zd2, "mini.def"))
+gym = {m["state"]: m for m in gsc["moves"]}
+gdesc = lambda n: S.describe(gym[n]) if n in gym else None
+life = float(gsc["meta"]["life"])
+check(gdesc(1500) == "x+y+z" and gym[1500]["cat"] == "special",
+      "Command=x && Command=y && Command=z presses all three at once, and the lariat is a special (%s, %s)" % (gdesc(1500), gym.get(1500, {}).get("cat")))
+check(abs(gym.get(1500, {}).get("dmg", 0) - 182 / life) < 1e-3,
+      "a damage formula is worked out (Ceil((26 + random bonus) * life scaling) * 7 = 182), not read as its largest number (600)")
+check(gdesc(1400) == "B, D, F, U, x", "of the ways a 360 is written, the one ending on up is used, so it does not jump first (%s)" % gdesc(1400))
+check(gym.get(1400, {}).get("cat") == "throw" and abs(gym[1400]["dmg"] - 350 / life) < 1e-3,
+      "a command grab whose damage is in the opponent's thrown state (via TargetState) gets that damage (%.3f)" % gym.get(1400, {}).get("dmg", 0))
+
 print("\n%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)
