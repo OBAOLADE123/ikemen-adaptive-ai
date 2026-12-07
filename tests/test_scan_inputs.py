@@ -634,5 +634,137 @@ check(edesc(1100) == "D, D+F, F, x+y", "'any two of x/y/z' presses exactly two b
 check(edesc(3000) == "D, D+F, F, D, D+F, F, x" and eym[3000]["cat"] == "super", "the QCFx2 super (%s)" % edesc(3000))
 check(edesc(400) == "D+a" and edesc(200) == "a", "held-down explods make the crouching kick D+a; the standing one is a (%s / %s)" % (edesc(400), edesc(200)))
 
+
+# ------------------------------------------------------------ MASA-style choices, idle hub states, self-damage (v3.11)
+md = os.path.join(d, "masaish")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), md)
+cmd = open(os.path.join(md, "mini.cmd"), encoding="utf-8").read()
+cmd = cmd[:cmd.index("[Statedef -1]")] + """
+[Command]
+name = "boom_x"
+command = ~60$B, $F, x
+[Command]
+name = "boom_y"
+command = ~60$B, $F, y
+[Command]
+name = "boom_x3"
+command = ~10$B, $F, x
+
+[Statedef -1]
+[State -1]
+Type = ChangeState
+TriggerAll = Ctrl && RoundState = 2
+Trigger1 = (Command="boom_x"||Command="boom_y") && Var(10) = 0
+Trigger2 = Command="boom_x3" && Var(12) = -2
+Trigger3 = (Command="x"||Command="y") && Command="holdfwd" && Var(10) = 2
+Value = IFelse(Command="boom_x"||Command="boom_x3"||Command="x", 1000, 1100)
+
+[State -1]
+Type = ChangeState
+Trigger1 = (Command="x"||Command="y"||Command="a") && StateType = S && Ctrl
+Value = IFelse(Command="x",200,IFelse(Command="y",210,230))
+"""
+open(os.path.join(md, "mini.cmd"), "w", encoding="utf-8").write(cmd)
+msc = S.scan_character(os.path.join(md, "mini.def"))
+mdesc = {}
+for m in msc["moves"]:
+    mdesc.setdefault(m["state"], []).append(S.describe(m))
+check(mdesc.get(1000) == ["B (hold 63), F, x"] and mdesc.get(1100) == ["B (hold 63), F, y"],
+      "one ChangeState for light and medium charge moves (Command=a||Command=b, value = IFelse(Command=...)) gives both, "
+      "with the full charge only (%s / %s)" % (mdesc.get(1000), mdesc.get(1100)))
+check(mdesc.get(200) == ["x"] and mdesc.get(210) == ["y"] and mdesc.get(230) == ["a"],
+      "several normals in one ChangeState are told apart by the IFelse in its value (%s)" % {k: mdesc.get(k) for k in (200, 210, 230)})
+
+hd = os.path.join(d, "hubish")
+shutil.copytree(os.path.join(HERE, "fixtures", "minichar"), hd)
+cmd = open(os.path.join(hd, "mini.cmd"), encoding="utf-8").read()
+open(os.path.join(hd, "mini.cmd"), "w", encoding="utf-8").write(cmd[:cmd.index("[Statedef -1]")] + "[Statedef -1]\n")
+with open(os.path.join(hd, "mini.st"), "a", encoding="utf-8") as f:
+    f.write("""
+[Statedef 3900]
+type = S
+movetype = I
+anim = 0
+[State 3900, jab]
+type = ChangeState
+trigger1 = command = "x"
+value = 200
+[State 3900, kick]
+type = ChangeState
+trigger1 = command = "a"
+value = 230
+[State 3900, drain super]
+type = ChangeState
+trigger1 = command = "QCF_x" && power >= 1000
+value = 3500
+
+[Statedef 3500]
+type = S
+movetype = A
+anim = 200
+[State 3500, hit]
+type = HitDef
+trigger1 = 1
+damage = 100
+[State 3500, drain on]
+type = VarSet
+trigger1 = time = 0
+var(11) = 1
+[State 3500, back]
+type = ChangeState
+trigger1 = animtime = 0
+value = 3900
+
+[Statedef 3600]
+type = S
+movetype = A
+anim = 200
+[State 3600, hit]
+type = HitDef
+trigger1 = 1
+damage = 80
+[State 3600, costs life]
+type = LifeAdd
+trigger1 = time = 0
+value = -120
+[State 3600, back]
+type = ChangeState
+trigger1 = animtime = 0
+value = 3900
+
+[Statedef -3]
+[State -3, drain]
+type = LifeAdd
+triggerall = var(11) = 1
+trigger1 = gametime % 3 = 0
+value = -3
+
+[Statedef 195]
+type = S
+anim = 0
+[State 195]
+type = ChangeState
+trigger1 = animtime = 0
+value = 3900
+[Statedef 5900]
+type = S
+anim = 0
+[State 5900]
+type = ChangeState
+trigger1 = time = 0
+value = 3900
+""")
+st = open(os.path.join(hd, "mini.st"), encoding="utf-8").read()
+st = st.replace("[State 3900, drain super]", "[State 3900, life super]\ntype = ChangeState\ntrigger1 = command = \"DP_y\"\nvalue = 3600\n\n[State 3900, drain super]", 1)
+open(os.path.join(hd, "mini.st"), "w", encoding="utf-8").write(st)
+hsc = S.scan_character(os.path.join(hd, "mini.def"))
+hym = {m["state"]: m for m in hsc["moves"]}
+check(200 in hym and 230 in hym and 3500 in hym and any("state 3900" in n for n in hsc["notes"]),
+      "a character that idles in its own state (3900) and reads its inputs there gets its moves found (%s)" % sorted(hym))
+check(abs(hym.get(3600, {}).get("sd", 0) - 120.0 / hsc["meta"]["life"]) < 1e-3 and hym.get(3500, {}).get("sd") == 0.3,
+      "moves that cost their user life are marked: a LifeAdd on itself, and switching on a life drain (%s / %s)" % (
+          hym.get(3600, {}).get("sd"), hym.get(3500, {}).get("sd")))
+check(not hym.get(200, {}).get("sd"), "going back to the idle state does not make every move look self-damaging")
+
 print("\n%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

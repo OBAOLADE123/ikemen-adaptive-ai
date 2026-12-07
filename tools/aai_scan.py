@@ -412,7 +412,8 @@ def strip_ai_cond(text):
 
 # POTS-style input maps: map(cmd_236p) / map(cmd_2363214kk) / map(cmd_root236pp) / map(cmd_cz), named in numpad notation
 # 2: buttons no longer pressed with the last direction of a motion; 3: input maps / explod buffers, system moves (v3.8)
-SCAN_VERSION = 3
+# 4: input choices in one ChangeState, idle hub states, self-damage (v3.11)
+SCAN_VERSION = 4
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -606,8 +607,99 @@ def state_value(v, current=None):
     return None
 
 
-def parse_state_minus1(secs):
-    """-> list of dicts: {to, cmds, stance, power, from(set), contact}"""
+def _split_top(text, sep):
+    """split at `sep` outside brackets and strings"""
+    parts, depth, cur, i, q = [], 0, "", 0, False
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            q = not q
+        if not q:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif depth == 0 and text.startswith(sep, i):
+                parts.append(cur)
+                cur, i = "", i + len(sep)
+                continue
+        cur += ch
+        i += 1
+    parts.append(cur)
+    return parts
+
+
+def split_command_choice(line):
+    """'(Command="x"||Command="y") && ...' -> one line per alternative (None if the line offers no such choice).
+    MASA-style characters put the light/medium/hard versions (or several normals) in one ChangeState this way and pick
+    the state with ifelse(Command=..., ...) in its value."""
+    stack = []
+    for i, ch in enumerate(line):
+        if ch == "(":
+            stack.append(i)
+        elif ch == ")" and stack:
+            p = stack.pop()
+            if stack:
+                continue                                 # only bracket groups at the top of the line
+            parts = _split_top(line[p + 1:i], "||")
+            if len(parts) >= 2 and all(re.search(r"command\s*=", x, re.I) for x in parts):
+                return [line[:p] + "(" + x + ")" + line[i + 1:] for x in parts]
+    return None
+
+
+def expand_choices(g, limit=12):
+    """trigger group -> list of trigger groups, one per input choice it offers"""
+    out = [list(g)]
+    for _ in range(2):
+        nxt = []
+        for gg in out:
+            for i, ln in enumerate(gg):
+                alts = split_command_choice(ln)
+                if alts:
+                    nxt += [gg[:i] + [a] + gg[i + 1:] for a in alts]
+                    break
+            else:
+                nxt.append(gg)
+        out = nxt[:limit]
+    return out
+
+
+def eval_cond(text, active):
+    """truth of a trigger condition when exactly the commands in `active` are pressed; anything that is not a command
+    test counts as false (so ifelse picks its default branch: the far / standing / not-moving version)"""
+    text = text.strip()
+    ors = _split_top(text, "||")
+    if len(ors) > 1:
+        return any(eval_cond(x, active) for x in ors)
+    ands = _split_top(text, "&&")
+    if len(ands) > 1:
+        return all(eval_cond(x, active) for x in ands)
+    if text.startswith("!") and not text.startswith("!="):
+        return not eval_cond(text[1:], active)
+    if text.startswith("(") and text.endswith(")") and len(_split_top(text[1:-1], "\0")) == 1:
+        return eval_cond(text[1:-1], active)
+    m = re.fullmatch(r"(?:root\s*,\s*)?command\s*(!?=)\s*\"([^\"]+)\"", text, re.I)
+    if m:
+        on = m.group(2).lower() in active
+        return on if m.group(1) == "=" else not on
+    return False
+
+
+def value_for(v, active, current=None):
+    """the state a ChangeState value gives when the commands in `active` are pressed: evaluates
+    IFelse(Command="x", 200, IFelse(Command="y", 210, 220)); other values as state_value"""
+    v = (v or "").strip()
+    m = re.match(r"^if\s*else\s*\(", v, re.I)
+    if m and v.endswith(")"):
+        args = _split_top(v[m.end():-1], ",")
+        if len(args) == 3:
+            return value_for(args[1] if eval_cond(args[0], active) else args[2], active, current)
+    return state_value(v, current)
+
+
+def parse_state_minus1(secs, only=-1):
+    """-> list of dicts: {to, cmds, stance, power, from(set), contact}. `only` = the state whose ChangeStates count as
+    move starts (-1, or a hub state some characters idle in)"""
     out, cur = [], None
     for head, kv in secs:
         m = re.match(r"^statedef\s+(-?\d+)", head)
@@ -615,19 +707,101 @@ def parse_state_minus1(secs):
             cur = int(m.group(1))
             continue
         # inside a Statedef the controller belongs to it whatever its label says; before any Statedef, go by the label
-        if not re.match(r"^state\b", head) or (cur != -1 if cur is not None else not re.match(r"^state\s+-1\b", head)):
+        if not re.match(r"^state\b", head) or (cur != only if cur is not None else not re.match(r"^state\s+-1\b", head)):
             continue
         d = dict(kv)
         if d.get("type", "").lower() not in ("changestate", "selfstate"):
             continue
-        to = state_value(d.get("value", ""))
-        if to is None:
-            continue
-        for g in groups_of(kv):
-            a = analyse_group(g)
-            if a["cmds"] or a["bufs"]:
-                out.append(dict(to=to, **a))
+        for g0 in groups_of(kv):
+            for g in expand_choices(g0):
+                a = analyse_group(g)
+                if not (a["cmds"] or a["bufs"]):
+                    continue
+                active = set(n.lower() for n in a["cmds"])
+                to = value_for(d.get("value", ""), active)
+                if to is not None:
+                    out.append(dict(to=to, **a))
     return out
+
+
+def drain_vars(secs_list):
+    """Variables that make the character lose life every few frames while set (a LifeAdd with a negative value in a
+    negative state, gated on var(N)): a move that sets one costs life for as long as it lasts (Kirbey's Manda)."""
+    out = set()
+    for secs in secs_list:
+        cur = None
+        for head, kv in secs:
+            m = re.match(r"^statedef\s+(-?\d+)", head)
+            if m:
+                cur = int(m.group(1))
+                continue
+            if cur is None or cur >= 0 or not re.match(r"^state\b", head):
+                continue
+            d = dict(kv)
+            if d.get("type", "").lower() != "lifeadd" or (first_int(d.get("value", ""), 0) or 0) >= 0:
+                continue
+            txt = " && ".join(v for k, v in kv if k.startswith("trigger"))
+            for mm in re.finditer(r"(?<![!\w,])\s*var\s*\(\s*(\d+)\s*\)\s*(=\s*[1-9]|>|!=\s*0)?", txt, re.I):
+                if mm.group(2) is not None or not re.search(r"var\s*\(\s*%s\s*\)\s*(=\s*0|<)" % mm.group(1), txt, re.I):
+                    out.add(int(mm.group(1)))
+    return out
+
+
+def self_damage(start, states, opp_states, drains, life, skip=()):
+    """Life a move costs its user, as a fraction of life: LifeAdd / LifeSet on itself in the move's own states (not in
+    the custom states it puts the opponent in), or 0.3 when it switches on a life-draining variable."""
+    total, seen, todo = 0.0, set(), [(start, 0, False)]
+    while todo:
+        sno, depth, helper = todo.pop()
+        if sno in seen or sno not in states or sno in opp_states or (sno != start and sno in skip):
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            t = d.get("type", "").lower()
+            if t == "lifeadd" and not helper and "redirectid" not in d:
+                v = damage_value(d.get("value", "").lstrip("-")) if d.get("value", "").strip().startswith("-") else 0
+                total += min(v, life) / float(life)
+            elif t in ("varset", "parentvarset", "rootvarset") and (not helper or t != "varset"):
+                for k, v in kv:
+                    mm = re.fullmatch(r"var\((\d+)\)", k.replace(" ", ""))
+                    if mm and int(mm.group(1)) in drains and (first_int(v, 0) or 0) != 0:
+                        total += 0.3
+            elif t == "changestate" and depth < 3:
+                to = state_value(d.get("value", ""), sno)
+                if to is not None and to >= 200 and not any(analyse_group(g)["cmds"] for g in groups_of(kv)):
+                    todo.append((to, depth + 1, helper))     # (a ChangeState on an input starts another move)
+            elif t == "helper" and depth < 3:
+                hs = state_value(d.get("stateno", ""), sno)
+                if hs is not None:
+                    todo.append((hs, depth + 1, True))
+    return round(min(1.0, total), 3)
+
+
+def find_hubs(states):
+    """States a character idles in instead of 0 that read its inputs themselves (Kirbey's Manda lives in state 3000,
+    whose ChangeStates on commands are its moves): entered from two or more states without any input, and holding three
+    or more ChangeStates on commands."""
+    inc = {}
+    for sno, st in states.items():
+        for kv in st["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() != "changestate":
+                continue
+            to = state_value(d.get("value", ""), sno)
+            if to is None or to == sno or to < 0:
+                continue
+            if not any(analyse_group(g)["cmds"] for g in groups_of(kv)):
+                inc.setdefault(to, set()).add(sno)
+    hubs = []
+    for to, src in inc.items():
+        if len(src) < 2 or to not in states or 0 <= to < 200:
+            continue
+        n = sum(1 for kv in states[to]["ctrls"] if dict(kv).get("type", "").lower() == "changestate"
+                and any(analyse_group(g)["cmds"] for g in groups_of(kv)))
+        if n >= 3:
+            hubs.append(to)
+    return sorted(hubs)
 
 
 RE_AIPOS = re.compile(r"(?<![!\w])\s*(root\s*,\s*)?ailevelf?\b(?!\s*=\s*0)", re.I)
@@ -1152,6 +1326,13 @@ def scan_character(def_path):
                 states[no] = st
         m1 += parse_state_minus1(secs)            # [Statedef -1] is allowed in any state file, not only the .cmd
         ai_targets |= parse_ai_only(secs, flags)
+    hubs = find_hubs(states)
+    for h in hubs:                                # moves read from an idle state of the character's own
+        fake = [("statedef %d" % h, [])] + [("state %d, hub" % h, kv) for kv in states[h]["ctrls"]]
+        got = parse_state_minus1(fake, only=h)
+        if got:
+            m1 += got
+            notes.append("moves are read in state %d (the character idles there instead of state 0)" % h)
     air = parse_air(read_text(f["air"])) if f["air"] else {}
     if f["air"] is None:
         notes.append("no animation (.air) file found: reach and timing unknown")
@@ -1220,6 +1401,32 @@ def scan_character(def_path):
                   explicit=g["explicit"], cost=g["power"], co=0 if neutral else 1)
         by_key[key] = mv
         moves.append(mv)
+
+    # one state reached by several inputs: a motion beats a lone button (MASA's Guile offers "F+x" for his Sonic Boom
+    # only in a charge-free mode), and a neutral start beats inputs that only work as a cancel from one move
+    best = {}
+    for mv in moves:
+        rank = (mv["co"] == 0, sum(1 for b, k, _n in mv["steps"] if k != "b") >= 2)
+        best[mv["state"]] = max(best.get(mv["state"], rank), rank)
+    moves = [mv for mv in moves if (mv["co"] == 0, sum(1 for b, k, _n in mv["steps"] if k != "b") >= 2) >= best[mv["state"]]]
+    # charge moves listed with several charge times (shorter ones only in special modes): keep the full charge
+    def _nohold(mv):
+        return tuple((b, k) for b, k, _n in mv["steps"])
+    longest = {}
+    for mv in moves:
+        key = (mv["state"], _nohold(mv))
+        longest[key] = max(longest.get(key, 0), sum(n for _b, k, n in mv["steps"] if k == "c"))
+    moves = [mv for mv in moves if sum(n for _b, k, n in mv["steps"] if k == "c") >= longest[(mv["state"], _nohold(mv))]]
+    # the same input listed for several states (an ifelse on things the scan cannot see): keep the first
+    seen_in = set()
+    kept_m = []
+    for mv in moves:
+        sig = (steps_str(mv["steps"]), mv["stance"], mv["co"])
+        if sig in seen_in and mv["co"] == 0:
+            continue
+        seen_in.add(sig)
+        kept_m.append(mv)
+    moves = kept_m
 
     from collections import Counter
     name_count = Counter(re.sub(r"[^a-z0-9]+", "_", m["cmd"].lower().replace("buf:", "")).strip("_") for m in moves)
@@ -1341,6 +1548,25 @@ def scan_character(def_path):
                      "character, even with NativeAI.mode = keep" % ai_gate)
     else:
         notes.append("no built-in AI found")
+    # moves that cost their user life (self-damaging supers, life-draining modes)
+    opp_states = set()
+    for st in states.values():
+        for kv in st["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() in ("hitdef", "targetstate") and (d.get("p2stateno") or d.get("value")):
+                v = first_int(d.get("p2stateno") or (d.get("value") if d.get("type", "").lower() == "targetstate" else ""), None)
+                if v is not None:
+                    opp_states.add(v)
+    drains = drain_vars([sections(read_text(p)) for p in [f["cmd"], f["cns"]] + list(f["st"]) if p and os.path.exists(p)])
+    nsd = 0
+    for mv in moves:
+        sd = self_damage(mv["state"], states, opp_states, drains, consts["life"],
+                         skip=set(hubs) | set(m2["state"] for m2 in moves))
+        if sd > 0:
+            mv["sd"] = sd
+            nsd += 1
+    if nsd:
+        notes.append("%d move(s) cost their user life: the AI keeps them for when it can afford them" % nsd)
     # moves only the character's own AI uses (no input leads to them)
     have = set(m["state"] for m in moves)
     ai_only = sorted(t for t in ai_targets if t not in have and t in states
@@ -1442,7 +1668,7 @@ def write_scan(scan, path):
     for mv in scan["moves"]:
         fields = ["state=%d" % mv["state"], "cat=%s" % mv["cat"], "stance=%s" % mv["stance"], "cost=%d" % mv["cost"],
                   "co=%d" % mv.get("co", 0), "steps=%s" % steps_str(mv["steps"]), "cmd=%s" % enc(mv["cmd"])]
-        for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff"):
+        for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff", "sd"):
             if mv.get(k) is not None:
                 fields.append("%s=%s" % (k, mv[k]))
         fields.append("dmg=%s" % mv.get("dmg", 0))

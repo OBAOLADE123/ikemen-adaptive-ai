@@ -275,6 +275,8 @@ function B:reset_round()
 	self.prog, self.urgency, self.escape, self.turtle = nil, 0, false, 0
 	self.threat_contact, self.op_guard_end, self.prev_mt, self.last_begin_t = false, nil, nil, nil
 	self.last_dec, self.same_streak, self.throw_streak, self.obs_prev = nil, 0, 0, nil
+	self.chg_b, self.chg_d, self.sd_life = 0, 0, nil
+	for _, m in pairs(self.p.macros) do if m.sdl then m.sdl = m.sdl * 0.8 if m.sdl < 0.01 then m.sdl = nil end end end
 	self.t_prevf, self.t_pend, self.t_last, self.t_idle, self.teach_case, self.t_lastpx = nil, nil, nil, 0, nil, nil
 	self.passive = {}
 	self.rstat = { atk = 0, hit = 0, blk = 0, whf = 0, thr = 0 }
@@ -474,6 +476,15 @@ end
 function B:valid(a, o, k, mode)
 	local m = self.p.macros[a.id]
 	if m and m.dead then return false end
+	-- moves that cost their user life (found by the scan, or noticed in play): only when it can afford them, and not
+	-- again and again (a life-draining mode used over and over killed Kirbey's Manda)
+	local sd = math.max(a.sd or 0, m and m.sdl or 0)
+	if sd > 0.02 then
+		local lf = o.me.life / math.max(1, o.me.lifeMax)
+		if lf - sd < (self.c.combos.self_damage_floor or 0.3) then return false end
+		local lu = self.last_use[a.id]
+		if lu and o.t - lu < 900 then return false end
+	end
 	if (a.cat == "evade") ~= (mode == "evade") then return false end
 	if not a.stance[k.st] then return false end
 	if a.cancel_only and mode ~= "cancel" then return false end
@@ -827,6 +838,14 @@ end
 function B:begin(a, o, k)
 	local me = o.me
 	self.exec = { a = a, i = 1, left = a.steps[1][2] }
+	-- a charge move whose charge is already held (sitting down-back, blocking): skip straight to the release
+	local s1 = a.steps[1]
+	if s1 and #a.steps >= 2 and s1[2] >= 10 and s1[1] < 16 then
+		local need = s1[2] - 3
+		local okb = (s1[1] % 8 < 4) or (self.chg_b or 0) >= need
+		local okd = (s1[1] % 4 < 2) or (self.chg_d or 0) >= need
+		if okb and okd then self.exec = { a = a, i = 2, left = a.steps[2][2] } end
+	end
 	-- balance: a held-back character drops some combos (each cancel link only happens with probability 1 - 0.6 * handicap)
 	local hc = self.hc or 0
 	self.cancel_ok = hc <= 0 or self.rng() >= 0.6 * hc
@@ -1539,7 +1558,31 @@ end
 
 -- ---------------------------------------------------------- main tick
 -- o = { t, roundState, dist, me = {...}, opp = {...} }  ->  bits, recover
+-- every frame: the decision (tick_core), then charge bookkeeping and the self-damage watch
 function B:tick(o)
+	local bits, rec = self:tick_core(o)
+	local me = o.me
+	local b = bits or 0
+	-- charge characters sit down-back when they would otherwise stand still, so their charge moves are ready
+	if self.has_charge and b == 0 and me.ctrl and me.stateType ~= "A" and me.moveType == "I" and not self.exec
+			and tostring(self.c.combos.charge_posture or "on") ~= "off" and tostring(self.c.combos.charge_posture) ~= "0" then
+		b = 6
+	end
+	self.chg_b = (b % 8 >= 4) and (self.chg_b or 0) + 1 or 0
+	self.chg_d = (b % 4 >= 2) and (self.chg_d or 0) + 1 or 0
+	-- life lost in its own (non-common) state while the opponent is not attacking, shortly after starting a move:
+	-- the move hurts its user (Rage Rock's self-damaging supers); remembered per move, fading with time
+	local pl = self.sd_life
+	self.sd_life = me.life
+	if pl and me.life < pl and self.last_dec and self.last_use[self.last_dec] and o.t - self.last_use[self.last_dec] < 180
+			and o.opp.moveType ~= "A" and (me.stateNo < 5000 or me.stateNo > 5999) and me.stateNo >= 200 then
+		local m = self:macro(self.last_dec)
+		m.sdl = math.min(1, (m.sdl or 0) + (pl - me.life) / math.max(1, me.lifeMax))
+	end
+	return b, rec
+end
+
+function B:tick_core(o)
 	if o.roundState ~= 2 then
 		if self.exec or #self.open > 0 or self.prev then self:reset_round() end
 		return 0, false
@@ -1663,6 +1706,8 @@ function B:set_scan(scan)
 		end
 		if a then
 			a.scan = true
+			if tonumber(mv.sd) and tonumber(mv.sd) > 0 then a.sd = math.max(a.sd or 0, tonumber(mv.sd)) end
+			if steps[1] and steps[1][2] >= 10 and steps[1][1] < 16 and #steps >= 2 then self.has_charge = true end
 			if mv.cat == "super" or mv.cat == "throw" then a.cat = mv.cat end
 			for k in pairs(mv.stanceset) do a.stance[k] = true end
 			if mv.co == 0 then a.cancel_only, a.scan_neutral = nil, true

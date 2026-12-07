@@ -200,6 +200,8 @@ return {
 	},
 	combos = {
 		followup_chance = 0.85,
+		charge_posture = "on",
+		self_damage_floor = 0.3,
 		enabled = 1,
 		min_hits = 2,
 		max_seq = 6,

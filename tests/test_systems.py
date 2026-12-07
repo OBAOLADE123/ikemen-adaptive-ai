@@ -355,5 +355,70 @@ check(rsc["meta"].get("am", 0) >= 5 and rsc["meta"].get("ao", 0) >= 4,
 check(auto_mode("nm=3 am=3") == "native", "auto: its own AI starts as many things as the scan found inputs for -> native (Reisa: 3 and 3)")
 check(auto_mode("nm=21 am=6") == "suppress", "auto: a few extra AI states next to many moves by input -> suppress (Momoi Wang: 6 vs 21)")
 
+
+# ------------------------------------------------------------ v3.11: charge moves, self-damage
+print("== charge moves and self-damage ==")
+open(path, "w").write(scan_text(False,
+    "s sc_boom state=1000 cat=special stance=SC cost=0 co=0 steps=4c63,8d,128b cmd=boom su=10 rf=260 proj=1 dmg=0.08\n"
+    "s sc_drain state=3700 cat=super stance=S cost=1000 co=0 steps=2d,10d,8d,2d,10d,8d,512b cmd=drain su=10 rf=120 dmg=0.3 sd=0.3\n").replace("AAISCAN2", fmt))
+scan4 = L.eval("function(p) return require('external.adaptive_ai.scan').load(p) end")(path)[0]
+bc = L.eval("new_brain")(CFG, 21, "")
+bc.set_scan(bc, scan4)
+bc.match_start(bc, "foe")
+check(bool(bc.has_charge), "a character with a charge move is known as a charge character")
+outs = []
+for f in range(40):
+    r = bc.tick(bc, obs(80000 + f, view(), view(x=700), 400))
+    outs.append(int((r[0] if isinstance(r, tuple) else r) or 0))
+check(sum(1 for b in outs[-20:] if b & 4) >= 16, "when it is not attacking it keeps holding back (sitting down-back when it would "
+      "otherwise stand still), so the charge builds (%s)" % outs[-20:])
+check((bc.chg_b or 0) >= 15, "the charge is counted (%s frames)" % bc.chg_b)
+L.eval("function(b) b.chg_b = 80 b.chg_d = 80 end")(bc)
+first = L.eval("""function(b, o) local a = b.byid['sc_boom'] b:begin(a, o, b:context(o)) return b.exec.i, b.exec.a.steps[b.exec.i][1] end""")(bc, obs(81000, view(), view(x=560), 260))
+check(first[0] == 2 and first[1] == 8, "with the charge already held the move starts at the release (forward), not with a new second-long charge (%s)" % (first,))
+bc2 = L.eval("new_brain")(CFG, 22, "")
+bc2.set_scan(bc2, scan4)
+bc2.match_start(bc2, "foe")
+first = L.eval("""function(b, o) local a = b.byid['sc_boom'] b:begin(a, o, b:context(o)) return b.exec.i end""")(bc2, obs(81000, view(), view(x=560), 260))
+check(first == 1, "without a charge it charges first")
+bo2 = L.eval("new_brain")(CFG + "\n[Combos]\ncharge_posture = off", 23, "")
+bo2.set_scan(bo2, scan4)
+bo2.match_start(bo2, "foe")
+outs = []
+for f in range(30):
+    r = bo2.tick(bo2, obs(82000 + f, view(), view(x=700), 400))
+    outs.append(int((r[0] if isinstance(r, tuple) else r) or 0))
+check(outs.count(6) <= 2, "Combos.charge_posture = off: no sitting down-back")
+
+valid = L.eval("""function(b, id, o) local a = b.byid[id]
+    if not a then for _, x in ipairs(b.actions) do if x.sd then a = x end end end
+    return b:valid(a, o, b:context(o)) end""")
+def me_life(life, power=3000):
+    v = view()
+    v["life"] = life
+    v["power"] = power
+    return v
+bd = L.eval("new_brain")(CFG, 24, "")
+bd.set_scan(bd, scan4)
+bd.match_start(bd, "foe")
+check(bool(valid(bd, "sc_drain", obs(90000, me_life(1000), view(x=400), 100))), "a self-damaging super is allowed while it can afford it")
+check(not valid(bd, "sc_drain", obs(90001, me_life(450), view(x=400), 100)), "but not when it would leave it below 30% life")
+L.eval("function(b) for _, x in ipairs(b.actions) do if x.sd then b.last_use[x.id] = 90000 end end end")(bd)
+check(not valid(bd, "sc_drain", obs(90300, me_life(1000), view(x=400), 100)), "and not again within 15 seconds (no using a life drain over and over)")
+# learned in play: life lost in its own state right after a move, with the opponent not attacking
+bl = L.eval("new_brain")(CFG, 25, "")
+bl.set_scan(bl, scan4)
+bl.match_start(bl, "foe")
+L.eval("function(b, o) local a = b.byid['sc_boom'] b:begin(a, o, b:context(o)) b.exec = nil end")(bl, obs(95000, view(), view(x=560), 260))
+life = 1000
+for f in range(60):
+    v = view(3054, "H", x=300)
+    life -= 4 if f < 45 else 0
+    v["life"] = life
+    v["ctrl"] = False
+    bl.tick(bl, obs(95001 + f, v, view(x=560), 260))
+sdl = L.eval("function(b) local m = b.p.macros['sc_boom'] return m and m.sdl or 0 end")(bl)
+check(sdl > 0.1, "life a move costs its user in play is noticed even when the scan could not see it (%.2f of life)" % sdl)
+
 print("\n%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)
