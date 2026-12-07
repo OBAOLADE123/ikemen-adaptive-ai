@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.10)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.11)
  
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -122,6 +122,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
  
 ## Upgrading
+### To v3.11
+Rescan (old scans show as "old scan: rescan"): charge characters written MASA-style and characters that idle in a state of
+their own get their moves found, and self-damaging moves are marked.
+ 
 ### To v3.10
 Rescan characters with a built-in AI (old scans show as "old scan: rescan"), so `NativeAI.mode = auto` can see what their
 own AI does. The installer moves the combo-breaker settings to the new defaults (`Breaker.min_hits = 3`,
@@ -196,7 +200,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
 `tests/run_all.sh`. Python tests need `pip install lupa pillow`; the GUI test needs python3-tk and xvfb.
 * `test_engine.py` (engine end-to-end), `test_features.py` (33), `test_scan.py` (27), `test_mod_features.py` (18),
   `test_teach.py` (21: recording, copying, fading, saving, the engine, and the simulator style check), `teach_eval.py`,
-  `test_systems.py` (32: the AI-level switch, evasions, ZSS, AI-only characters and AI switch variables, follow-ups and prompts, breakers), `test_scan_inputs.py` (41: exact scanned inputs, input buffers, POTS maps, explod buffers, duplicate commands, multi-state supers, one move across scan/movelist,
+  `test_systems.py` (42: the AI-level switch, evasions, ZSS, AI-only characters and AI switch variables, follow-ups and prompts, breakers, charge moves, self-damage), `test_scan_inputs.py` (46: exact scanned inputs, input buffers, POTS maps, explod buffers, MASA-style choices, hub states, self-damage, duplicate commands, multi-state supers, one move across scan/movelist,
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_gui.py` (55),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -239,6 +243,30 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
  
 ## Changelog
+ 
+### v3.11 - charge moves, self-damaging moves, more input styles
+From the Discord (MP), with MASA's SF2 Guile, Magic Geese, Rage Rock (K-Rock_WLS) and Kirbey's Manda:
+* **Guile never used his charge moves.** The scanner found 3 moves for him. MASA writes one ChangeState for the light,
+  medium and hard versions (`Trigger1 = (Command="waza1_light"||Command="waza1_middle"||...)`) and picks the state in
+  the value (`Value = IFelse(Command="waza1_light"..., 1000, IFelse(..., 1001, 1002))`); all his normals work the same
+  way. The scanner now splits such a choice into one move per input and works out the state each input leads to.
+  Guile: 3 moves -> 32, including Sonic Boom and Flash Kick in all three strengths (charge versions that only exist in
+  special modes are dropped in favour of the full charge, and so is a lone-button version of a move that also has a
+  motion).
+* **Charging like a player.** Charge characters now sit down-back when they would otherwise stand still, and the AI
+  counts how long back / down have been held: when a charge move is chosen with the charge already built (from sitting or
+  blocking), it goes straight to the release instead of starting a new second-long charge (`Combos.charge_posture`).
+* **Manda killed itself.** Its moves are not in State -1 at all: it idles in state 3000, which reads the inputs itself
+  (1 move found -> 10). The scanner now recognises such "hub" states. One of its supers switches on a variable that drains
+  life every few frames.
+* **Self-damage.** The scanner marks moves that cost their user life: a LifeAdd on itself in the move's own states (not
+  in the states it puts the opponent in), or switching on a life-draining variable. The AI also notices it in play: life
+  lost in its own (non get-hit) state right after a move, with the opponent not attacking, is charged to that move (this
+  catches cases the scan cannot follow, such as Rage Rock's supers that hit himself through a helper). Such moves are not
+  used when they would leave less than 30% life (`Combos.self_damage_floor`), nor twice within 15 seconds.
+* 360 / 720 motions, down-down motions and charge moves next to motion moves were already scanned: Magic Geese's 360
+  is found as F, D, B, U, x (71 moves), Rage Rock's charge special as B (hold 33), F, x next to his motions (48 moves).
+* Tests: `test_scan_inputs.py` 46, `test_systems.py` 42.
  
 ### v3.10 - checked on Retro Suika, Youmu-Chan's characters and VPFG
 With the character files from the Discord (Retro Suika RSR+, Uzawa Reisa, Sorasaki Hina, Momoi Wang, Izuna, VP Allen /
