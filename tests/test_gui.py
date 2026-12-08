@@ -16,6 +16,17 @@ open(os.path.join(tmp, "save", "adaptive_ai_ryu_ryu.aai"), "w").write(
     "AAI3\nn matches 3\nn elo 1620\nn elo_n 4\nq 1 311 st_a 0.5 4\ntc qcf_x 150 0 1 1 0 0 0 0 0 0 - 0.2 3 0\ntc cr_a 40 0 1 1 0 0 0 0 0 0 qcf_x 0 2 1\ncr 2 3 0.2 st_a%3est_b\ncp st_a st_b 0.4 3 0.1\no foe 1 1 1\nox foe push=0.1 to=1 gb=0.5 gn=3\noq foe 311 st_a 0.2 2\n")
 open(os.path.join(tmp, "save", "adaptive_ai_ken_x.aai"), "w").write("AAI3\n")
 open(os.path.join(tmp, "save", "adaptive_ai_status.txt"), "w").write("Adaptive AI status\nslot 1 p1 Ryu key=ryu_ryu\n")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import aai_scan as _S  # noqa: E402
+_fx = os.path.join(ROOT, "tests", "fixtures")
+_src = next(os.path.join(_fx, d) for d in sorted(os.listdir(_fx)) if os.path.isdir(os.path.join(_fx, d))
+            and any(f.endswith(".def") for f in os.listdir(os.path.join(_fx, d))))
+for i, pb in enumerate(("1e300", "0.2", "0.1")):   # scans from before v3.14 could hold absurd numbers: the GUI must still open
+    shutil.copytree(_src, os.path.join(tmp, "chars", "odd%d" % i))
+for _d in _S.find_defs(tmp):
+    _i = int(os.path.basename(os.path.dirname(_d))[3:])
+    open(os.path.join(tmp, "save", "adaptive_ai_%s.scan" % _S.char_key(_d)), "w").write(
+        "AAIS1\nv name=Odd life=1000 front=16 sv=5 nm=10 pb=%s ps=5 pc=%s pp=0 pl=1\n" % (("1e300", "0.2", "0.1")[_i], "1e308" if _i == 1 else "2"))
 os.environ["AAI_BASE"] = tmp
 sys.argv = sys.argv[:1]
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -38,6 +49,8 @@ g.aai_update.http_get = GH
 app = g.App()
 app.update()
 ok = []
+print("PASS  the GUI opens although old scans hold absurd numbers (priors: %s)" % sorted(app.priors.items()))
+ok.append(len(app.priors) == 3)
 
 
 def check(c, m):

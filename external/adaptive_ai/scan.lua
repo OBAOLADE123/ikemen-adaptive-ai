@@ -59,6 +59,9 @@ function S.load(path, max_kb)
 				for _, k in ipairs({ "su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "gain", "dmg", "anim" }) do
 					if m[k] then m[k] = tonumber(m[k]) end
 				end
+				-- older scans could hold absurd damage (instant-kill moves): more than one life bar counts as one
+				if m.dmg and (m.dmg ~= m.dmg or m.dmg < 0) then m.dmg = 0 end
+				if m.dmg and m.dmg > 1 then m.dmg = 1 end
 				local st = {}
 				for ch in tostring(m.stance or "S"):gmatch(".") do st[ch == "S" and 1 or ch == "C" and 2 or 3] = true end
 				m.stanceset = st

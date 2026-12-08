@@ -780,7 +780,10 @@ class App(tk.Tk):
             k = aai_scan.char_key(d)
             if os.path.exists(self.scan_file(k)):
                 metas[k] = aai_scan.read_scan_meta(self.scan_file(k))
-        self.priors = aai_scan.balance_priors(metas)
+        try:
+            self.priors = aai_scan.balance_priors(metas)
+        except Exception:          # never let one odd scan file keep the GUI from opening
+            self.priors = {}
         for d in defs:
             key = aai_scan.char_key(d)
             label = os.path.basename(os.path.dirname(d)) + "/" + os.path.basename(d)

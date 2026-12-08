@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.14)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.15)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.15
+Replace the files and open the GUI again; it opens even with the scans that made v3.14 crash. No full rescan needed
+(absurd damage in old scans is capped when they are read); rescan the characters that FAILED or froze before, they now scan.
+
 ### To v3.14
 No rescan needed. If a character showed up as FAILED ("took longer than 60 s" or "too much memory"), please report it with
 its files.
@@ -239,7 +243,8 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_scan_guard.py` (12: a hanging or memory-eating character is stopped and skipped, the rest still scanned), `test_gui.py` (60),
+  unsafe zips, offline), `test_scan_guard.py` (16: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
+  instant-kill damage; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
 * **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
   embeds: per-tick cost, persistence (round trip, slicing, caps, damaged/huge/wrong files, unicode), the engine with four
@@ -280,6 +285,21 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.15 - the GUI crashed on start after a scan (OverflowError in balance_priors)
+After scanning a roster the Roster tab went blank, the GUI crashed, and from then on it would not open
+(`OverflowError: (34, 'Result too large')` in `balance_priors`).
+* **Cause:** a damage formula using `^` (power, in MUGEN) was worked out with the opponent's life and `random` filled in
+  (1000 and 999), so something like `random ^ 3 ^ 2` became a number with hundreds of digits. That character's scan then
+  held an astronomically large "burst" value, and comparing it with the roster overflowed. A larger power never finishes at
+  all and eats memory while it grows - very likely what froze MP's computer in the v3.13 report.
+* **Fixes:**
+  * formulas with `^` are no longer computed; their damage is read the simple way (the largest plain number);
+  * hit damage is capped at 100000 and a move counts at most one life bar (instant-kill moves such as JHONS_LEE's, which
+    the scan counted as 10000 life bars, no longer dwarf the roster);
+  * the balance estimate keeps every value in a sane range and skips broken ones, so old scans with absurd numbers no
+    longer crash anything; the AI caps their damage when it loads them;
+  * the GUI opens even if the estimate fails for any reason (it is only a starting guess).
 
 ### v3.14 - a scan can no longer freeze the computer
 From the Discord (MP): scanning his roster froze the computer (the scan stopped moving, memory went past 12 GB, forced

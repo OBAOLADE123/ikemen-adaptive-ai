@@ -100,6 +100,22 @@ aai_scan.worker_main(float(sys.argv[-1]))
     with S.GuardedScanner() as gs:
         r = gs.scan(bad)
     check("no .cmd file found" in r["notes"], "notes from the worker come through")
+    # ---- absurd numbers (v3.14 report: OverflowError in balance_priors kept the GUI from opening)
+    check(S.eval_damage("999 ^ 999 ^ 999") is None, "powers are not computed (they could take forever)")
+    check(S.damage_value("99999999") == S.DAMAGE_CAP and S.damage_value("ifelse(var(1), 99999999, 99999999)") == S.DAMAGE_CAP,
+          "instant-kill damage is capped")
+    metas = {"a": dict(pb=1e300, nm=10, pc=2, ps=5, pl=1, pp=0), "b": dict(pb=0.2, nm=10, pc=1e308, ps=5, pl=1, pp=0),
+             "c": dict(pb=0.1, nm=10, pc=1, ps=float("inf"), pl=1, pp=0), "d": dict(pb="x", nm="?", pc=1, ps=4, pl=1, pp=0),
+             "e": dict(pb=0.15, nm=10, pc=1.5, ps=6, pl=1, pp=float("nan"))}
+    try:
+        pr = S.balance_priors(metas)
+        check(set(pr) == {"a", "b", "c", "e"} and all(-0.5 <= v <= 0.5 for v in pr.values()) and pr["a"] > 0,
+              "balance estimates survive huge, infinite and broken values (%s)" % pr)
+    except Exception as e:
+        check(False, "balance_priors raised %r" % e)
+    big = dict(meta=dict(name="X", life=1000, front=16), moves=[], edges=[])
+    pf = S.power_features([dict(dmg=10000.0, cat="super"), dict(dmg=0.2, cat="normal", su=5)], [], 1000)
+    check(pf["pb"] <= 1.0, "a move's damage counts at most one life bar (%s)" % pf["pb"])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 print("%d / %d" % (sum(ok), len(ok)))

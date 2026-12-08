@@ -585,6 +585,9 @@ class _Zero(dict):
         return 0
 
 
+DAMAGE_CAP = 100000          # a hit never does more than this (instant-kill moves use 99999999 and the like)
+
+
 def eval_damage(expr):
     """Work out a damage formula for a typical hit: integer variables 0, float variables 1 (damage scaling), random checks false, the opponent at full life
     ('P2Life > 210' true), IfElse / Cond evaluated. MASA writes Ceil((22 + (Random<600) ...) * IFelse(P2Life>210, 1, ...)) * 7.
@@ -602,14 +605,17 @@ def eval_damage(expr):
     e = e.replace("&&", " and ").replace("||", " or ")
     e = re.sub(r"!(?!=)", " not ", e)
     e = re.sub(r"(?<![<>!=])=(?!=)", "==", e)
-    e = e.replace("^", "**")
+    if "^" in e:        # powers: 999 ^ 999 ^ ... would take forever to compute; read the formula the simple way instead
+        return None
     if re.search(r"[^\w\s().,+\-*/<>=!%]", e) or "__" in e:
         return None
     env = _Zero(IF=lambda c, a, b: a if c else b, ceil=lambda x: math.ceil(x), floor=lambda x: math.floor(x),
                 abs=abs, min=min, max=max)
     try:
-        val = eval(compile(e, "<damage>", "eval"), {"__builtins__": {}}, env)
-        return int(max(0, round(float(val))))
+        val = float(eval(compile(e, "<damage>", "eval"), {"__builtins__": {}}, env))
+        if not math.isfinite(val):
+            return None
+        return int(max(0, min(DAMAGE_CAP, round(val))))
     except Exception:
         return None
 
@@ -630,13 +636,13 @@ def damage_value(v):
             break
     hit = v[:cut]
     if re.fullmatch(r"\s*-?\d+(\.\d+)?\s*", hit):
-        return int(float(hit))
+        return int(min(DAMAGE_CAP, float(hit)))
     ev = eval_damage(hit)
     if ev is not None and ev > 0:
         return ev
     hit = re.sub(r"\b[a-z_]+\s*\(\s*\d+\s*\)", " ", hit, flags=re.I)    # var(11), fvar(3), numexplod(900), ...
     nums = [float(x) for x in re.findall(r"(?<![\w.])\d+(?:\.\d+)?", hit)]
-    return int(max(nums)) if nums else 0
+    return int(min(DAMAGE_CAP, max(nums))) if nums else 0
 
 
 def state_value(v, current=None):
@@ -1598,7 +1604,7 @@ def scan_character(def_path):
         if a:
             mv.update(a)
         dmg = fx["damage"] or 0
-        mv["dmg"] = round(dmg / max(1, consts["life"]), 4)
+        mv["dmg"] = round(min(1.0, dmg / max(1, consts["life"])), 4)     # more than a whole life bar counts as one
         mv["hits"] = fx["hitdefs"]
         mv["proj"] = 1 if fx["proj"] else 0
         mv["anim"] = fx["anim"] if fx["anim"] is not None else -1
@@ -1715,7 +1721,7 @@ def power_features(moves, edges, life):
     """Rough strength indicators from the scan (compared across the roster by balance_priors):
     pb = burst (mean damage of the 3 strongest moves, share of a 1000-life bar), ps = fastest normal startup (frames),
     pc = cancel routes per move (combo potential), pp = projectiles, pl = own life / 1000."""
-    dm = sorted(((m.get("dmg") or 0.0) for m in moves), reverse=True)
+    dm = sorted((min(1.0, max(0.0, m.get("dmg") or 0.0)) for m in moves), reverse=True)
     top = dm[:3]
     su = sorted(m["su"] for m in moves if m.get("cat") == "normal" and m.get("su"))
     return dict(nm=len(moves), pb=round(sum(top) / len(top), 4) if top else 0.0, ps=su[0] if su else 0,
@@ -1747,12 +1753,28 @@ def balance_priors(metas):
     roster's average get a positive prior (held back), weaker ones a negative one (helped). Rough: a starting guess that
     real results replace once the character has fought enough (Balance.min_rounds)."""
     # a scan that found (almost) no moves says nothing about strength: leave that character out
-    feats = {k: m for k, m in metas.items() if "pb" in m and float(m.get("nm", 0) or 0) >= 3}
+    def enough(m):
+        try:
+            return "pb" in m and float(m.get("nm", 0) or 0) >= 3
+        except (TypeError, ValueError):
+            return False
+    feats = {k: m for k, m in metas.items() if enough(m)}
     if len(feats) < 3:
         return {}
 
+    limits = dict(pb=(0.0, 1.0), pc=(0.0, 100.0), ps=(0.0, 120.0), pl=(0.0, 10.0), pp=(0.0, 50.0))
+
+    def num(m, name):
+        """a feature value, kept in a sane range (old or odd scans may hold 1e300, inf or text)"""
+        try:
+            v = float(m.get(name) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        lo, hi = limits[name]
+        return min(hi, max(lo, v)) if math.isfinite(v) else lo
+
     def z(name, invert=False):
-        vals = [float(m.get(name) or 0) for m in feats.values()]
+        vals = [num(m, name) for m in feats.values()]
         if name == "ps":   # 0 = unknown startup: use the roster median
             known = sorted(v for v in vals if v > 0)
             med = known[len(known) // 2] if known else 6
