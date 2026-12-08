@@ -30,6 +30,10 @@ mb.askyesnocancel = lambda *a, **k: True
 mb.showinfo = lambda *a, **k: None
 mb.showerror = lambda *a, **k: print("   (error dialog)", a)
 g.messagebox = mb
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_update as tu  # fake GitHub (no network in tests)
+GH = tu.FakeGitHub("f" * 40, tu.pack_zip("f" * 40), version="9.99")
+g.aai_update.http_get = GH
 
 app = g.App()
 app.update()
@@ -280,6 +284,26 @@ check(os.path.isfile(os.path.join(ik3, "external", "mods", "adaptive_ai.lua")) a
       "Install / update from the Home tab installs into the chosen folder")
 check(os.path.abspath(app.cfg_path) == os.path.abspath(os.path.join(ik3, "adaptive_ai.cfg")), "afterwards the GUI edits that folder's adaptive_ai.cfg")
 check("Installed: yes" in app.home_info.get(), "the Home tab reports the install (%s)" % app.home_info.get().splitlines()[0][:60])
+# ---- updates from GitHub (fake): the start-up check reports, Update now installs, the switch is remembered
+app.update_auto_check()            # what the GUI does 1.5 s after it starts on an Ikemen GO folder
+pump(lambda: "9.99" in app.update_msg.get() and not app.update_busy, 10)
+check("Update available" in app.update_msg.get() or "GitHub has 9.99" in app.update_msg.get(),
+      "the start-up check reports the newest version on GitHub (%s)" % app.update_msg.get()[:70])
+app.update_start(True)
+pump(lambda: not app.update_busy, 60)
+check(g.aai_update.read_state(ik3).get("sha") == "f" * 40 and "Updated" in app.update_msg.get(),
+      "Update now installs the newest commit (%s)" % app.update_msg.get()[:60])
+app.update_start(False)
+pump(lambda: not app.update_busy, 10)
+check("Up to date" in app.update_msg.get(), "Check for updates then says up to date")
+app.update_auto.set(False)
+app.update_auto_changed()
+check(g.aai_update.read_state(ik3).get("auto_check") is False, "the start-up check switch is remembered")
+GH.fail = "could not reach GitHub (offline)"
+app.update_start(False)
+pump(lambda: not app.update_busy, 10)
+check("could not reach" in app.update_msg.get(), "no internet gives a readable message, the GUI keeps working")
+GH.fail = None
 # closing with unsaved changes offers to save
 app.vars[("Balance", "strength")].set(0.5)
 app.on_close()

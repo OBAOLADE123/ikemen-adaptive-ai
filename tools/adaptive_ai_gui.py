@@ -21,6 +21,7 @@ from tkinter import filedialog, messagebox, ttk
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aai_cfg  # noqa: E402
 import aai_scan  # noqa: E402
+import aai_update  # noqa: E402
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.abspath(os.environ.get("AAI_BASE") or (sys.argv[1] if len(sys.argv) > 1 else aai_cfg.ROOT))
@@ -207,6 +208,7 @@ class App(tk.Tk):
         ttk.Button(bar, text="Reload", command=self.ask_reload).pack(side="right", padx=4)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.load()
+        self.after(1500, self.update_auto_check)
 
     # ------------------------------------------------------------ build / load
     def load(self):
@@ -375,6 +377,20 @@ class App(tk.Tk):
         ttk.Button(r, text="Uninstall", command=lambda: self.run_install(True)).pack(side="left", padx=4)
         self.home_info = tk.StringVar(value="")
         ttk.Label(box, textvariable=self.home_info, justify="left").pack(anchor="w", padx=6, pady=(0, 6))
+        up = ttk.LabelFrame(f, text="Updates (from GitHub: %s, branch %s)" % (aai_update.REPO, aai_update.BRANCH))
+        up.pack(fill="x", padx=8, pady=4)
+        ur = ttk.Frame(up)
+        ur.pack(fill="x", padx=6, pady=6)
+        ttk.Button(ur, text="Check for updates", command=lambda: self.update_start(False)).pack(side="left")
+        self.update_btn = ttk.Button(ur, text="Update now", command=lambda: self.update_start(True))
+        self.update_btn.pack(side="left", padx=6)
+        self.update_auto = tk.BooleanVar(value=True)
+        ttk.Checkbutton(ur, text="Check when the GUI starts", variable=self.update_auto,
+                        command=self.update_auto_changed).pack(side="left", padx=12)
+        self.update_msg = tk.StringVar(value=getattr(self, "update_last", None) or
+                                       "Close Ikemen GO before updating. Your settings, learned data and scans are kept.")
+        self.update_msg.trace_add("write", lambda *a: setattr(self, "update_last", self.update_msg.get()))
+        ttk.Label(up, textvariable=self.update_msg, justify="left", wraplength=900).pack(anchor="w", padx=6, pady=(0, 6))
         q = ttk.LabelFrame(f, text="Main options (everything else is under Settings)")
         q.pack(fill="x", padx=8, pady=4)
         for i, (sec, key, label, help_) in enumerate(QUICK):
@@ -392,6 +408,76 @@ class App(tk.Tk):
         ttk.Button(a, text="What is the AI doing? (status)", command=lambda: self.select_tab("Logs")).pack(side="left", padx=6)
         ttk.Label(f, text="Changes take effect at the start of the next match after you press Save.", foreground="#555").pack(anchor="w", padx=8)
         self.refresh_home()
+
+    # ------------------------------------------------------------ updates from GitHub (aai_update.py)
+    def update_auto_check(self):
+        """one quiet check per GUI start, unless switched off; only shows a line on the Home tab"""
+        d = self.folder()
+        if not hasattr(self, "update_auto") or not os.path.isdir(os.path.join(d, "save")):
+            return
+        if aai_update.read_state(d).get("auto_check", True) is False:
+            self.update_auto.set(False)
+            return
+        self.update_start(False, quiet=True)
+
+    def update_auto_changed(self):
+        d = self.folder()
+        if os.path.isdir(os.path.join(d, "save")):
+            aai_update.write_state(d, auto_check=bool(self.update_auto.get()))
+
+    def update_start(self, install, quiet=False):
+        """check (install=False) or update (install=True) in the background; the GUI stays usable"""
+        d = self.folder()
+        if not os.path.isdir(os.path.join(d, "external")):
+            if not quiet:
+                messagebox.showerror("Update", "Choose your Ikemen GO folder first.")
+            return
+        if install and not quiet and not messagebox.askyesno(
+                "Update", "Download the newest Adaptive AI from GitHub and install it into\n%s ?\n\nClose Ikemen GO first. "
+                "Your adaptive_ai.cfg values, learned profiles, scans and taught examples are kept, and the installed "
+                "files are backed up to save/ first." % d):
+            return
+        if getattr(self, "update_busy", False):
+            return
+        self.update_busy = True
+        self.update_msg.set("Updating..." if install else "Checking GitHub...")
+        lines, result = [], {}
+
+        def worker():
+            try:
+                if install:
+                    result["done"] = aai_update.update(d, log=lines.append)
+                else:
+                    result["check"] = aai_update.check(d)
+            except aai_update.UpdateError as e:
+                result["error"] = str(e)
+            except Exception as e:                       # never take the GUI down
+                result["error"] = "%s: %s" % (type(e).__name__, e)
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+
+        def poll():
+            if t.is_alive():
+                self.after(200, poll)
+                return
+            self.update_busy = False
+            if "error" in result:
+                self.update_msg.set("Update check failed: %s" % result["error"])
+                if install and not quiet:
+                    messagebox.showerror("Update", result["error"] + ("\n\n" + "\n".join(lines)[-1500:] if lines else ""))
+                return
+            if install:
+                self.update_msg.set(lines[0] if not result.get("done") and lines else
+                                    "Updated. Restart the GUI to use its new version.")
+                if not quiet:
+                    messagebox.showinfo("Update", "\n".join(lines)[-2500:] or "Done.")
+                if result.get("done"):
+                    self.use_folder(d)
+                    self.refresh_home()
+            else:
+                self.update_msg.set(aai_update.describe(result["check"]))
+        self.after(200, poll)
 
     def browse_folder(self):
         d = filedialog.askdirectory(initialdir=self.ik.get() or None)
@@ -759,17 +845,25 @@ class App(tk.Tk):
     def scan_run(self, defs, progress=None):
         """Scan the given .def files (synchronously). Returns {key: (ok, text)}."""
         out = {}
-        for d in defs:
-            key = aai_scan.char_key(d)
-            try:
-                sc = aai_scan.scan_character(d)
-                aai_scan.write_scan(sc, self.scan_file(key))
-                out[key] = (True, "%d attack(s), %d special/super" % (len(sc["moves"]), sum(1 for m in sc["moves"] if m["cat"] in ("special", "super"))))
-            except Exception as e:  # one broken character never stops the batch
-                out[key] = (False, "failed: %s" % e)
-            if progress:
-                progress(key, out[key])
+        gs = aai_scan.GuardedScanner()          # a character that would hang or eat memory is stopped and skipped
+        try:
+            for d in defs:
+                self._scan_one(gs, d, out, progress)
+        finally:
+            gs.stop()
         return out
+
+    def _scan_one(self, gs, d, out, progress):
+        key = aai_scan.char_key(d)
+        self.scan_current = key
+        try:
+            sc = gs.scan(d)
+            aai_scan.write_scan(sc, self.scan_file(key))
+            out[key] = (True, "%d attack(s), %d special/super" % (len(sc["moves"]), sum(1 for m in sc["moves"] if m["cat"] in ("special", "super"))))
+        except Exception as e:  # one broken character never stops the batch
+            out[key] = (False, "failed: %s" % e)
+        if progress:
+            progress(key, out[key])
 
     def scan_start(self, selected_only):
         if self.scan_busy:
@@ -796,7 +890,7 @@ class App(tk.Tk):
                     v = list(self.scan_list.item(k)["values"])
                     v[1] = text if ok else "FAILED"
                     self.scan_list.item(k, values=v)
-            self.scan_msg.set("scanning... %d / %d" % (len(results), len(defs)))
+            self.scan_msg.set("scanning... %d / %d   (now: %s)" % (len(results), len(defs), getattr(self, "scan_current", "")))
             if done:
                 self.scan_busy = False
                 failed = sum(1 for r in results.values() if not r[0])
@@ -823,7 +917,8 @@ class App(tk.Tk):
         self.hc_val.set(ov.get("Balance.handicap", "auto"))
         self.native_val.set(ov.get("NativeAI.mode", "(global)"))
         try:
-            sc = aai_scan.scan_character(self.scan_defs[sel[0]])
+            with aai_scan.GuardedScanner(time_limit=30) as gs:
+                sc = gs.scan(self.scan_defs[sel[0]])
         except Exception as e:
             self.scan_msg.set("could not read: %s" % e)
             return

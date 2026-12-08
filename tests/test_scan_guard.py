@@ -1,0 +1,106 @@
+"""A character whose scan hangs or eats memory is stopped and skipped; the rest of the roster still gets scanned."""
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
+import aai_scan as S  # noqa: E402
+
+ok = []
+
+
+def check(c, m):
+    print(("PASS  " if c else "FAIL  ") + m, flush=True)
+    ok.append(bool(c))
+
+
+FIX = os.path.join(HERE, "fixtures")
+src = next(os.path.join(FIX, d) for d in sorted(os.listdir(FIX)) if os.path.isdir(os.path.join(FIX, d))
+           and any(f.endswith(".def") for f in os.listdir(os.path.join(FIX, d))))
+tmp = tempfile.mkdtemp()
+try:
+    chars = os.path.join(tmp, "chars")
+    os.makedirs(os.path.join(tmp, "save"))
+    for name in ("Alpha", "hang_me", "Zed", "eat_memory", "beta"):
+        shutil.copytree(src, os.path.join(chars, name))
+    # a fake worker: scans normally, but sleeps forever on 'hang_me' and grows its memory on 'eat_memory'
+    fake = os.path.join(tmp, "fake_worker.py")
+    open(fake, "w").write('''import sys, time, base64
+sys.path.insert(0, %r)
+import aai_scan
+real = aai_scan.scan_character
+def fake(p):
+    if "hang_me" in p:
+        while True:
+            time.sleep(0.05)
+    if "eat_memory" in p:
+        hog = []
+        while True:
+            hog.append(bytearray(20 * 1024 * 1024))
+            time.sleep(0.01)
+    return real(p)
+aai_scan.scan_character = fake
+if "--no-rlimit" in sys.argv:          # what Windows does: no hard cap in the worker, the parent watches its memory
+    import resource
+    resource.setrlimit = lambda *a: None
+aai_scan.worker_main(float(sys.argv[-1]))
+''' % os.path.join(os.path.dirname(HERE), "tools"))
+
+    defs = S.find_defs(tmp)
+    names = [os.path.basename(os.path.dirname(d)) for d in defs]
+    check(names == ["Alpha", "beta", "eat_memory", "hang_me", "Zed"], "characters are scanned in Explorer's order, ignoring case (%s)" % names)
+
+    seen = []
+    orig = S.GuardedScanner.__init__
+
+    def init(self, time_limit=None, memory_mb=None):
+        orig(self, 3 if time_limit is None else time_limit, 300)
+        self.cmd = [sys.executable, fake]
+    S.GuardedScanner.__init__ = init
+    t = time.time()
+    logs = []
+    res = S.scan_all(tmp, os.path.join(tmp, "save"), log=logs.append, live=seen.append, time_limit=3)
+    el = time.time() - t
+    S.GuardedScanner.__init__ = orig
+    by = {os.path.basename(os.path.dirname(r["def_path"])): r for r in res}
+    check(seen and len(seen) == 5, "each character is announced before its scan starts")
+    check(by["hang_me"]["scan"] is None and "longer than 3 s" in by["hang_me"]["error"], "a hanging scan is stopped after the time limit (%s)" % by["hang_me"]["error"])
+    check(by["eat_memory"]["scan"] is None and "memory" in by["eat_memory"]["error"], "a scan eating memory is stopped (%s)" % by["eat_memory"]["error"])
+    check(all(by[n]["scan"] and by[n]["scan"]["moves"] for n in ("Alpha", "beta", "Zed")), "the other characters are still scanned, also after a stop")
+    check(el < 20, "the whole batch finishes quickly (%.1f s)" % el)
+    check(sum(1 for f in os.listdir(os.path.join(tmp, "save")) if f.endswith(".scan")) == 3, "only good scans are written")
+    check(any("FAILED" in l and "hang_me" in l for l in logs), "the failure is in the log by name")
+
+    # without the worker's own cap (Windows), the parent sees the memory grow and stops it
+    gs = S.GuardedScanner(time_limit=20, memory_mb=300)
+    gs.cmd = [sys.executable, fake, "--no-rlimit"]
+    try:
+        gs.scan(os.path.join(chars, "eat_memory", os.path.basename(defs[0])))
+        check(False, "memory watch")
+    except S.ScanTimeout as e:
+        check("used more than 300 MB" in str(e), "the parent's memory watch stops a growing scan (%s)" % e)
+    gs.stop()
+
+    # the real worker gives the same result as scanning in-process
+    d = defs[0]
+    with S.GuardedScanner() as gs:
+        a = gs.scan(d)
+        b = gs.scan(d)                      # the worker is reused
+    check(a == S.scan_character(d) and a == b, "the worker's scan equals an in-process scan (tuples kept)")
+    # a worker that cannot start: scans in-process instead
+    gs = S.GuardedScanner()
+    gs.cmd = [os.path.join(tmp, "no_such_python")]
+    check(gs.scan(d)["moves"] == a["moves"] and gs.broken, "if no worker can be started, the scan runs in-process")
+    # a broken character file still reports its error through the worker
+    bad = os.path.join(tmp, "bad.def")
+    open(bad, "w").write("[Files]\ncmd = nothing.cmd\n")
+    with S.GuardedScanner() as gs:
+        r = gs.scan(bad)
+    check("no .cmd file found" in r["notes"], "notes from the worker come through")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+print("%d / %d" % (sum(ok), len(ok)))
+sys.exit(0 if all(ok) else 1)

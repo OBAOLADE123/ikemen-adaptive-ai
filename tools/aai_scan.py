@@ -1812,7 +1812,7 @@ def find_defs(root):
     chars = os.path.join(root, "chars")
     base = chars if os.path.isdir(chars) else root
     defs = []
-    for d in sorted(os.listdir(base)):
+    for d in sorted(os.listdir(base), key=lambda n: (n.lower(), n)):      # the order Explorer shows
         folder = os.path.join(base, d)
         if os.path.isdir(folder):
             for fn in sorted(os.listdir(folder)):
@@ -1826,7 +1826,170 @@ def find_defs(root):
     return defs
 
 
-def scan_all(root, out_dir, prefix="adaptive_ai_", log=print):
+# ------------------------------------------------------------------ guarded scanning
+# One character's files must never freeze the computer: every scan runs in a separate worker process that is stopped
+# when it takes longer than TIME_LIMIT seconds or uses more than MEMORY_LIMIT_MB of memory; the character is then
+# reported as failed and skipped (the AI falls back to its movelist / generic play for it).
+TIME_LIMIT = 60
+MEMORY_LIMIT_MB = 1500
+
+
+class ScanTimeout(Exception):
+    pass
+
+
+def _proc_mem_mb(proc):
+    """resident memory of a child process in MB, or None if it cannot be read"""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD), ("PeakWorkingSetSize", ctypes.c_size_t),
+                            ("WorkingSetSize", ctypes.c_size_t), ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPagedPoolUsage", ctypes.c_size_t), ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t),
+                            ("PeakPagefileUsage", ctypes.c_size_t)]
+            pmc = PMC()
+            pmc.cb = ctypes.sizeof(PMC)
+            h = int(proc._handle)
+            if ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(h), ctypes.byref(pmc), pmc.cb):
+                return max(pmc.WorkingSetSize, pmc.PagefileUsage) / 1048576.0
+            return None
+        with open("/proc/%d/status" % proc.pid) as f:
+            for ln in f:
+                if ln.startswith("VmRSS:"):
+                    return int(ln.split()[1]) / 1024.0
+    except Exception:
+        return None
+    return None
+
+
+class GuardedScanner:
+    """Scans characters in a long-lived worker process (python aai_scan.py --worker), restarted after a stop.
+    Falls back to scanning in this process if the worker cannot be started."""
+
+    def __init__(self, time_limit=None, memory_mb=None):
+        self.time_limit = TIME_LIMIT if time_limit is None else time_limit
+        self.memory_mb = MEMORY_LIMIT_MB if memory_mb is None else memory_mb
+        self.proc = None
+        self.lines = None
+        self.broken = False
+        self.cmd = None                 # tests: run another worker command
+
+    def _start(self):
+        import subprocess
+        import threading
+        import queue
+        flags = 0x08000000 if os.name == "nt" else 0          # CREATE_NO_WINDOW: no console flashing up from the GUI
+        cmd = self.cmd or [sys.executable, os.path.abspath(__file__), "--worker"]
+        self.proc = subprocess.Popen(list(cmd) + [str(int(self.memory_mb))],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     creationflags=flags)
+        self.lines = queue.Queue()
+        out, q = self.proc.stdout, self.lines
+
+        def reader():
+            for ln in iter(out.readline, b""):
+                q.put(ln)
+            q.put(None)
+        threading.Thread(target=reader, daemon=True).start()
+
+    def stop(self):
+        if self.proc:
+            try:
+                self.proc.kill()
+                self.proc.wait(5)
+            except Exception:
+                pass
+            for f in (self.proc.stdin, self.proc.stdout):
+                try:
+                    f.close()
+                except Exception:
+                    pass
+        self.proc = None
+
+    def scan(self, def_path):
+        import base64
+        import pickle
+        import queue
+        import time
+        if self.broken:
+            return scan_character(def_path)
+        try:
+            if not self.proc or self.proc.poll() is not None:
+                self._start()
+            self.proc.stdin.write(base64.b64encode(os.path.abspath(def_path).encode("utf-8")) + b"\n")
+            self.proc.stdin.flush()
+        except Exception:
+            self.stop()
+            self.broken = True                                   # cannot run a worker here: scan directly
+            return scan_character(def_path)
+        t0 = time.time()
+        while True:
+            try:
+                ln = self.lines.get(timeout=0.2)
+            except queue.Empty:
+                ln = False
+            if ln is None:                                        # the worker died (out of memory, crash)
+                self.stop()
+                raise ScanTimeout("the scan stopped after using too much memory (over %d MB); skipped" % self.memory_mb)
+            if ln:
+                kind, _, data = ln.strip().partition(b" ")
+                obj = pickle.loads(base64.b64decode(data))       # written by our own worker process
+                if kind == b"ok":
+                    return obj
+                raise Exception(obj)
+            el = time.time() - t0
+            mem = _proc_mem_mb(self.proc)
+            if mem is not None and mem > self.memory_mb:
+                self.stop()
+                raise ScanTimeout("the scan used more than %d MB of memory; stopped and skipped" % self.memory_mb)
+            if el > self.time_limit:
+                self.stop()
+                raise ScanTimeout("the scan took longer than %d s; stopped and skipped" % self.time_limit)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.stop()
+
+
+def worker_main(memory_mb):
+    """--worker: read base64 .def paths from stdin, answer 'ok <base64 pickle>' or 'err <base64 pickle>' per line"""
+    import base64
+    import pickle
+    try:
+        import resource                                           # POSIX: a hard memory cap as well
+        lim = int(memory_mb * 1.2) * 1048576
+        resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
+    except Exception:
+        pass
+    out = sys.stdout.buffer
+    for ln in sys.stdin.buffer:
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            res = b"ok " + base64.b64encode(pickle.dumps(scan_character(base64.b64decode(ln).decode("utf-8"))))
+        except MemoryError:
+            return
+        except Exception as e:
+            res = b"err " + base64.b64encode(pickle.dumps(str(e)))
+        out.write(res + b"\n")
+        out.flush()
+
+
+def scan_all(root, out_dir, prefix="adaptive_ai_", log=print, live=None, time_limit=None):
+    """Scan every character (each in the guarded worker). live(key) is called before each one, so a slow character
+    shows by name while it is being scanned."""
+    with GuardedScanner(time_limit) as gs:
+        return _scan_all(root, out_dir, prefix, log, live, gs)
+
+
+def _scan_all(root, out_dir, prefix, log, live, gs):
     results, used = [], {}
     for dp in find_defs(root):
         key = char_key(dp)
@@ -1835,8 +1998,10 @@ def scan_all(root, out_dir, prefix="adaptive_ai_", log=print):
             log("%-34s SKIPPED: same key as %s (would overwrite its scan)" % (key, used[key]))
             continue
         used[key] = dp
+        if live:
+            live(key)
         try:
-            scan = scan_character(dp)
+            scan = gs.scan(dp)
             write_scan(scan, os.path.join(out_dir, prefix + key + ".scan"))
             results.append(dict(key=key, def_path=dp, scan=scan, error=None))
             log("%-34s %3d attack(s), %2d special/super, %3d cancel route(s)" % (key, len(scan["moves"]),
@@ -1855,15 +2020,29 @@ def describe(mv):
     return ", ".join(one(*s) for s in mv["steps"])
 
 
+def live_line(key):
+    """console: show the character being scanned on the line its result will replace"""
+    try:
+        sys.stdout.write("scanning %-34s\r" % key[:34])
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--worker":
+        worker_main(float(sys.argv[2]) if len(sys.argv) > 2 else MEMORY_LIMIT_MB)
+        return
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("path", help="Ikemen GO folder, a chars folder, or one character .def")
     ap.add_argument("--out", default=None, help="where to write .scan files (default: <Ikemen GO folder>/save)")
     ap.add_argument("--list", action="store_true", help="print every detected move")
+    ap.add_argument("--time-limit", type=float, default=TIME_LIMIT, help="seconds before one character's scan is stopped "
+                    "and skipped (default %(default)s)")
     a = ap.parse_args()
     root = a.path
     out = a.out or os.path.join(root if os.path.isdir(root) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(root)))), "save")
-    res = scan_all(root, out)
+    res = scan_all(root, out, live=live_line, time_limit=a.time_limit)
     if a.list:
         for r in res:
             if r["scan"]:

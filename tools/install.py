@@ -4,6 +4,7 @@
     python tools/install.py "C:/Games/Ikemen_GO"            install
     python tools/install.py "C:/Games/Ikemen_GO" --uninstall
     python tools/install.py "C:/Games/Ikemen_GO" --no-native-flags   for Ikemen builds that reject NoAILevel/NoAICheat
+Later updates can come straight from GitHub:  python tools/aai_update.py "C:/Games/Ikemen_GO"  (or the GUI's Home tab).
 """
 import argparse
 import os
@@ -23,7 +24,7 @@ CORE = [
 ]
 TOOLS = [
     "adaptive_ai.default.cfg", "tools/aai_cfg.py", "tools/aai_movelist.py", "tools/aai_scan.py", "tools/adaptive_ai_gui.py",
-    "tools/install.py", "tools/train.py", "tools/simulate.py",
+    "tools/install.py", "tools/train.py", "tools/simulate.py", "tools/aai_update.py", "adaptive_ai.version",
 ]
 FILES = CORE + TOOLS
 
@@ -90,7 +91,7 @@ def install(dest, scan=False, native_flags=True):
     if scan:
         import aai_scan
         print("Scanning characters (reads their files, changes nothing)...")
-        res = aai_scan.scan_all(dest, os.path.join(dest, "save"))
+        res = aai_scan.scan_all(dest, os.path.join(dest, "save"), live=aai_scan.live_line)
         print("Scanned %d character(s), %d failed." % (sum(1 for r in res if r["scan"]), sum(1 for r in res if r["error"])))
     else:
         print("Tip: run  python tools/aai_scan.py \"%s\"  (or the GUI 'Character scan' tab) so the AI knows each character's real moves." % dest)
