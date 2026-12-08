@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.15)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.16)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.16
+No rescan needed, except Rick's Jinx and any character that FAILED with "too much memory": rescan those.
+
 ### To v3.15
 Replace the files and open the GUI again; it opens even with the scans that made v3.14 crash. No full rescan needed
 (absurd damage in old scans is capped when they are read); rescan the characters that FAILED or froze before, they now scan.
@@ -243,8 +246,8 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_scan_guard.py` (16: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
-  instant-kill damage; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
+  unsafe zips, offline), `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
+  instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
 * **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
   embeds: per-tick cost, persistence (round trip, slicing, caps, damaged/huge/wrong files, unicode), the engine with four
@@ -285,6 +288,20 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.16 - the real cause of the scan freeze (Rick's Jinx)
+MP found the character that froze the scan: Rick's Jinx. One of its hits has
+`damage = floor(256*256*256*64*(EnemyNear,Const(data.defence)/100)*(1/fvar(0)))`. The scanner worked damage formulas out
+with Python's own `eval()`, and to Python `(EnemyNear, ...)` with a comma is a list of two values, and
+`1073741824 * (list)` means "repeat that list a billion times" - a 16 GB object. Linux refuses that at once, which is why
+it never showed up here; Windows hands out the memory and fills it, which froze MP's computer (and in v3.14 got the
+character stopped as FAILED by the new memory watch).
+* **Damage formulas are now read by a small calculator of our own** that only does arithmetic on numbers (+ - * / %,
+  comparisons, and/or/not, IfElse/Cond, ceil/floor/abs/min/max). Lists, powers, attributes, text and any value above a
+  trillion are refused at once, and the damage is then read the simple way (largest plain number). Nothing in a character's
+  files can make the scanner build large objects any more.
+* Jinx now scans in about a second: 29 moves, strongest hit Silver Bullet (25.6% of a life bar).
+* v3.14's time and memory guard stays as a safety net.
 
 ### v3.15 - the GUI crashed on start after a scan (OverflowError in balance_priors)
 After scanning a roster the Roster tab went blank, the GUI crashed, and from then on it would not open

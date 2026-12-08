@@ -580,11 +580,6 @@ def analyse_group(lines):
                 ranges=ranges, contact=bool(RE_CONTACT.search(text)), bufs=buffer_refs(lines))
 
 
-class _Zero(dict):
-    def __missing__(self, key):
-        return 0
-
-
 DAMAGE_CAP = 100000          # a hit never does more than this (instant-kill moves use 99999999 and the like)
 
 
@@ -609,14 +604,91 @@ def eval_damage(expr):
         return None
     if re.search(r"[^\w\s().,+\-*/<>=!%]", e) or "__" in e:
         return None
-    env = _Zero(IF=lambda c, a, b: a if c else b, ceil=lambda x: math.ceil(x), floor=lambda x: math.floor(x),
-                abs=abs, min=min, max=max)
     try:
-        val = float(eval(compile(e, "<damage>", "eval"), {"__builtins__": {}}, env))
-        if not math.isfinite(val):
+        val = _safe_eval(e)
+        if val is None or not math.isfinite(val):
             return None
         return int(max(0, min(DAMAGE_CAP, round(val))))
     except Exception:
+        return None
+
+
+_BIG = 1e12          # any intermediate value beyond this means the formula is not a plain damage number
+
+
+def _safe_eval(e):
+    """Evaluate a translated damage formula with numbers only: + - * / %, comparisons, and/or/not, IF/ceil/floor/abs/
+    min/max. Unknown names are 0. Anything else (tuples, lists, attributes, powers, strings) -> None. Never builds big
+    objects: with eval(), '256*256*256*64*(enemynear, 1)' repeated a tuple a billion times, which on Windows ate all memory
+    (Rick's Jinx froze the scan)."""
+    import ast
+    tree = ast.parse(e, mode="eval")
+    if sum(1 for _ in ast.walk(tree)) > 400:
+        return None
+
+    def num(x):
+        if isinstance(x, bool):
+            return 1.0 if x else 0.0
+        if not isinstance(x, (int, float)) or not math.isfinite(x) or abs(x) > _BIG:
+            raise ValueError("not a plain number")
+        return float(x)
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant):
+            return num(n.value)
+        if isinstance(n, ast.Name):
+            return 0.0
+        if isinstance(n, ast.UnaryOp):
+            v = ev(n.operand)
+            if isinstance(n.op, ast.USub):
+                return -v
+            if isinstance(n.op, ast.UAdd):
+                return v
+            if isinstance(n.op, ast.Not):
+                return 0.0 if v else 1.0
+        if isinstance(n, ast.BinOp):
+            a, b = ev(n.left), ev(n.right)
+            op = n.op
+            if isinstance(op, ast.Add):
+                return num(a + b)
+            if isinstance(op, ast.Sub):
+                return num(a - b)
+            if isinstance(op, ast.Mult):
+                return num(a * b)
+            if isinstance(op, ast.Div):
+                return num(a / b) if b else 0.0
+            if isinstance(op, ast.Mod):
+                return num(math.fmod(a, b)) if b else 0.0
+        if isinstance(n, ast.BoolOp):
+            vals = [ev(v) for v in n.values]
+            return 1.0 if (all(vals) if isinstance(n.op, ast.And) else any(vals)) else 0.0
+        if isinstance(n, ast.Compare):
+            left = ev(n.left)
+            for op, rn in zip(n.ops, n.comparators):
+                right = ev(rn)
+                ok = {ast.Eq: left == right, ast.NotEq: left != right, ast.Lt: left < right, ast.LtE: left <= right,
+                      ast.Gt: left > right, ast.GtE: left >= right}.get(type(op))
+                if ok is None:
+                    raise ValueError("comparison")
+                if not ok:
+                    return 0.0
+                left = right
+            return 1.0
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and not n.keywords:
+            f = n.func.id
+            if f == "IF" and len(n.args) == 3:
+                return ev(n.args[1]) if ev(n.args[0]) else ev(n.args[2])
+            args = [ev(a) for a in n.args]
+            if f in ("ceil", "floor", "abs") and len(args) == 1:
+                return num({"ceil": math.ceil, "floor": math.floor, "abs": abs}[f](args[0]))
+            if f in ("min", "max") and args:
+                return (min if f == "min" else max)(args)
+        raise ValueError("unsupported")
+    try:
+        return ev(tree)
+    except (ValueError, ZeroDivisionError, RecursionError, OverflowError):
         return None
 
 

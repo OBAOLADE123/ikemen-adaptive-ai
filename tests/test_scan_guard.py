@@ -113,6 +113,15 @@ aai_scan.worker_main(float(sys.argv[-1]))
               "balance estimates survive huge, infinite and broken values (%s)" % pr)
     except Exception as e:
         check(False, "balance_priors raised %r" % e)
+    # Rick's Jinx: damage = floor(256*256*256*64*(EnemyNear,Const(data.defence)/100)*(1/fvar(0))) made eval() build a
+    # billion-element tuple (all memory on Windows). The formula reader now only does arithmetic on numbers.
+    t0 = time.time()
+    check(S.eval_damage("floor( 256*256*256*64*(EnemyNear,Const(data.defence)/100)*(1/fvar(0)) )") is None
+          and time.time() - t0 < 1, "Jinx's 'tuple' damage formula is refused at once instead of filling memory")
+    check(S.eval_damage("(1,2)*99999999999") is None and S.eval_damage("[1]*999999999") is None
+          and S.eval_damage("9**9**9") is None and S.eval_damage("x.__class__") is None, "lists, powers and attributes are refused")
+    check(S.eval_damage("(random%8+1)*25") == 200 and S.eval_damage("IfElse(P2Life>210,30,20)*7") == 210
+          and S.eval_damage("ceil(ifelse(fvar(11) * 25 < 7, 7, fvar(11) * 25))") == 25, "ordinary formulas still work")
     big = dict(meta=dict(name="X", life=1000, front=16), moves=[], edges=[])
     pf = S.power_features([dict(dmg=10000.0, cat="super"), dict(dmg=0.2, cat="normal", su=5)], [], 1000)
     check(pf["pb"] <= 1.0, "a move's damage counts at most one life bar (%s)" % pf["pb"])
