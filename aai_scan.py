@@ -1,0 +1,1883 @@
+#!/usr/bin/env python3
+"""Adaptive AI - character scanner.
+
+Reads a MUGEN / Ikemen GO character (.def, .cmd, .cns/.st, .air) and writes a compact move database
+(save/adaptive_ai_<key>.scan) that the AI loads to skip the slow "try every input and see" phase:
+exact inputs, stance, meter cost, state number, startup / reach / damage, and which moves cancel into which.
+
+    python tools/aai_scan.py "path/to/Ikemen GO"            scan every character in chars/
+    python tools/aai_scan.py chars/kfm/kfm.def --list       scan one character and print its moves
+    python tools/aai_scan.py "path/to/Ikemen GO" --out save
+
+The idea (static analysis of the character's own files) follows the approach of the MUGEN Enhanced AI
+Generator, but instead of writing code into the character it only *reads* it and never modifies a file.
+"""
+import argparse
+import glob
+import os
+import math
+import re
+import sys
+
+BIT = dict(U=1, D=2, B=4, F=8, a=16, b=32, c=64, x=128, y=256, z=512, s=1024)
+DIRS = {"U": 1, "D": 2, "B": 4, "F": 8, "DB": 6, "DF": 10, "UB": 5, "UF": 9}
+FORMAT = "AAIS1"
+
+
+# ------------------------------------------------------------------ helpers shared with the Lua engine
+def _ascii_lower(s):
+    return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in s)
+
+
+def safe_name(s):
+    """Same as util.lua U.safe_name: ASCII-lowercase, [a-z0-9_-] kept, other ASCII -> '_', bytes >127 -> hex."""
+    out = []
+    for b in _ascii_lower(str(s)).encode("utf-8"):
+        ch = chr(b)
+        if b >= 128:
+            out.append("%02x" % b)
+        elif ch.isalnum() or ch in "_-":
+            out.append(ch)
+        else:
+            out.append("_")
+    return "".join(out)[:80]
+
+
+def name_hash(s):
+    """24-bit hash, identical to util.lua U.name_hash."""
+    h = 5381
+    for b in s.encode("utf-8"):
+        h = (h * 33 + b) % 4294967296
+    return "%06x" % (h % 16777216)
+
+
+def char_keys(def_path):
+    """(key, legacy_key) exactly like util.lua U.char_key. Plain names keep 'folder_file'; names that would be
+    flattened (spaces, dots, accents...) get '-<hash>' so look-alike characters never share a profile or scan."""
+    p = def_path.replace("\\", "/")
+    parts = [x for x in p.split("/") if x]
+    folder, fname = (parts[-2], parts[-1]) if len(parts) >= 2 else ("", parts[-1])
+    fname = re.sub(r"\.def$", "", fname, flags=re.I)
+    plain = safe_name(folder + "_" + fname)
+    legacy = safe_name(folder.lower() + "_" + fname.lower())
+    if re.fullmatch(r"[A-Za-z0-9_\-]*", folder + fname) and len(folder) + len(fname) < 79:
+        return plain, legacy
+    return plain[:70] + "-" + name_hash(_ascii_lower(folder + "/" + fname)), legacy
+
+
+def char_key(def_path):
+    return char_keys(def_path)[0]
+
+
+def def_id(def_path):
+    """'folder/file' (ASCII-lowercased, without .def): stored in every scan so the engine can refuse a scan that
+    belongs to a different character with a similar name."""
+    parts = [x for x in def_path.replace("\\", "/").split("/") if x]
+    folder, fname = (parts[-2], parts[-1]) if len(parts) >= 2 else ("", parts[-1])
+    return _ascii_lower(folder + "/" + re.sub(r"\.def$", "", fname, flags=re.I))
+
+
+def enc(s):
+    """Percent-encode like persist.lua's enc(): keep [A-Za-z0-9_-], everything else as %xx per UTF-8 byte."""
+    return "".join(chr(b) if (b < 128 and (chr(b).isalnum() or chr(b) in "_-")) else "%%%02x" % b for b in str(s).encode("utf-8"))
+
+
+def read_text(path):
+    raw = open(path, "rb").read()
+    for e in ("utf-8-sig", "cp932", "cp1252"):
+        try:
+            return raw.decode(e)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")
+
+
+def strip_comment(line):
+    out, q = [], False
+    for ch in line:
+        if ch == '"':
+            q = not q
+        if ch == ";" and not q:
+            break
+        out.append(ch)
+    return "".join(out).strip()
+
+
+RE_ZSS_HINT = re.compile(r"(?im)^\s*(?:ignorehitpause\s+|persistent\s*\(\s*\d+\s*\)\s+)*(?:if\b[^\n]*\{|[a-z_][a-z0-9_.]*\s*\{)")
+
+
+def is_zss(text):
+    """ZSS (Ikemen's brace syntax) rather than CNS: controllers written as name{...} / if ... {...}, no 'type =' lines."""
+    return bool(RE_ZSS_HINT.search(text)) and not re.search(r"(?im)^\s*type\s*=", text)
+
+
+def zss_sections(text):
+    """A ZSS file in the same shape as sections() gives for CNS: [("statedef N", params), ("state N, zss", kv), ...].
+    Every controller becomes one state section whose `triggerall` lines are the conditions of the `if`s around it
+    (an `else` branch keeps only the outer ones), so the CNS analysis applies unchanged.
+    [Function ...] blocks are skipped; let / call / for / switch bodies are walked with the conditions they sit in."""
+    # comments: '#' to the end of the line, outside strings
+    lines = []
+    for ln in text.splitlines():
+        out, q = [], False
+        for ch in ln:
+            if ch == '"':
+                q = not q
+            if ch == "#" and not q:
+                break
+            out.append(ch)
+        lines.append("".join(out))
+    t = "\n".join(lines)
+    res = []
+    n = len(t)
+
+    def match_close(i, op, cl):
+        """index just past the bracket closing the one at t[i]"""
+        depth, q = 0, False
+        while i < n:
+            ch = t[i]
+            if ch == '"':
+                q = not q
+            elif not q:
+                if ch == op:
+                    depth += 1
+                elif ch == cl:
+                    depth -= 1
+                    if depth == 0:
+                        return i + 1
+            i += 1
+        return n
+
+    def params_of(body):
+        kv, depth, cur, q = [], 0, "", False
+        for ch in body + ";":
+            if ch == '"':
+                q = not q
+            if not q and ch in "([":
+                depth += 1
+            elif not q and ch in ")]":
+                depth -= 1
+            if not q and depth == 0 and ch in ";\n":
+                part = cur.strip()
+                cur = ""
+                if not part:
+                    continue
+                m = re.match(r"^([a-z_][a-z0-9_.]*)\s*[:=]\s*(.*)$", part, re.I | re.S)
+                if m:
+                    kv.append((m.group(1).lower(), " ".join(m.group(2).split())))
+                continue
+            cur += ch
+        return kv
+
+    def block(i, end, conds, sno):
+        prev = []                                     # conditions of the if / else-if chain being continued
+        while i < end:
+            m = re.compile(r"\s+|;").match(t, i)
+            if m and m.end() > i:
+                i = m.end()
+                continue
+            m = re.compile(r"(ignorehitpause|persistent\s*\(\s*\d+\s*\))\s*", re.I).match(t, i)
+            if m:
+                i = m.end()
+                continue
+            m = re.compile(r"else\s+if\b", re.I).match(t, i)
+            if m or re.compile(r"if\b", re.I).match(t, i):
+                chain = bool(m)
+                j = m.end() if m else i + 2
+                k = t.find("{", j, end)
+                if k < 0:
+                    return
+                cond = " ".join(t[j:k].split())
+                close = match_close(k, "{", "}")
+                # (the conditions of earlier branches are not repeated negated: an input check inside a negation
+                # would read as an input of this branch)
+                block(k + 1, close - 1, conds + [cond], sno)
+                prev = (prev if chain else []) + [cond]
+                i = close
+                continue
+            m = re.compile(r"else\s*\{", re.I).match(t, i)
+            if m:
+                close = match_close(m.end() - 1, "{", "}")
+                block(m.end(), close - 1, conds, sno)
+                prev, i = [], close
+                continue
+            m = re.compile(r"(for|while|switch)\b[^{]*\{", re.I).match(t, i)
+            if m:
+                close = match_close(m.end() - 1, "{", "}")
+                block(m.end(), close - 1, conds, sno)
+                prev, i = [], close
+                continue
+            m = re.compile(r"(case\b[^:]*|default)\s*:", re.I).match(t, i)
+            if m:
+                i = m.end()
+                continue
+            m = re.compile(r"(let|call|break|continue)\b", re.I).match(t, i)
+            if m:
+                e = min([x for x in (t.find(";", i), t.find("\n", i)) if x >= 0] or [end])
+                i = e + 1
+                continue
+            m = re.compile(r"([a-z_][a-z0-9_.]*)\s*\{", re.I).match(t, i)
+            if m:
+                close = match_close(m.end() - 1, "{", "}")
+                kv = [("type", m.group(1))] + [("triggerall", c) for c in conds] + [("trigger1", "1")]
+                res.append(("state %s, zss" % sno, kv + params_of(t[m.end():close - 1])))
+                prev, i = [], close
+                continue
+            e = t.find("\n", i)                       # anything else: skip the line
+            i = end if e < 0 else e + 1
+
+    i = 0
+    while True:
+        m = re.compile(r"\[\s*(statedef|function)\b", re.I).search(t, i)
+        if not m:
+            break
+        hclose = match_close(m.start(), "[", "]")
+        header = t[m.start() + 1:hclose - 1]
+        nxt = re.compile(r"\[\s*(statedef|function)\b", re.I).search(t, hclose)
+        body_end = nxt.start() if nxt else n
+        if m.group(1).lower() == "statedef":
+            hm = re.match(r"\s*statedef\s+(-?\d+)\s*;?(.*)$", header, re.I | re.S)
+            if hm:
+                sno = hm.group(1)
+                res.append(("statedef " + sno, params_of(hm.group(2))))
+                block(hclose, body_end, [], sno)
+        i = body_end
+    return res
+
+
+def sections(text):
+    """[(header_lowercase, [(key_lowercase, value), ...])] in file order. ZSS files are converted (zss_sections)."""
+    if is_zss(text):
+        return zss_sections(text)
+    res, cur = [], None
+    for raw in text.splitlines():
+        line = strip_comment(raw)
+        if not line:
+            continue
+        if line.startswith("[") and "]" in line:
+            cur = (line[1:line.index("]")].strip().lower(), [])
+            res.append(cur)
+        elif cur is not None and "=" in line:
+            k, v = line.split("=", 1)
+            cur[1].append((k.strip().lower(), v.strip()))
+    return res
+
+
+def first_int(v, default=None):
+    m = re.search(r"-?\d+", str(v))
+    return int(m.group(0)) if m else default
+
+
+def first_float(v, default=None):
+    m = re.search(r"-?(\d+(\.\d*)?|\.\d+)", str(v))      # (".8" is 0.8, not 8)
+    return float(m.group(0)) if m else default
+
+
+# ------------------------------------------------------------------ command strings -> input steps
+def command_steps(raw, charge_default=40):
+    """MUGEN command string -> list of (bits, kind, n)  kind: d = direction, b = button (+ any direction pressed with it),
+    c = charge n frames. Returns [] for commands without any button (walking, running, holds).
+    The inputs are the command's own, in order: after a motion the button is pressed on its own (`~D, DF, F, x` is
+    D, DF, F, x - not ..., F+x), so nothing is added that could turn the move into another (holding D on `D, D, x`
+    would make the character crouch). A direction is pressed together with the button only when the command says so:
+    `F+x`, or a held direction (`/F, x`, `/$D` + x)."""
+    elems = [e.strip() for e in raw.split(",") if e.strip()]
+    steps, nbutton = [], 0
+    for e in elems:
+        e = e.lstrip(">")
+        charge = None
+        m = re.match(r"^~(\d+)(.*)$", e)
+        if m:
+            charge, e = int(m.group(1)), m.group(2)
+        hold = e.lstrip("~$>").startswith("/")
+        e = e.lstrip("~/$%>")
+        bits, btn = 0, 0
+        for tok in e.split("+"):
+            tok = tok.strip().lstrip("~/$%>")
+            if tok in DIRS:
+                bits |= DIRS[tok]
+            elif tok in ("a", "b", "c", "x", "y", "z", "s"):
+                btn |= BIT[tok]
+            elif tok in ("A", "B", "C", "X", "Y", "Z"):   # some old files capitalise buttons
+                btn |= BIT[tok.lower()]
+            elif tok in ("L", "R"):
+                bits |= DIRS["B" if tok == "L" else "F"]
+        if btn:
+            nbutton += 1
+        steps.append((bits, btn, charge, hold))
+    if not nbutton:
+        return []
+    out = []
+    for bits, btn, charge, hold in steps:
+        if charge is not None and bits and not btn:
+            out.append((bits, "c", min(90, max(10, charge + 3))))
+        elif bits and not btn:
+            out.append((bits, "h" if hold else "d", 0))
+        elif btn:
+            if bits:                                   # direction + button in one element
+                out.append((bits | btn, "b", 0))
+            elif out and out[-1][1] == "h":            # held direction: still held when the button is hit
+                out[-1] = (out[-1][0] | btn, "b", 0)
+            else:
+                out.append((btn, "b", 0))
+    return [(b, "d" if k == "h" else k, n) for b, k, n in out][:14]
+
+
+def steps_str(steps):
+    return ",".join("%d%s%s" % (b, k, n if k == "c" else "") for b, k, n in steps)
+
+
+# ------------------------------------------------------------------ [Command] and State -1
+def parse_commands(secs):
+    """name -> command string. MUGEN allows the same name several times (a full motion plus easier shortcuts, any of
+    which triggers it); the longest one is kept, since it is the input the movelist shows and it works everywhere."""
+    cmds = {}
+    for head, kv in secs:
+        if head != "command":
+            continue
+        d = dict(kv)
+        name = d.get("name", "").strip().strip('"').lower()
+        if not name:
+            continue
+        raw = d.get("command", "")
+        old = cmds.get(name)
+        if old is None or len(command_steps(raw)) > len(command_steps(old)) or \
+                (len(command_steps(raw)) == len(command_steps(old)) and _up_early(old) and not _up_early(raw)):
+            cmds[name] = raw
+    return cmds
+
+
+def _up_early(raw):
+    """a motion that goes through up before its last direction: the character jumps before it is done (of the eight
+    ways MASA writes a 360, prefer one that ends on up, so the button comes during the jump start)"""
+    dirs = [t.strip().lstrip("~/$>0123456789") for t in raw.split(",")]
+    dirs = [d for d in dirs if re.fullmatch(r"[UDBF]{1,2}", d)]
+    return any("U" in d for d in dirs[:-1])
+
+
+RE_CMD = re.compile(r'(?<![!\w.,])(?<!,\s)command\s*=\s*"([^"]+)"', re.I)
+# input buffers: helper(ID), var(N) / root var(N) set from commands elsewhere (KOF-style "buffering" systems)
+RE_HBUF = re.compile(r"(!\s*)?\(?\s*helper\s*\(\s*(\d+)\s*\)\s*,\s*var\s*\(\s*(\d+)\s*\)\s*(=\s*\[|=\s*0\b|<|>)?", re.I)
+RE_HSYS = re.compile(r"(!\s*\(?\s*)?\(\s*helper\s*\(\s*(\d+)\s*\)\s*,\s*sysvar\s*\(\s*(\d+)\s*\)\s*\)\s*&\s*(\d+)", re.I)
+RE_RBUF = re.compile(r"(?<![\w.,)])(!\s*)?var\s*\(\s*(\d+)\s*\)\s*(=\s*\[|=\s*0\b|<|>|:=)?", re.I)
+RE_ST = re.compile(r"statetype\s*(!?=)\s*([SCAL])", re.I)
+RE_POWER = re.compile(r"(?<![\w.])power\s*(>=|>)\s*(\d+)", re.I)
+RE_STNO = re.compile(r"(?<![\w.])stateno\s*=\s*(\d+)", re.I)
+RE_STNO_RANGE = re.compile(r"(?<![\w.])stateno\s*=\s*\[\s*(\d+)\s*,\s*(\d+)\s*\]", re.I)
+RE_CONTACT = re.compile(r"(?<![\w.!])(movecontact|movehit|moveguarded)\b", re.I)
+
+
+def groups_of(params):
+    """Split one [State ...] block into trigger groups (triggerall lines + each triggerN)."""
+    allt, num = [], {}
+    for k, v in params:
+        if k == "triggerall":
+            allt.append(v)
+        else:
+            m = re.match(r"trigger(\d+)$", k)
+            if m:
+                num.setdefault(int(m.group(1)), []).append(v)
+    if not num:
+        return [allt] if allt else []
+    return [allt + lines for _, lines in sorted(num.items())]
+
+
+def strip_ai_cond(text):
+    """cond(AILevel..., a, b) / ifelse(AILevel..., a, b) -> b: the branch a human (and this mod, under NoAILevel) takes.
+    Same for ifelse(map(cmd_reverse), a, b) (controls swapped when facing the other way): b is the normal case."""
+    out, i, low = [], 0, text.lower()
+    while True:
+        m = re.compile(r"\b(cond|ifelse)\s*\(", re.I).search(text, i)
+        if not m:
+            out.append(text[i:])
+            return "".join(out)
+        j, depth, args, start = m.end(), 1, [], m.end()
+        while j < len(text) and depth:
+            ch = text[j]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if not depth:
+                    args.append(text[start:j])
+            elif ch == "," and depth == 1:
+                args.append(text[start:j])
+                start = j + 1
+            j += 1
+        if depth or len(args) != 3:
+            out.append(text[i:m.end()])
+            i = m.end()
+            continue
+        if re.search(r"ailevel|reverse|p2(body)?dist\s*x\s*<\s*0", args[0], re.I):
+            pick = args[2]                             # the human / normal-facing branch
+        elif re.search(r"command|numexplod|map\s*\(", args[1] + args[2], re.I):
+            pick = args[1]                             # some mode switch: one branch, never both inputs at once
+        else:
+            out.append(text[i:m.end()])
+            i = m.end()
+            continue
+        out.append(text[i:m.start()] + "(" + strip_ai_cond(pick) + ")")
+        i = j
+
+
+# POTS-style input maps: map(cmd_236p) / map(cmd_2363214kk) / map(cmd_root236pp) / map(cmd_cz), named in numpad notation
+# 2: buttons no longer pressed with the last direction of a motion; 3: input maps / explod buffers, system moves (v3.8)
+# 4: input choices in one ChangeState, idle hub states, self-damage (v3.11)
+# 5: buttons pressed together, 360s ending on up, damage formulas, throw damage in target states (v3.12)
+SCAN_VERSION = 5
+RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
+# other characters keep a command's result in a map of the same name: map(qcf_x)
+RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
+# explod-based buffers (JustMorphPointman's EXPLODsive Buffering System and similar): NumExplod(90010006)
+RE_NEXP = re.compile(r"(!\s*)?\bnumexplod\s*\(\s*(\d{6,})\s*\)(\s*=\s*0\b)?", re.I)
+RE_NEXP_COUNT = re.compile(r"((?:if\s*else\s*\(\s*numexplod\s*\(\s*\d+\s*\)\s*,\s*1\s*,\s*0\s*\)\s*\+?\s*){2,})>=\s*(\d)", re.I)
+NUMPAD = {"1": "DB", "2": "D", "3": "DF", "4": "B", "5": "", "6": "F", "7": "UB", "8": "U", "9": "UF"}
+
+
+def numpad_command(tok):
+    """'236p' -> 'D, DF, F, x'; '2363214kk' -> '..., a+b'; '66' -> 'F, F'; 'cz' -> 'c+z'. None if it is not an input."""
+    m = re.fullmatch(r"(?:root)?([1-9]*)(p{1,3}|k{1,3}|[abcxyz]{1,3})?", tok.lower())
+    if not m or not (m.group(1) or m.group(2)) or (not m.group(2) and len(m.group(1)) < 2):
+        return None
+    btns = {"p": ["x"], "pp": ["x", "y"], "ppp": ["x", "y", "z"], "k": ["a"], "kk": ["a", "b"],
+            "kkk": ["a", "b", "c"]}.get(m.group(2) or "", list(m.group(2) or ""))
+    dirs = [NUMPAD[c] for c in m.group(1) if NUMPAD[c]]
+    return ", ".join(dirs + (["+".join(btns)] if btns else []))
+
+
+def legend_buffers(text):
+    """Explod buffer IDs from the legend comment such systems carry: ';D, DR, R:  (QCF)  90010006', ';x:  90000200',
+    ';Down:  90000002'. L/R are screen directions; the legend is written facing right, so R = forward."""
+    out = {}
+    words = {"down": "D", "up": "U", "left": "B", "right": "F", "down-right": "DF", "down-left": "DB",
+             "up-right": "UF", "up-left": "UB"}
+    for ln in text.splitlines():
+        m = re.match(r"^\s*;+\s*([^:;]+?)\s*:\s.*?\b(9\d{7})\s*$", ln)
+        if not m:
+            continue
+        mot, eid = m.group(1).strip(), int(m.group(2))
+        if "tick" in mot.lower():
+            continue
+        charge = mot.lower().startswith("(charge)")
+        mot = re.sub(r"^\(charge\)\s*", "", mot, flags=re.I)
+        if mot.lower() in words:                       # a direction being held right now
+            d = words[mot.lower()]
+            out[eid] = ([(DIRS[d], "h", 0)], 0, {"D": "down", "U": "up", "B": "back", "F": "fwd"}.get(d, d.lower()))
+            continue
+        toks = [t.strip() for t in mot.split(",") if t.strip()]
+        dirs, btns, ok = [], [], True
+        for t in toks:
+            if re.fullmatch(r"[abcxyz]", t):
+                btns.append(t)
+            elif re.fullmatch(r"[UDLR]{1,2}", t):
+                dirs.append(t.replace("L", "B").replace("R", "F"))
+            else:
+                ok = False
+        if not ok or not (dirs or btns):
+            continue
+        if charge and dirs:
+            dirs[0] = "~30" + dirs[0]
+        raw = ", ".join(dirs + (["+".join(btns)] if btns else []))
+        b = raw_to_buf(raw, "x".join(btns) if btns and not dirs else
+                       re.sub(r"[^a-z0-9]", "", m.group(0).split("(")[-1].split(")")[0].lower()) if "(" in m.group(0) else "m%d" % eid)
+        if b:
+            out[eid] = b
+    return out
+
+
+def raw_to_buf(raw, label):
+    """(direction steps, button bits, label) of a command string, as the buffers store them."""
+    dirs, btn = [], 0
+    st = command_steps(raw)
+    if st:
+        for b, k, c in st:
+            if k == "b":
+                btn |= b & ~15
+                if b & 15:
+                    dirs.append((b & 15, "d", 0))
+            else:
+                dirs.append((b, k, c))
+    else:
+        dirs = motion_steps(raw)
+    return (dirs, btn, label) if (dirs or btn) else None
+
+
+def first_alt(text):
+    """Keep only the first alternative of every `a || b`, at every bracket level:
+    '(A || B) && (C || D)' -> '(A) && (C)'. One way to do the move is enough, and pressing every alternative at once
+    could make a different move."""
+    def group(i):
+        parts = [""]
+        while i < len(text):
+            ch = text[i]
+            if ch == "(":
+                inner, i = group(i + 1)
+                parts[-1] += "(" + inner + ")"
+                continue
+            if ch == ")":
+                return parts[0], i + 1
+            if text.startswith("||", i):
+                parts.append("")
+                i += 2
+                continue
+            parts[-1] += ch
+            i += 1
+        return parts[0], i
+    return group(0)[0]
+
+
+def buffer_refs(lines):
+    """[(owner, n)] buffer variables a trigger group requires: owner 'h' = a helper's var, 'r' = the character's own.
+    Of `a || b` only the first alternative is taken (`LP || MP` means either button, not both)."""
+    out = []
+    for ln in lines:
+        whole = strip_ai_cond(ln)
+        mc = RE_NEXP_COUNT.search(first_alt(whole))
+        if mc:                                         # "(ifelse(NumExplod(x),1,0) + ... >= 2)": the first N of them
+            ids = [int(i) for i in re.findall(r"numexplod\s*\(\s*(\d+)", mc.group(1), re.I)][:int(mc.group(2))]
+            out += [("e", i) for i in ids]
+            whole = whole.replace(mc.group(0), "1")
+        first = first_alt(whole)
+        for m in RE_NEXP.finditer(first):
+            if not m.group(1) and not m.group(3):
+                out.append(("e", int(m.group(2))))
+        for m in RE_MAPCMD.finditer(first):
+            if not m.group(1) and not m.group(3):
+                out.append(("np", m.group(2).lower()))
+        for m in RE_MAPANY.finditer(first):
+            if not m.group(1) and not m.group(3) and not m.group(2).lower().startswith("cmd_"):
+                out.append(("mc", m.group(2).lower()))
+        for m in RE_HSYS.finditer(first):                # (helper(X), sysvar(1)) & 8: a direction held in the buffer
+            if not m.group(1):
+                out.append(("h", ("sys", int(m.group(3)), int(m.group(4)))))
+        for m in RE_HBUF.finditer(first):
+            if not m.group(1) and (m.group(4) is None or m.group(4).startswith("=") and "[" in m.group(4)):
+                out.append(("h", int(m.group(3))))
+        for m in RE_RBUF.finditer(re.sub(r"helper\s*\(\s*\d+\s*\)\s*,\s*var", "hvar", first, flags=re.I)):
+            if not m.group(1) and (m.group(3) is None or "[" in m.group(3)):
+                out.append(("r", int(m.group(2))))
+    return out
+
+
+def analyse_group(lines):
+    lines = [strip_ai_cond(ln) for ln in lines]
+    text = " && ".join(lines)
+    ctext = " && ".join(first_alt(ln) for ln in lines)   # "holdfwd || holdback": one of them, not both at once
+    cmds = RE_CMD.findall(ctext)
+    pos = {m.group(2).upper() for m in RE_ST.finditer(text) if m.group(1) == "="}
+    neg = {m.group(2).upper() for m in RE_ST.finditer(text) if m.group(1) == "!="}
+    explicit = bool(pos or neg)
+    stance = pos or ({"S", "C", "A"} - neg)
+    stance = stance & {"S", "C", "A"} or {"S"}
+    power = 0
+    for m in RE_POWER.finditer(text):
+        power = max(power, int(m.group(2)) + (1 if m.group(1) == ">" else 0))
+    stnos = {int(x) for x in RE_STNO.findall(text)}
+    ranges = [(int(lo), int(hi)) for lo, hi in RE_STNO_RANGE.findall(text)]
+    has_ctrl = bool(re.search(r"(?<![!\w.,])\s*ctrl\b(?!\s*=\s*0)", text, re.I))
+    return dict(cmds=cmds, stance="".join(c for c in "SCA" if c in stance), explicit=explicit, power=power, stnos=stnos,
+                has_ctrl=has_ctrl,
+                ranges=ranges, contact=bool(RE_CONTACT.search(text)), bufs=buffer_refs(lines))
+
+
+class _Zero(dict):
+    def __missing__(self, key):
+        return 0
+
+
+def eval_damage(expr):
+    """Work out a damage formula for a typical hit: integer variables 0, float variables 1 (damage scaling), random checks false, the opponent at full life
+    ('P2Life > 210' true), IfElse / Cond evaluated. MASA writes Ceil((22 + (Random<600) ...) * IFelse(P2Life>210, 1, ...)) * 7.
+    None if the formula cannot be read."""
+    e = expr.lower()
+    e = re.sub(r"\b(?:sys)?fvar\s*\(\s*\d+\s*\)", "1", e)     # float variables are mostly scaling factors
+    e = re.sub(r"\b(?:sys)?var\s*\(\s*\d+\s*\)", "0", e)
+    e = re.sub(r"\b(?:p2life|life|p2power|power)\b", "1000", e)
+    e = re.sub(r"\brandom\b", "999", e)
+    e = re.sub(r"\bp2(?:body)?dist\s+[xy]\b", "50", e)
+    e = re.sub(r"\b[a-z_][a-z0-9_]*\s+[xy]\b", "0", e)            # vel x, pos y ...
+    e = re.sub(r"\bconst\s*\([^)]*\)", "1", e)
+    e = re.sub(r"\bif\s*else\s*\(", "IF(", e)
+    e = re.sub(r"\bcond\s*\(", "IF(", e)
+    e = e.replace("&&", " and ").replace("||", " or ")
+    e = re.sub(r"!(?!=)", " not ", e)
+    e = re.sub(r"(?<![<>!=])=(?!=)", "==", e)
+    e = e.replace("^", "**")
+    if re.search(r"[^\w\s().,+\-*/<>=!%]", e) or "__" in e:
+        return None
+    env = _Zero(IF=lambda c, a, b: a if c else b, ceil=lambda x: math.ceil(x), floor=lambda x: math.floor(x),
+                abs=abs, min=min, max=max)
+    try:
+        val = eval(compile(e, "<damage>", "eval"), {"__builtins__": {}}, env)
+        return int(max(0, round(float(val))))
+    except Exception:
+        return None
+
+
+def damage_value(v):
+    """Hit damage of a HitDef's `damage = hit, guard`. Plain numbers as they are; for expressions such as
+    `ceil(ifelse(fvar(11) * 25 < 7, 7, fvar(11) * 25))` (damage scaling) the largest constant, ignoring the numbers
+    that only index variables or helpers."""
+    v = (v or "").strip()
+    depth, cut = 0, len(v)
+    for i, ch in enumerate(v):                     # the hit part: up to the first top-level comma
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            cut = i
+            break
+    hit = v[:cut]
+    if re.fullmatch(r"\s*-?\d+(\.\d+)?\s*", hit):
+        return int(float(hit))
+    ev = eval_damage(hit)
+    if ev is not None and ev > 0:
+        return ev
+    hit = re.sub(r"\b[a-z_]+\s*\(\s*\d+\s*\)", " ", hit, flags=re.I)    # var(11), fvar(3), numexplod(900), ...
+    nums = [float(x) for x in re.findall(r"(?<![\w.])\d+(?:\.\d+)?", hit)]
+    return int(max(nums)) if nums else 0
+
+
+def state_value(v, current=None):
+    """State number of a ChangeState/Helper value: "1000", "ifelse(p2bodydist x <= 22, 205, 200)" (-> the default 200),
+    "1120 + (var(23) * 10)" (-> 1120, the first of the family), "stateno + 1" (-> current + 1). None if unknown."""
+    v = (v or "").strip()
+    if re.fullmatch(r"\d+", v):
+        return int(v)
+    m = re.fullmatch(r"if\s*else\s*\((.*),\s*(\d+)\s*,\s*(\d+)\s*\)", v, re.I)
+    if m:
+        return int(m.group(3))
+    m = re.match(r"^(\d+)\s*\+\s*[(a-z0-9]", v, re.I)    # 1120 + (var(23) * 10), 1000 + 10 * (var(50) > 0)
+    if m:
+        return int(m.group(1))
+    m = re.fullmatch(r"stateno\s*\+\s*(\d+)", v, re.I)
+    if m and current is not None:
+        return current + int(m.group(1))
+    return None
+
+
+def _split_top(text, sep):
+    """split at `sep` outside brackets and strings"""
+    parts, depth, cur, i, q = [], 0, "", 0, False
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            q = not q
+        if not q:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif depth == 0 and text.startswith(sep, i):
+                parts.append(cur)
+                cur, i = "", i + len(sep)
+                continue
+        cur += ch
+        i += 1
+    parts.append(cur)
+    return parts
+
+
+def split_command_choice(line):
+    """'(Command="x"||Command="y") && ...' -> one line per alternative (None if the line offers no such choice).
+    MASA-style characters put the light/medium/hard versions (or several normals) in one ChangeState this way and pick
+    the state with ifelse(Command=..., ...) in its value."""
+    stack = []
+    for i, ch in enumerate(line):
+        if ch == "(":
+            stack.append(i)
+        elif ch == ")" and stack:
+            p = stack.pop()
+            if stack:
+                continue                                 # only bracket groups at the top of the line
+            parts = _split_top(line[p + 1:i], "||")
+            if len(parts) >= 2 and all(re.search(r"command\s*=", x, re.I) for x in parts):
+                return [line[:p] + "(" + x + ")" + line[i + 1:] for x in parts]
+    return None
+
+
+def expand_choices(g, limit=12):
+    """trigger group -> list of trigger groups, one per input choice it offers"""
+    out = [list(g)]
+    for _ in range(2):
+        nxt = []
+        for gg in out:
+            for i, ln in enumerate(gg):
+                alts = split_command_choice(ln)
+                if alts:
+                    nxt += [gg[:i] + [a] + gg[i + 1:] for a in alts]
+                    break
+            else:
+                nxt.append(gg)
+        out = nxt[:limit]
+    return out
+
+
+def eval_cond(text, active):
+    """truth of a trigger condition when exactly the commands in `active` are pressed; anything that is not a command
+    test counts as false (so ifelse picks its default branch: the far / standing / not-moving version)"""
+    text = text.strip()
+    ors = _split_top(text, "||")
+    if len(ors) > 1:
+        return any(eval_cond(x, active) for x in ors)
+    ands = _split_top(text, "&&")
+    if len(ands) > 1:
+        return all(eval_cond(x, active) for x in ands)
+    if text.startswith("!") and not text.startswith("!="):
+        return not eval_cond(text[1:], active)
+    if text.startswith("(") and text.endswith(")") and len(_split_top(text[1:-1], "\0")) == 1:
+        return eval_cond(text[1:-1], active)
+    m = re.fullmatch(r"(?:root\s*,\s*)?command\s*(!?=)\s*\"([^\"]+)\"", text, re.I)
+    if m:
+        on = m.group(2).lower() in active
+        return on if m.group(1) == "=" else not on
+    return False
+
+
+def value_for(v, active, current=None):
+    """the state a ChangeState value gives when the commands in `active` are pressed: evaluates
+    IFelse(Command="x", 200, IFelse(Command="y", 210, 220)); other values as state_value"""
+    v = (v or "").strip()
+    m = re.match(r"^if\s*else\s*\(", v, re.I)
+    if m and v.endswith(")"):
+        args = _split_top(v[m.end():-1], ",")
+        if len(args) == 3:
+            return value_for(args[1] if eval_cond(args[0], active) else args[2], active, current)
+    return state_value(v, current)
+
+
+def parse_state_minus1(secs, only=-1):
+    """-> list of dicts: {to, cmds, stance, power, from(set), contact}. `only` = the state whose ChangeStates count as
+    move starts (-1, or a hub state some characters idle in)"""
+    out, cur = [], None
+    for head, kv in secs:
+        m = re.match(r"^statedef\s+(-?\d+)", head)
+        if m:
+            cur = int(m.group(1))
+            continue
+        # inside a Statedef the controller belongs to it whatever its label says; before any Statedef, go by the label
+        if not re.match(r"^state\b", head) or (cur != only if cur is not None else not re.match(r"^state\s+-1\b", head)):
+            continue
+        d = dict(kv)
+        if d.get("type", "").lower() not in ("changestate", "selfstate"):
+            continue
+        for g0 in groups_of(kv):
+            for g in expand_choices(g0):
+                a = analyse_group(g)
+                if not (a["cmds"] or a["bufs"]):
+                    continue
+                active = set(n.lower() for n in a["cmds"])
+                to = value_for(d.get("value", ""), active)
+                if to is not None:
+                    out.append(dict(to=to, **a))
+    return out
+
+
+def drain_vars(secs_list):
+    """Variables that make the character lose life every few frames while set (a LifeAdd with a negative value in a
+    negative state, gated on var(N)): a move that sets one costs life for as long as it lasts (Kirbey's Manda)."""
+    out = set()
+    for secs in secs_list:
+        cur = None
+        for head, kv in secs:
+            m = re.match(r"^statedef\s+(-?\d+)", head)
+            if m:
+                cur = int(m.group(1))
+                continue
+            if cur is None or cur >= 0 or not re.match(r"^state\b", head):
+                continue
+            d = dict(kv)
+            if d.get("type", "").lower() != "lifeadd" or (first_int(d.get("value", ""), 0) or 0) >= 0:
+                continue
+            txt = " && ".join(v for k, v in kv if k.startswith("trigger"))
+            for mm in re.finditer(r"(?<![!\w,])\s*var\s*\(\s*(\d+)\s*\)\s*(=\s*[1-9]|>|!=\s*0)?", txt, re.I):
+                if mm.group(2) is not None or not re.search(r"var\s*\(\s*%s\s*\)\s*(=\s*0|<)" % mm.group(1), txt, re.I):
+                    out.add(int(mm.group(1)))
+    return out
+
+
+def self_damage(start, states, opp_states, drains, life, skip=()):
+    """Life a move costs its user, as a fraction of life: LifeAdd / LifeSet on itself in the move's own states (not in
+    the custom states it puts the opponent in), or 0.3 when it switches on a life-draining variable."""
+    total, seen, todo = 0.0, set(), [(start, 0, False)]
+    while todo:
+        sno, depth, helper = todo.pop()
+        if sno in seen or sno not in states or sno in opp_states or (sno != start and sno in skip):
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            t = d.get("type", "").lower()
+            if t == "lifeadd" and not helper and "redirectid" not in d:
+                v = damage_value(d.get("value", "").lstrip("-")) if d.get("value", "").strip().startswith("-") else 0
+                total += min(v, life) / float(life)
+            elif t in ("varset", "parentvarset", "rootvarset") and (not helper or t != "varset"):
+                for k, v in kv:
+                    mm = re.fullmatch(r"var\((\d+)\)", k.replace(" ", ""))
+                    if mm and int(mm.group(1)) in drains and (first_int(v, 0) or 0) != 0:
+                        total += 0.3
+            elif t == "changestate" and depth < 3:
+                to = state_value(d.get("value", ""), sno)
+                if to is not None and to >= 200 and not any(analyse_group(g)["cmds"] for g in groups_of(kv)):
+                    todo.append((to, depth + 1, helper))     # (a ChangeState on an input starts another move)
+            elif t == "helper" and depth < 3:
+                hs = state_value(d.get("stateno", ""), sno)
+                if hs is not None:
+                    todo.append((hs, depth + 1, True))
+    return round(min(1.0, total), 3)
+
+
+def find_hubs(states):
+    """States a character idles in instead of 0 that read its inputs themselves (Kirbey's Manda lives in state 3000,
+    whose ChangeStates on commands are its moves): entered from two or more states without any input, and holding three
+    or more ChangeStates on commands."""
+    inc = {}
+    for sno, st in states.items():
+        for kv in st["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() != "changestate":
+                continue
+            to = state_value(d.get("value", ""), sno)
+            if to is None or to == sno or to < 0:
+                continue
+            if not any(analyse_group(g)["cmds"] for g in groups_of(kv)):
+                inc.setdefault(to, set()).add(sno)
+    hubs = []
+    for to, src in inc.items():
+        if len(src) < 2 or to not in states or 0 <= to < 200:
+            continue
+        n = sum(1 for kv in states[to]["ctrls"] if dict(kv).get("type", "").lower() == "changestate"
+                and any(analyse_group(g)["cmds"] for g in groups_of(kv)))
+        if n >= 3:
+            hubs.append(to)
+    return sorted(hubs)
+
+
+RE_AIPOS = re.compile(r"(?<![!\w])\s*(root\s*,\s*)?ailevelf?\b(?!\s*=\s*0)", re.I)
+
+
+def ai_flag_vars(secs):
+    """Variables a character uses as its 'AI is on' switch: set to a non-zero value in a negative state by a trigger
+    group that checks AILevel (e.g. `[State -1, AI ON] type = VarSet  triggerall = AILevel  v = 59  value = 15`)."""
+    out, cur = set(), None
+    for head, kv in secs:
+        m = re.match(r"^statedef\s+(-?\d+)", head)
+        if m:
+            cur = int(m.group(1))
+            continue
+        if cur is None or cur >= 0 or not re.match(r"^state\b", head):
+            continue
+        d = dict(kv)
+        if d.get("type", "").lower() != "varset":
+            continue
+        target = None
+        for k, v in kv:
+            mm = re.fullmatch(r"var\((\d+)\)", k.replace(" ", ""))
+            if mm and (first_int(v, 0) or 0) != 0:
+                target = int(mm.group(1))
+        if target is None and "v" in d and (first_int(d.get("value", ""), 0) or 0) != 0:
+            target = first_int(d["v"])
+        if target is None:
+            continue
+        for g in groups_of(kv):
+            txt = " && ".join(g)
+            if RE_AIPOS.search(re.sub(r"!\s*\(?\s*(root\s*,\s*)?ailevelf?\b", " ", txt, flags=re.I)):
+                out.add(target)
+    return out
+
+
+def ai_flag_on(txt, flags):
+    """the trigger text requires one of the AI switch variables to be on (var(59), var(59) > 0, var(59) != 0)"""
+    for n in flags:
+        for m in re.finditer(r"(!\s*)?\bvar\s*\(\s*%d\s*\)\s*(<=?\s*0\b|=\s*0\b|!=\s*0\b|>=?\s*\d+)?" % n, txt, re.I):
+            if m.group(1) or (m.group(2) and re.match(r"<=?\s*0|=\s*0", m.group(2))):
+                continue
+            if m.start() > 0 and txt[max(0, m.start() - 6):m.start()].rstrip().endswith(","):
+                continue                                   # helper(x), var(59): somebody else's variable
+            return True
+    return False
+
+
+def parse_ai_only(secs, flags=()):
+    """Target states of ChangeStates in negative states that only the built-in AI takes: their trigger group checks
+    AILevel (not `!AILevel`) and reads no input. AI-only characters (made to be played by their own AI) have most or
+    all of their moves behind these."""
+    out, cur = set(), None
+    for head, kv in secs:
+        m = re.match(r"^statedef\s+(-?\d+)", head)
+        if m:
+            cur = int(m.group(1))
+            continue
+        if cur is None or cur >= 0 or not re.match(r"^state\b", head):
+            continue
+        d = dict(kv)
+        if d.get("type", "").lower() not in ("changestate", "selfstate"):
+            continue
+        to = state_value(d.get("value", ""))
+        if to is None:
+            continue
+        for g in groups_of(kv):
+            txt = " && ".join(g)
+            if RE_AIPOS.search(re.sub(r"!\s*\(?\s*(root\s*,\s*)?ailevelf?\b", " ", txt, flags=re.I)) \
+                    or ai_flag_on(txt, flags):
+                a = analyse_group(g)
+                bufs = [b for b in a["bufs"] if not (b[0] == "r" and b[1] in flags)]   # the AI switch is no input
+                if not a["cmds"] and not bufs:
+                    out.add(to)
+    return out
+
+
+def parse_followups(states, commands, buf, starts, depth_max=3):
+    """Inputs a move waits for once it has started: a ChangeState inside the move's own states triggered by a command
+    (rekkas, 'press a button now' prompts, follow-up hits). -> [(state the input is read in, target, steps)]."""
+    out, seen = [], set()
+    todo = [(s0, 0) for s0 in starts]
+    while todo:
+        sno, depth = todo.pop()
+        if sno in seen or sno not in states:
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() not in ("changestate", "selfstate"):
+                continue
+            to = state_value(d.get("value", ""), sno)
+            if to is None:
+                continue
+            got = False
+            for g in groups_of(kv):
+                a = analyse_group(g)
+                steps = []
+                if a["bufs"] and buf:
+                    steps = buffer_steps(a["bufs"], buf)[0]
+                if not steps:
+                    for n in a["cmds"]:
+                        st = command_steps(commands.get(n.lower(), ""))
+                        if len(st) > len(steps):
+                            steps = st
+                if steps and any(k == "b" for _b, k, _n in steps):
+                    out.append((sno, to, steps))
+                    got = True
+                    break
+            if not got and depth < depth_max and to >= 200:
+                todo.append((to, depth + 1))             # the move goes on in another state: look there too
+    return out
+
+
+def parse_buffers(secs_list, commands):
+    """Input buffers: {(owner, n): (direction steps, button bits)} for variables a buffer sets from a command.
+    owner 'r' = set in the character's own negative states, 'h' = set in a helper's state. The normal-facing trigger group
+    is used (cross-up mirror groups with p2dist X < 0, tag-partner commands and release-only commands are skipped);
+    `var(N) := (var(a) ...) && (var(b) ...)` combines two buffered buttons (double-button checks)."""
+    buf, combos = {}, {}
+    for secs in secs_list:
+        cur = None
+        for head, kv in secs:
+            m = re.match(r"^statedef\s+(-?\d+)", head)
+            if m:
+                cur = int(m.group(1))
+                continue
+            if cur is None or not re.match(r"^state\s", head):
+                continue
+            owner = "r" if cur < 0 else "h"
+            d = dict(kv)
+            t = d.get("type", "").lower()
+            if t in ("varset", "varadd"):
+                for k, v in kv:                                # sysvar(1) = sysvar(1) + 8 when "holddown": held-direction bits
+                    mm = re.fullmatch(r"sysvar\((\d+)\)", k.replace(" ", ""))
+                    mb = re.fullmatch(r"\s*sysvar\s*\(\s*(\d+)\s*\)\s*\+\s*(\d+)\s*", v, re.I)
+                    if mm and mb and mm.group(1) == mb.group(1):
+                        key = (owner, ("sys", int(mm.group(1)), int(mb.group(2))))
+                        for g in groups_of(kv):
+                            txt = " && ".join(g)
+                            if re.search(r"p2(body)?dist\s*x\s*<|partner\s*,", txt, re.I):
+                                continue
+                            held = {"holddown": 2, "holdup": 1, "holdfwd": 8, "holdback": 4}
+                            dirs = [held[n.lower()] for n in RE_CMD.findall(txt) if n.lower() in held]
+                            if dirs and key not in buf:
+                                buf[key] = ([(dirs[0], "h", 0)], 0, {1: "up", 2: "down", 4: "back", 8: "fwd"}[dirs[0]])
+                                break
+                target = None
+                for k, v in kv:
+                    mm = re.fullmatch(r"var\((\d+)\)", k.replace(" ", ""))
+                    if mm and (first_int(v, 0) or 0) > 0:
+                        target = int(mm.group(1))
+                if target is None and "v" in d and (first_int(d.get("value", ""), 0) or 0) > 0:
+                    target = first_int(d["v"])
+                if target is None or (owner, target) in buf:
+                    continue
+                for g in groups_of(kv):
+                    txt = " && ".join(g)
+                    if re.search(r"p2(body)?dist\s*x\s*<", txt, re.I):
+                        continue
+                    names = [n for n in RE_CMD.findall(txt) if n.lower() in commands]
+                    dirs, btn, used = [], 0, []
+                    for n in names:
+                        raw = commands[n.lower()].strip()
+                        if re.fullmatch(r"~\s*\$?[UDBF]{1,2}", raw):      # release only (relf/relb): no new input
+                            continue
+                        if not re.match(r"^hold", n, re.I):
+                            used.append(n)
+                        st = command_steps(raw)
+                        if st:
+                            for b, k, c in st:
+                                if k == "b":
+                                    btn |= b & ~15
+                                    if b & 15:
+                                        dirs.append((b & 15, "d", 0))
+                                else:
+                                    dirs.append((b, k, c))
+                        else:
+                            dirs += motion_steps(raw)
+                    if dirs or btn:
+                        buf[(owner, target)] = (dirs, btn, "_".join(used[:2]) or "v%d" % target)
+                        break
+            elif t == "null":
+                for g in groups_of(kv):
+                    for ln in g:
+                        mm = re.search(r"var\s*\(\s*(\d+)\s*\)\s*:=\s*(.*)", ln, re.I)
+                        if mm:
+                            parts = [int(x) for x in re.findall(r"var\s*\(\s*(\d+)\s*\)", mm.group(2), re.I)]
+                            if len(parts) >= 2:
+                                combos[(owner, int(mm.group(1)))] = parts
+    for (owner, n), parts in combos.items():
+        if (owner, n) in buf:
+            continue
+        dirs, btn, lab = [], 0, []
+        for p in parts:
+            if (owner, p) in buf:
+                d0, b0, l0 = buf[(owner, p)]
+                dirs, btn = dirs or d0, btn | b0
+                lab.append(l0)
+        if btn:
+            buf[(owner, n)] = (dirs, btn, "".join(lab))
+    return buf
+
+
+def motion_steps(raw):
+    """Direction steps of a command without buttons ("~D, DF, F")."""
+    out = []
+    for e in [e.strip() for e in raw.split(",") if e.strip()]:
+        charge = None
+        m = re.match(r"^~(\d+)(.*)$", e)
+        if m:
+            charge, e = int(m.group(1)), m.group(2)
+        bits = 0
+        for tok in e.lstrip("~/$%>").split("+"):
+            tok = tok.strip().lstrip("~/$%>")
+            if tok in DIRS:
+                bits |= DIRS[tok]
+        if bits:
+            out.append((bits, "c", min(90, max(10, charge + 3))) if charge is not None else (bits, "d", 0))
+    return out
+
+
+def buffer_steps(refs, buf):
+    """Steps for a move that checks buffer variables: the motion (if any) followed by all its buttons at once."""
+    dirs, btn, held, names = [], 0, 0, []
+    for ref in refs:
+        if ref in buf:
+            d, b, lab = buf[ref]
+            if not b and len(d) == 1 and d[0][1] == "h":
+                held |= d[0][0]                           # direction held with the button (crouching / forward normal)
+                names.append(lab)
+                continue
+            if d and not dirs:
+                dirs = list(d)
+            btn |= b
+            names.append(lab)
+    if not btn:
+        if len(dirs) >= 2 and not held:               # a direction-only input (dash, run, hop)
+            return list(dirs), names
+        return [], names
+    if dirs and dirs[-1][1] == "h":
+        dirs[-1] = (dirs[-1][0], "d", 0)
+    return dirs + [(btn | held, "b", 0)], names
+
+
+# ------------------------------------------------------------------ states (.cns / .st / .cmd)
+def parse_states(secs):
+    states, cur = {}, None
+    for head, kv in secs:
+        m = re.match(r"^statedef\s+(-?\d+)", head)
+        if m:
+            cur = int(m.group(1))
+            states[cur] = dict(params=dict(kv), ctrls=[], no=cur)
+            continue
+        # a controller belongs to the Statedef above it; the number in "[State N, label]" is only a label (MUGEN and
+        # Ikemen ignore it, and many characters copy-paste headers like "[State 205, 1]" into Statedef 200)
+        if cur is not None and re.match(r"^state\b", head):
+            states[cur]["ctrls"].append(kv)
+    return states
+
+
+def throw_targets(start, states, depth_max=4):
+    """from the thrower's own states: the states TargetState sends the opponent to, and the largest TargetLifeAdd"""
+    out, tla, seen, todo = [], 0, set(), [(start, 0)]
+    while todo:
+        sno, depth = todo.pop()
+        if sno in seen or sno not in states:
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            t = d.get("type", "").lower()
+            if t == "targetstate":
+                v = state_value(d.get("value", ""), sno)
+                if v is not None:
+                    out.append(v)
+            elif t == "targetlifeadd":
+                v = d.get("value", "").strip()
+                if v.startswith("-"):
+                    tla += damage_value(v[1:])
+            elif t in ("changestate", "selfstate") and depth < depth_max:
+                to = state_value(d.get("value", ""), sno)
+                if to is not None:
+                    todo.append((to, depth + 1))
+    return out, tla
+
+
+def opp_state_damage(start, states, depth_max=4):
+    """life taken by LifeAdd (negative) in the custom states a throw puts the opponent in, following its ChangeStates"""
+    total, seen, todo = 0, set(), [(start, 0)]
+    while todo:
+        sno, depth = todo.pop()
+        if sno in seen or sno not in states:
+            continue
+        seen.add(sno)
+        for kv in states[sno]["ctrls"]:
+            d = dict(kv)
+            t = d.get("type", "").lower()
+            if t == "lifeadd":
+                v = d.get("value", "").strip()
+                if v.startswith("-"):
+                    total += damage_value(v[1:])
+            elif t in ("changestate", "selfstate") and depth < depth_max:
+                to = state_value(d.get("value", ""), sno)
+                if to is not None:
+                    todo.append((to, depth + 1))
+    return total
+
+
+def state_facts(st, states, depth=0, seen=None):
+    """Attack facts of one state: hitdef, power, projectile/helper, cancels. Follows ChangeState into the states that
+    come next (up to 3 deep): many supers start with a pause/flash state and only hit in the state after it."""
+    seen = seen if seen is not None else {id(st)}
+    f = dict(anim=first_int(st["params"].get("anim", "")), hitdefs=0, damage=None, attr="", guardflag="", hitflag="",
+             cost=0, gain=0, proj=False, reversal=False, throw=False, cancels=[], getpower=None, anim_hit=None, chained=False,
+             inv=False, vx=0)
+    pa = first_int(st["params"].get("poweradd", ""))
+    if pa is not None and pa < 0:
+        f["cost"] = -pa
+    for kv in st["ctrls"]:
+        d = dict(kv)
+        t = d.get("type", "").lower()
+        if t == "hitdef":
+            f["hitdefs"] += 1
+            if f["anim_hit"] is None:
+                f["anim_hit"] = f["anim"]
+            if f["damage"] is None:
+                f["damage"] = damage_value(d.get("damage", ""))
+                f["attr"] = d.get("attr", "").replace(" ", "").upper()
+                f["guardflag"] = d.get("guardflag", "").upper()
+                f["hitflag"] = d.get("hitflag", "").upper()
+                f["getpower"] = first_int(d.get("getpower", ""))
+            # a throw sends both players into custom states and cannot be guarded; a blockable hit that only uses a
+            # custom get-hit state (knockdown, spin) is not a throw
+            if ("p2stateno" in d or "p1stateno" in d) and not d.get("guardflag", "").strip():
+                f["throw"] = True
+            p2 = first_int(d.get("p2stateno", ""), None)
+            if p2 is not None and (f["damage"] or 0) == 0:
+                # throws (MASA's Spinning Piledriver...) hurt in the states they put the opponent in, not in the HitDef:
+                # the p2stateno state and those the thrower's own states send it to (TargetState), or TargetLifeAdd
+                p1 = first_int(d.get("p1stateno", ""), None)
+                cands, tla = [p2], 0
+                if p1 is not None:
+                    ts, tl = throw_targets(p1, states)
+                    cands += ts
+                    tla = tl
+                dmg = max([opp_state_damage(c, states) for c in cands] + [tla])
+                if dmg:
+                    f["damage"] = dmg
+        elif t == "reversaldef":
+            f["reversal"] = True
+        elif t in ("nothitby", "hitby"):                 # invincible frames: a dodge or a roll
+            f["inv"] = True
+        elif t in ("velset", "veladd") and not f["vx"]:
+            mvx = re.match(r"\s*(-?\d+(\.\d+)?)", d.get("x", ""))
+            if mvx and float(mvx.group(1)) != 0:
+                f["vx"] = 1 if float(mvx.group(1)) > 0 else -1
+        elif t == "poweradd":
+            v = first_int(d.get("value", ""))
+            if v is not None:
+                if v < 0:
+                    f["cost"] = max(f["cost"], -v)
+                else:
+                    f["gain"] = max(f["gain"], v)
+        elif t == "projectile":
+            f["proj"] = True
+        elif t == "helper" and depth <= 3:
+            hs = state_value(d.get("stateno", ""), st.get("no"))
+            if hs is not None and hs in states and id(states[hs]) not in seen:
+                seen.add(id(states[hs]))
+                sub = state_facts(states[hs], states, depth + 1, seen)
+                if sub["hitdefs"]:
+                    f["proj"] = True
+                    if f["damage"] is None:
+                        f["damage"], f["attr"], f["guardflag"] = sub["damage"], sub["attr"], sub["guardflag"]
+                        f["hitdefs"] = max(f["hitdefs"], 1)
+        elif t in ("targetbind", "targetstate"):
+            f["throw"] = True
+        elif t == "changeanim" and f["anim"] is None:
+            f["anim"] = first_int(d.get("value", ""))
+        elif t == "changestate":
+            to = state_value(d.get("value", ""), st.get("no"))
+            if to is None:
+                continue
+            groups = [analyse_group(g) for g in groups_of(kv)]
+            for a in groups:
+                if a["cmds"] and a["contact"]:
+                    f["cancels"].append((to, a["cmds"]))
+            # the move continues in another state (not a command cancel, not back to standing/crouching/landing)
+            if depth < 3 and to >= 200 and to in states and id(states[to]) not in seen and not any(a["cmds"] for a in groups):
+                seen.add(id(states[to]))
+                sub = state_facts(states[to], states, depth + 1, seen)
+                if sub["hitdefs"] or sub["proj"] or sub["reversal"]:
+                    f["chained"] = True
+                    f["hitdefs"] += sub["hitdefs"]
+                    f["proj"] = f["proj"] or sub["proj"]
+                    f["reversal"] = f["reversal"] or sub["reversal"]
+                    f["throw"] = f["throw"] or sub["throw"]
+                    if f["damage"] is None and sub["damage"] is not None:
+                        f["damage"], f["attr"], f["guardflag"], f["hitflag"] = sub["damage"], sub["attr"], sub["guardflag"], sub["hitflag"]
+                        f["getpower"] = sub["getpower"] if f["getpower"] is None else f["getpower"]
+                    if f["anim_hit"] is None:
+                        f["anim_hit"] = sub["anim_hit"] if sub["anim_hit"] is not None else sub["anim"]
+                f["cost"] = max(f["cost"], sub["cost"])
+    return f
+
+
+# ------------------------------------------------------------------ .air
+def parse_air(text):
+    actions, cur = {}, None
+    c1d, c1, def1 = [], [], True
+    for raw in text.splitlines():
+        line = strip_comment(raw)
+        if not line:
+            continue
+        m = re.match(r"^\[\s*begin\s+action\s+(-?\d+)", line, re.I)
+        if m:
+            cur = int(m.group(1))
+            actions[cur] = []
+            c1d, c1, def1 = [], [], True
+            continue
+        if cur is None:
+            continue
+        low = line.lower()
+        if low.startswith("clsn1default"):
+            c1d, kind = [], "d"
+            continue
+        if low.startswith("clsn1:"):
+            c1, def1 = [], False
+            continue
+        m = re.match(r"^clsn1\[\d+\]\s*=\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)", line, re.I)
+        if m:
+            box = [int(m.group(i)) for i in range(1, 5)]
+            (c1 if not def1 else c1d).append(box)
+            continue
+        m = re.match(r"^clsn1\[\d+\]\s*=", line, re.I)
+        if m:
+            continue
+        if line[0].isdigit() or line[0] == "-":
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 5 and re.fullmatch(r"-?\d+", parts[4]):
+                flip = parts[5].lower() if len(parts) > 5 else ""
+                boxes = list(c1) if not def1 else list(c1d)
+                actions[cur].append(dict(time=int(parts[4]), boxes=boxes, flip="h" in flip))
+                c1, def1 = [], True
+    return actions
+
+
+def anim_facts(frames, xscale=1.0):
+    if not frames:
+        return None
+    startup = total = active = 0
+    seen = False
+    ended = False
+    rf = rb = y1 = y2 = None
+    for f in frames:
+        t = f["time"]
+        if t < 0:
+            t = 0
+        total += t
+        if f["boxes"]:
+            seen = True
+            if not ended:
+                active += t
+            for l, tp, r, bt in f["boxes"]:
+                x1, x2 = min(l, r), max(l, r)
+                if f["flip"]:
+                    x1, x2 = -x2, -x1
+                rf = x2 if rf is None else max(rf, x2)
+                rb = x1 if rb is None else min(rb, x1)
+                y1 = min(tp, bt) if y1 is None else min(y1, tp, bt)
+                y2 = max(tp, bt) if y2 is None else max(y2, tp, bt)
+        else:
+            if seen:
+                ended = True
+            elif not seen:
+                startup += t
+    if not seen:
+        return None
+    return dict(su=startup + 1, act=active, total=total, rf=int(rf * xscale), rb=int(rb * xscale), y1=int(y1), y2=int(y2))
+
+
+# ------------------------------------------------------------------ whole character
+def find_files(def_path):
+    base = os.path.dirname(def_path)
+    secs = sections(read_text(def_path))
+    files = {}
+    for head, kv in secs:
+        if head == "files":
+            files = dict(kv)
+    def res(name):
+        if not name:
+            return None
+        p = os.path.join(base, name.strip().strip('"').replace("\\", os.sep))
+        if os.path.exists(p):
+            return p
+        low = os.path.basename(p).lower()
+        d = os.path.dirname(p)
+        if os.path.isdir(d):
+            for fn in os.listdir(d):
+                if fn.lower() == low:
+                    return os.path.join(d, fn)
+        return None
+    cmd = res(files.get("cmd"))
+    cns = res(files.get("cns"))
+    sts = [res(files.get("st%d" % i)) for i in range(10)] + [res(files.get("st"))]
+    airs = res(files.get("anim"))
+    info = {}
+    for head, kv in secs:
+        if head == "info":
+            info = dict(kv)
+    return dict(cmd=cmd, cns=cns, st=[p for p in sts if p], air=airs, name=info.get("displayname", info.get("name", "")).strip('"'))
+
+
+AI_TRIGGER_RE = re.compile(r"\bailevelf?\b", re.I)
+# "!AILevel || ..." on a command move or an input buffer: the character ignores its own inputs while its AI level is on
+AI_GATE_RE = re.compile(r"!\s*(root\s*,\s*)?ailevelf?\s*(\|\||&&|\{|$)", re.I)
+AI_COMMAND_RE = re.compile(r'^\s*name\s*=\s*"?\s*(ai|cpu|com)[\s_-]*\d*\s*"?\s*(;.*)?$', re.I | re.M)
+
+
+def native_ai_info(f):
+    """How much built-in CPU code the character has: AILevel checks and AI-activation commands (old-style AI patches)."""
+    trig = cmds = gate = 0
+    early = 0           # AILevel read in the character's own Statedef -4: it runs before this mod's -4 can silence the AI
+    for p in [f.get("cmd"), f.get("cns")] + list(f.get("st") or []):
+        if not p or not os.path.exists(p):
+            continue
+        cur = None
+        for ln in read_text(p).splitlines():
+            m = re.match(r"\s*\[\s*statedef\s+(-?\d+)", ln, re.I)
+            if m:
+                cur = int(m.group(1))
+            elif cur == -4 and re.search(r"\bailevelf?\b", ln.split(";")[0].split("#")[0], re.I):
+                early += 1
+    f["_early"] = early
+    for p in [f.get("cmd"), f.get("cns")] + list(f.get("st") or []):
+        if not p:
+            continue
+        try:
+            text = read_text(p)
+        except OSError:
+            continue
+        lines = [strip_comment(ln) for ln in text.splitlines()]
+        trig += sum(len(AI_TRIGGER_RE.findall(ln)) for ln in lines)
+        gate += sum(1 for ln in lines if AI_GATE_RE.search(ln))
+        if p == f.get("cmd"):
+            cmds += len(AI_COMMAND_RE.findall(text))
+    return trig, cmds, gate
+
+
+def scan_character(def_path):
+    """-> dict(meta, moves, edges, notes)"""
+    f = find_files(def_path)
+    notes = []
+    if not f["cmd"]:
+        notes.append("no .cmd file found")
+    cmd_secs = sections(read_text(f["cmd"])) if f["cmd"] else []
+    commands = parse_commands(cmd_secs)
+    m1 = parse_state_minus1(cmd_secs)
+    all_secs = [cmd_secs] + [sections(read_text(p)) for p in [f["cns"]] + list(f["st"]) if p and os.path.exists(p)]
+    flags = set()
+    for sx in all_secs:
+        flags |= ai_flag_vars(sx)
+    ai_targets = parse_ai_only(cmd_secs, flags)
+    states = parse_states(cmd_secs)
+    consts = dict(life=1000, xscale=1.0, front=16)
+    if not f["cns"]:
+        notes.append("no .cns file found: damage and costs may be missing")
+    for p in [f["cns"]] + f["st"]:
+        if not p:
+            continue
+        secs = sections(read_text(p))
+        for head, kv in secs:
+            d = dict(kv)
+            if head == "data" and "life" in d:
+                consts["life"] = first_int(d["life"], 1000)
+            if head == "size":
+                if "xscale" in d:
+                    consts["xscale"] = first_float(d["xscale"], 1.0)
+                if "ground.front" in d:
+                    consts["front"] = first_int(d["ground.front"], 16)
+        for no, st in parse_states(secs).items():
+            if no not in states or not states[no]["ctrls"]:
+                states[no] = st
+        m1 += parse_state_minus1(secs)            # [Statedef -1] is allowed in any state file, not only the .cmd
+        ai_targets |= parse_ai_only(secs, flags)
+    hubs = find_hubs(states)
+    for h in hubs:                                # moves read from an idle state of the character's own
+        fake = [("statedef %d" % h, [])] + [("state %d, hub" % h, kv) for kv in states[h]["ctrls"]]
+        got = parse_state_minus1(fake, only=h)
+        if got:
+            m1 += got
+            notes.append("moves are read in state %d (the character idles there instead of state 0)" % h)
+    air = parse_air(read_text(f["air"])) if f["air"] else {}
+    if f["air"] is None:
+        notes.append("no animation (.air) file found: reach and timing unknown")
+
+    # input buffers (helper or own variables set from commands) - KOF-style systems check those instead of commands
+    buf = parse_buffers([cmd_secs] + [sections(read_text(p)) for p in [f["cns"]] + f["st"] if p], commands)
+    # explod legends, numpad-named input maps, maps named after commands
+    leg = {}
+    for pth in [f["cmd"], f["cns"]] + list(f["st"]):
+        if pth:
+            leg.update(legend_buffers(read_text(pth)))
+    for g in m1:
+        for ref in g["bufs"]:
+            if ref in buf:
+                continue
+            if ref[0] == "e" and ref[1] in leg:
+                buf[ref] = leg[ref[1]]
+            elif ref[0] == "np":
+                raw = numpad_command(ref[1])
+                b = raw and raw_to_buf(raw, ref[1].replace("root", "j"))
+                if b:
+                    buf[ref] = b
+            elif ref[0] == "mc" and ref[1] in commands:
+                b = raw_to_buf(commands[ref[1]], ref[1])
+                if b:
+                    buf[ref] = b
+    if buf:
+        kinds = set({"e": "explod", "np": "map", "mc": "map"}.get(k[0], "variable") for k in buf)
+        notes.append("input buffer: %d buffered command(s) read through %s" % (
+            len(buf), ", ".join("%ss" % k for k in sorted(kinds))))
+
+    # one move per (command, target state); a neutral start beats a cancel-only start
+    moves, by_key = [], {}
+    for g in m1:
+        names = g["cmds"]
+        steps_list = [(n, command_steps(commands.get(n.lower()) or (n if re.fullmatch(r"[~/$>]*[UDBF]{1,2}", n) else "")))
+                      for n in names]
+        primary = max(steps_list, key=lambda x: len(x[1])) if steps_list else ("", [])
+        if g["bufs"] and buf:
+            bsteps, bnames = buffer_steps(g["bufs"], buf)
+            if bsteps and len(bsteps) >= len(primary[1]):
+                primary = ("buf:" + "_".join(bnames), bsteps)
+        if not primary[1]:
+            continue                                   # walking / holds / no button
+        steps = list(primary[1])
+        # buttons that must all be pressed (Command="x" && Command="y" && Command="z": a three-punch lariat)
+        lone = [st[0][0] for n, st in steps_list if len(st) == 1 and st[0][1] == "b" and st[0][0] & 15 == 0]
+        if len(lone) >= 2 and steps and steps[-1][1] == "b":
+            bits = steps[-1][0]
+            for b in lone:
+                bits |= b
+            steps[-1] = (bits, "b", steps[-1][2])
+        for n, st in steps_list:                       # "holddown + x" style combinations
+            raw = commands.get(n.lower()) or (n if re.fullmatch(r"[~/$>]*[UDBF]{1,2}", n) else "")
+            if n is not primary[0] and not st and re.fullmatch(r"\s*/?\$?[UDBF]\s*", raw):
+                bits = DIRS[re.sub(r"[^UDBF]", "", raw)]
+                b, k, c = steps[-1]
+                steps[-1] = (b | bits, k, c)
+        # (`Ctrl || (Time < 2 && StateNo = [200, 399])`: usable from neutral as well as a cancel)
+        neutral = g.get("has_ctrl") or (not g["stnos"] and not g["ranges"] and not g["contact"])
+        key = (primary[0].lower(), g["to"])
+        if key in by_key:
+            mv = by_key[key]
+            if g["explicit"]:
+                if mv["explicit"]:
+                    mv["stance"] = "".join(sorted(set(mv["stance"]) | set(g["stance"])))
+                else:
+                    mv["stance"], mv["explicit"] = g["stance"], True
+            mv["cost"] = min(mv["cost"], g["power"]) if mv["cost"] and g["power"] else max(mv["cost"], g["power"])
+            if neutral:
+                mv["co"] = 0
+            continue
+        mv = dict(cmd=primary[0], state=g["to"], steps=steps, stance=g["stance"] if g["explicit"] else "S",
+                  explicit=g["explicit"], cost=g["power"], co=0 if neutral else 1)
+        by_key[key] = mv
+        moves.append(mv)
+
+    # one state reached by several inputs: a motion beats a lone button (MASA's Guile offers "F+x" for his Sonic Boom
+    # only in a charge-free mode), and a neutral start beats inputs that only work as a cancel from one move
+    best = {}
+    for mv in moves:
+        rank = (mv["co"] == 0, sum(1 for b, k, _n in mv["steps"] if k != "b") >= 2)
+        best[mv["state"]] = max(best.get(mv["state"], rank), rank)
+    moves = [mv for mv in moves if (mv["co"] == 0, sum(1 for b, k, _n in mv["steps"] if k != "b") >= 2) >= best[mv["state"]]]
+    # charge moves listed with several charge times (shorter ones only in special modes): keep the full charge
+    def _nohold(mv):
+        return tuple((b, k) for b, k, _n in mv["steps"])
+    longest = {}
+    for mv in moves:
+        key = (mv["state"], _nohold(mv))
+        longest[key] = max(longest.get(key, 0), sum(n for _b, k, n in mv["steps"] if k == "c"))
+    moves = [mv for mv in moves if sum(n for _b, k, n in mv["steps"] if k == "c") >= longest[(mv["state"], _nohold(mv))]]
+    # the same input listed for several states (an ifelse on things the scan cannot see): keep the first
+    seen_in = set()
+    kept_m = []
+    for mv in moves:
+        sig = (steps_str(mv["steps"]), mv["stance"], mv["co"])
+        if sig in seen_in and mv["co"] == 0:
+            continue
+        seen_in.add(sig)
+        kept_m.append(mv)
+    moves = kept_m
+
+    from collections import Counter
+    name_count = Counter(re.sub(r"[^a-z0-9]+", "_", m["cmd"].lower().replace("buf:", "")).strip("_") for m in moves)
+    ids = set()
+    kept = []
+    for mv in moves:
+        st = states.get(mv["state"])
+        if not st:
+            continue
+        fx = state_facts(st, states)
+        if not (fx["hitdefs"] or fx["reversal"] or fx["proj"]):
+            # not an attack: keep the system moves the AI can use - dodges/rolls (invincible), dashes/runs (a double tap)
+            # and power-up modes that cost a bar or more (Custom Combo, MAX mode); drop taunts, charging, transforms
+            nbtn = sum(1 for b, k, _n in mv["steps"] if k == "b")
+            dirs_only = [b for b, k, _n in mv["steps"] if k != "b"]
+            if nbtn and max(mv["cost"], fx["cost"]) >= 1000 and "S" in mv["stance"]:
+                mv["cat"], mv["buff"] = "super", 1
+            elif fx["inv"] and nbtn and "S" in mv["stance"]:
+                mv["cat"], mv["dir"] = "evade", fx["vx"] or (1 if any(b & 15 == 8 for b, k, _n in mv["steps"]) else 0)
+            elif not nbtn and len(dirs_only) >= 2 and len(set(dirs_only)) == 1 and dirs_only[0] in (4, 8):
+                mv["cat"], mv["dir"] = "move", 1 if dirs_only[0] == 8 else -1
+            else:
+                continue                               # taunt, charge, transformation...: nothing to use
+            mv["cost"] = max(mv["cost"], fx["cost"])
+            a = anim_facts(air.get(fx["anim"], []), consts["xscale"]) if fx["anim"] is not None else None
+            if a:
+                mv.update({k: a[k] for k in ("su", "total") if k in a})
+            mv.update(dmg=0.12 if mv.get("buff") else 0.0, hits=0, proj=0, aa=0, gain=0,
+                      anim=fx["anim"] if fx["anim"] is not None else -1)
+            if mv.get("buff"):
+                mv.update(rf=90, rb=0, su=mv.get("su") or 10)   # used up close: it only pays off if attacks follow
+            slug = re.sub(r"[^a-z0-9]+", "_", mv["cmd"].lower().replace("buf:", "")).strip("_") or "move"
+            mid = "sc_" + {"evade": "evade_", "move": "dash_"}.get(mv["cat"], "mode_") + slug[:20]
+            while mid in ids:
+                mid += "_"
+            ids.add(mid)
+            mv["id"] = mid
+            mv["_cancels"] = []
+            kept.append(mv)
+            continue
+        mv["cost"] = max(mv["cost"], fx["cost"])
+        a = anim_facts(air.get(fx["anim"], []), consts["xscale"]) if fx["anim"] is not None else None
+        if not a and fx["anim_hit"] is not None and fx["anim_hit"] != fx["anim"]:
+            # the first state only flashes/pauses; reach and timing come from the state that hits
+            a = anim_facts(air.get(fx["anim_hit"], []), consts["xscale"])
+            if a:
+                lead = sum(max(0, fr["time"]) for fr in air.get(fx["anim"], [])) if fx["anim"] is not None else 0
+                a["su"] += lead
+                a["total"] += lead
+        if a:
+            mv.update(a)
+        dmg = fx["damage"] or 0
+        mv["dmg"] = round(dmg / max(1, consts["life"]), 4)
+        mv["hits"] = fx["hitdefs"]
+        mv["proj"] = 1 if fx["proj"] else 0
+        mv["anim"] = fx["anim"] if fx["anim"] is not None else -1
+        mv["gain"] = fx["getpower"] if fx["getpower"] is not None else 0
+        attr2 = fx["attr"].split(",")[1] if "," in fx["attr"] else ""
+        is_throw = fx["throw"] or "T" in attr2 or "throw" in mv["cmd"].lower() or "grab" in mv["cmd"].lower()
+        nmotion = sum(1 for _, k, _n in mv["steps"] if k in ("d", "c"))
+        if mv["cost"] >= 1000 or attr2.startswith("H"):
+            cat = "super"
+        elif is_throw:
+            cat = "throw"
+        elif nmotion >= 2 or any(k == "c" for _, k, _n in mv["steps"]) or mv["cost"] > 0 \
+                or attr2[:1] == "S" \
+                or (mv["state"] >= 1000 and sum(1 for b in (16, 32, 64, 128, 256, 512)
+                                                 if mv["steps"] and mv["steps"][-1][0] & b) >= 2):
+            # (attr "S, SA" = special attack; MASA's lariats are three punches at once in a 1000+ state)
+            cat = "special"
+        else:
+            cat = "normal"
+        mv["cat"] = cat
+        # anti-air: a ground move whose hitbox reaches clearly above head height
+        mv["aa"] = 1 if ("S" in mv["stance"] and mv.get("y1") is not None and mv["y1"] <= -110 and not mv["proj"]) else 0
+        slug = re.sub(r"[^a-z0-9]+", "_", mv["cmd"].lower().replace("buf:", "")).strip("_") or "move"
+        base = "sc_" + slug[:24] + ("_%d" % mv["state"] if name_count[slug] > 1 else "")
+        mid, n = base, 1
+        while mid in ids:
+            n += 1
+            mid = "%s_%d" % (base, n)
+        ids.add(mid)
+        mv["id"] = mid
+        kept.append(mv)
+        mv["_cancels"] = fx["cancels"]
+    moves = kept
+
+    # cancel routes: from-state -> to-state (never from a move to itself)
+    state_ids = {}
+    for mv in moves:
+        state_ids.setdefault(mv["state"], mv)
+    edges = set()
+    for g in m1:
+        if g["contact"]:
+            to = g["to"]
+            if to not in state_ids:
+                continue
+            frs = set(g["stnos"])
+            for lo, hi in g["ranges"]:
+                frs |= {sn for sn in state_ids if lo <= sn <= hi}
+            if frs:
+                for fr in frs:
+                    if fr != to:
+                        edges.add((fr, to))
+            else:
+                edges.add((-1, to))                      # cancels from any attack that connected
+    for mv in moves:
+        for to, cmds_ in mv["_cancels"]:
+            if to in state_ids and to != mv["state"]:
+                edges.add((mv["state"], to))
+    for mv in moves:
+        mv.pop("_cancels", None)
+        mv.pop("explicit", None)
+    notes.append("%d command(s), %d state(s), %d animation(s)" % (len(commands), len(states), len(air)))
+    ai_trig, ai_cmds, ai_gate = native_ai_info(f)
+    if ai_trig or ai_cmds:
+        notes.append("built-in AI: %d AILevel check(s), %d AI-activation command(s) (see NativeAI.mode)" % (ai_trig, ai_cmds))
+    if f.get("_early"):
+        notes.append("its own State -4 checks AILevel (%d line(s), e.g. a POTS-style input reader): the built-in AI is "
+                     "switched off through the AI level while the adaptive AI plays" % f["_early"])
+    if ai_gate:
+        notes.append("inputs are ignored while AILevel is on (%d check(s)): the built-in AI is always silenced for this "
+                     "character, even with NativeAI.mode = keep" % ai_gate)
+    else:
+        notes.append("no built-in AI found")
+    # moves that cost their user life (self-damaging supers, life-draining modes)
+    opp_states = set()
+    for st in states.values():
+        for kv in st["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() in ("hitdef", "targetstate") and (d.get("p2stateno") or d.get("value")):
+                v = first_int(d.get("p2stateno") or (d.get("value") if d.get("type", "").lower() == "targetstate" else ""), None)
+                if v is not None:
+                    opp_states.add(v)
+    drains = drain_vars([sections(read_text(p)) for p in [f["cmd"], f["cns"]] + list(f["st"]) if p and os.path.exists(p)])
+    nsd = 0
+    for mv in moves:
+        sd = self_damage(mv["state"], states, opp_states, drains, consts["life"],
+                         skip=set(hubs) | set(m2["state"] for m2 in moves))
+        if sd > 0:
+            mv["sd"] = sd
+            nsd += 1
+    if nsd:
+        notes.append("%d move(s) cost their user life: the AI keeps them for when it can afford them" % nsd)
+    # moves only the character's own AI uses (no input leads to them)
+    have = set(m["state"] for m in moves)
+    ai_only = sorted(t for t in ai_targets if t not in have and t in states
+                     and (lambda fx: fx["hitdefs"] or fx["proj"])(state_facts(states[t], states)))
+    # everything the built-in AI starts on its own (moves it shares with players included), to compare with what the scan found
+    ai_reach = sorted(t for t in ai_targets if t >= 200 and t in states and t not in (195,))
+    # states the built-in AI starts that the scan found no input for (its shots, helpers or modes may not be readable
+    # as attacks here, so they are counted whether or not a hit was found)
+    ai_miss = [t for t in ai_reach if t not in have]
+    if ai_only:
+        notes.append("%d attack state(s) only the built-in AI can reach (no input leads to them)%s" % (
+            len(ai_only), ": an AI-only character - NativeAI.mode = auto lets its own AI play" if len(ai_only) >= max(3, len(moves)) else ""))
+    # inputs a move waits for after it started (follow-ups, button prompts)
+    fol = parse_followups(states, commands, buf, sorted(have))
+    fol = [x for x in fol if x[1] != x[0] and x[1] not in have]   # cancels into other moves are combo routes, not prompts
+    meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds, ag=1 if ai_gate else 0, a4=1 if f.get("_early") else 0,
+                ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
+    meta.update(power_features(moves, edges, consts["life"]))
+    return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes, followups=fol)
+
+
+def power_features(moves, edges, life):
+    """Rough strength indicators from the scan (compared across the roster by balance_priors):
+    pb = burst (mean damage of the 3 strongest moves, share of a 1000-life bar), ps = fastest normal startup (frames),
+    pc = cancel routes per move (combo potential), pp = projectiles, pl = own life / 1000."""
+    dm = sorted(((m.get("dmg") or 0.0) for m in moves), reverse=True)
+    top = dm[:3]
+    su = sorted(m["su"] for m in moves if m.get("cat") == "normal" and m.get("su"))
+    return dict(nm=len(moves), pb=round(sum(top) / len(top), 4) if top else 0.0, ps=su[0] if su else 0,
+                pc=round(len(edges) / max(1, len(moves)), 3), pp=sum(1 for m in moves if m.get("proj")),
+                pl=round((life or 1000) / 1000.0, 3))
+
+
+def read_scan_meta(path):
+    """The 'v' line of a .scan file as a dict (numbers converted)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                if ln.startswith("v "):
+                    out = {}
+                    for part in ln.split()[1:]:
+                        k, _, v = part.partition("=")
+                        try:
+                            out[k] = float(v)
+                        except ValueError:
+                            out[k] = v
+                    return out
+    except OSError:
+        pass
+    return {}
+
+
+def balance_priors(metas):
+    """{key: prior handicap} from scan meta dicts of the whole roster: characters whose scan looks stronger than the
+    roster's average get a positive prior (held back), weaker ones a negative one (helped). Rough: a starting guess that
+    real results replace once the character has fought enough (Balance.min_rounds)."""
+    # a scan that found (almost) no moves says nothing about strength: leave that character out
+    feats = {k: m for k, m in metas.items() if "pb" in m and float(m.get("nm", 0) or 0) >= 3}
+    if len(feats) < 3:
+        return {}
+
+    def z(name, invert=False):
+        vals = [float(m.get(name) or 0) for m in feats.values()]
+        if name == "ps":   # 0 = unknown startup: use the roster median
+            known = sorted(v for v in vals if v > 0)
+            med = known[len(known) // 2] if known else 6
+            vals = [v if v > 0 else med for v in vals]
+        mu = sum(vals) / len(vals)
+        sd = (sum((v - mu) ** 2 for v in vals) / len(vals)) ** 0.5
+        if sd < 1e-9 * max(1.0, abs(mu)):   # everyone the same on this feature
+            return {k: 0.0 for k in feats}
+        return {k: ((mu - v) if invert else (v - mu)) / sd for k, v in zip(feats, vals)}
+
+    parts = [(z("pb"), 0.4), (z("pc"), 0.25), (z("ps", invert=True), 0.15), (z("pl"), 0.1), (z("pp"), 0.1)]
+    out = {}
+    for k in feats:
+        score = sum(w * zz[k] for zz, w in parts)
+        out[k] = round(max(-0.5, min(0.5, 0.3 * score)), 2)
+    return out
+
+
+# ------------------------------------------------------------------ output
+def write_scan(scan, path):
+    L = [FORMAT, "v name=%s life=%d front=%d def=%s" % (enc(scan["meta"]["name"] or "?"), scan["meta"]["life"], scan["meta"]["front"],
+                                                        enc(def_id(scan["meta"].get("def_path", "")))) if scan["meta"].get("def_path") else
+         "v name=%s life=%d front=%d" % (enc(scan["meta"]["name"] or "?"), scan["meta"]["life"], scan["meta"]["front"])]
+    if scan["meta"].get("nai") is not None:
+        L[1] += " nai=%d" % scan["meta"]["nai"]
+    if scan["meta"].get("ag"):
+        L[1] += " ag=1"
+    if scan["meta"].get("a4"):
+        L[1] += " a4=1"
+    for k in ("ao", "ar", "am"):
+        if scan["meta"].get(k):
+            L[1] += " %s=%d" % (k, scan["meta"][k])
+    for k in ("sv", "nm", "pb", "ps", "pc", "pp", "pl"):
+        if scan["meta"].get(k) is not None:
+            L[1] += " %s=%s" % (k, scan["meta"][k])
+    for mv in scan["moves"]:
+        fields = ["state=%d" % mv["state"], "cat=%s" % mv["cat"], "stance=%s" % mv["stance"], "cost=%d" % mv["cost"],
+                  "co=%d" % mv.get("co", 0), "steps=%s" % steps_str(mv["steps"]), "cmd=%s" % enc(mv["cmd"])]
+        for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff", "sd"):
+            if mv.get(k) is not None:
+                fields.append("%s=%s" % (k, mv[k]))
+        fields.append("dmg=%s" % mv.get("dmg", 0))
+        L.append("s %s %s" % (mv["id"], " ".join(fields)))
+    for fr, to in scan["edges"]:
+        L.append("e %s %d" % ("*" if fr < 0 else fr, to))
+    for sno, to, steps in scan.get("followups", [])[:200]:
+        L.append("f %d %d %s" % (sno, to, steps_str(steps)))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(L) + "\n")
+
+
+def find_defs(root):
+    """A .def file, a chars/ folder, or an Ikemen GO folder -> list of character .def files."""
+    if os.path.isfile(root):
+        return [root]
+    chars = os.path.join(root, "chars")
+    base = chars if os.path.isdir(chars) else root
+    defs = []
+    for d in sorted(os.listdir(base)):
+        folder = os.path.join(base, d)
+        if os.path.isdir(folder):
+            for fn in sorted(os.listdir(folder)):
+                if fn.lower().endswith(".def"):
+                    p = os.path.join(folder, fn)
+                    try:
+                        if any(h == "files" for h, _ in sections(read_text(p))):
+                            defs.append(p)
+                    except OSError:
+                        pass
+    return defs
+
+
+def scan_all(root, out_dir, prefix="adaptive_ai_", log=print):
+    results, used = [], {}
+    for dp in find_defs(root):
+        key = char_key(dp)
+        if key in used:      # practically impossible now; never let two characters write the same file
+            results.append(dict(key=key, def_path=dp, scan=None, error="same key as %s" % used[key]))
+            log("%-34s SKIPPED: same key as %s (would overwrite its scan)" % (key, used[key]))
+            continue
+        used[key] = dp
+        try:
+            scan = scan_character(dp)
+            write_scan(scan, os.path.join(out_dir, prefix + key + ".scan"))
+            results.append(dict(key=key, def_path=dp, scan=scan, error=None))
+            log("%-34s %3d attack(s), %2d special/super, %3d cancel route(s)" % (key, len(scan["moves"]),
+                sum(1 for m in scan["moves"] if m["cat"] in ("special", "super")), len(scan["edges"])))
+        except Exception as e:                      # one broken character never stops the batch
+            results.append(dict(key=key, def_path=dp, scan=None, error=str(e)))
+            log("%-34s FAILED: %s" % (key, e))
+    return results
+
+
+def describe(mv):
+    names = {1: "U", 2: "D", 4: "B", 8: "F", 16: "a", 32: "b", 64: "c", 128: "x", 256: "y", 512: "z", 1024: "s"}
+    def one(b, k, n):
+        s = "+".join(names[v] for v in sorted(names) if b & v) or "-"
+        return s + (" (hold %d)" % n if k == "c" else "")
+    return ", ".join(one(*s) for s in mv["steps"])
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("path", help="Ikemen GO folder, a chars folder, or one character .def")
+    ap.add_argument("--out", default=None, help="where to write .scan files (default: <Ikemen GO folder>/save)")
+    ap.add_argument("--list", action="store_true", help="print every detected move")
+    a = ap.parse_args()
+    root = a.path
+    out = a.out or os.path.join(root if os.path.isdir(root) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(root)))), "save")
+    res = scan_all(root, out)
+    if a.list:
+        for r in res:
+            if r["scan"]:
+                print("\n== %s" % r["key"])
+                for mv in r["scan"]["moves"]:
+                    print("  %-18s %-8s st=%-4d stance=%-3s cost=%-5d su=%-3s reach=%-4s dmg=%.1f%%  %s%s" % (
+                        mv["id"], mv["cat"], mv["state"], mv["stance"], mv["cost"], mv.get("su", "?"), mv.get("rf", "?"),
+                        mv["dmg"] * 100, describe(mv), "  [cancel only]" if mv.get("co") else ""))
+    if a.list:
+        for r in res:
+            if r["scan"] and r["scan"]["edges"]:
+                print("  cancel routes of %s: %s" % (r["key"], ", ".join("%s->%d" % ("any" if f < 0 else f, t) for f, t in r["scan"]["edges"])))
+    print("\n%d character(s) scanned, %d failed. Files written to %s" % (sum(1 for r in res if r["scan"]), sum(1 for r in res if r["error"]), out))
+
+
+if __name__ == "__main__":
+    main()
