@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.16)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.17)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,11 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.17
+**Rescan** (the GUI's Roster tab marks every scan as "old scan: rescan"; *Scan* with "only new characters and old scans").
+The new scan reads what moves need from the character's own variables and finds reloads, recharges and transformations.
+A new `[Utility]` section is added to `adaptive_ai.cfg` by the installer.
+
 ### To v3.16
 No rescan needed, except Rick's Jinx and any character that FAILED with "too much memory": rescan those.
 
@@ -246,7 +251,8 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
+  unsafe zips, offline), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
+  `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
 * **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
@@ -288,6 +294,33 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.17 - reloads, resource recharges and transformations
+From the Discord (MP): Enrico Pucci by 0011 never used the supers that move him up from Whitesnake to C-Moon and Made in
+Heaven; Kohaku's Homura Akemi has ammunition for some of her moves and reloads with B; YU_Toharu's Hatsune Miku
+(MIKU_APPEND) gets her notes back by taunting. In general: moves that deal no damage but have another use.
+* **Moves gated on the character's variables.** The scan now reads conditions like `Var(48) >= 3` (Homura's EX shots need
+  3 bullets) and `var(3) = 0` (a Whitesnake-only move) from each move's command entry, and the engine reads those variables
+  in the match, so the AI only tries what the character can actually do right now. Pucci went from 94 to 131 usable
+  attacks, each tied to its stand (an input that every stand has stays usable in all of them).
+* **Utility moves** (a new kind, kept out of the attack learning, so they are not "punished" for never hitting):
+  * *refill*: a move that sets or adds to a resource other moves need - Homura's reload (B, ammo back to 10), Miku's
+    taunt (start, +1 note per 20 frames). Used when the resource is below 40% or empty;
+  * *transformation*: a move costing a bar or more that switches the variable moves are gated on - Pucci's C-Moon
+    (2 bars, Whitesnake -> C-Moon) - or that only calls out a helper from its command entry - Made in Heaven, which the
+    scan did not see at all before (it is a `type = Helper` entry, not a ChangeState). Used once possible, half the time
+    it is checked.
+  Both only when it is safe: the opponent at least 130 pixels away, knocked down, or stuck in a hit. A utility move that
+  never comes out is given up after 4 tries. Settings: `[Utility]` mode, safe_distance, refill_below, mode_chance.
+* **Moves that spend an empty resource** (a Desert Eagle shot with no bullets only clicks) are mostly skipped while a
+  reload exists, so the AI reloads first.
+* Free toggles (a stand on/off on one button) and the character's own AI commands are not used as transformations.
+* `aai_scan.py --list` shows it: `[refill var(48) up to 10]`, `[mode var(3) -> 1]`, `[needs 48g3]`, `[uses var(48)]`.
+* Scan version 6 (rescan).
+* Checked on the three characters MP sent: Homura - reload found, EX shots need 2-10 bullets, Desert Eagle / RPG spend
+  them; Pucci - C-Moon and Made in Heaven found as transformations, moves tied to their stands; Miku - taunt found as the
+  note recharge. Not verified in Ikemen GO itself: that its Lua `var()` reads the character's variables during a match
+  (it is the same call the hint settings already use; if it cannot, the gates are ignored and nothing changes).
 
 ### v3.16 - the real cause of the scan freeze (Rick's Jinx)
 MP found the character that froze the scan: Rick's Jinx. One of its hits has

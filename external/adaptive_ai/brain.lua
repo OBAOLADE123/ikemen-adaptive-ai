@@ -264,6 +264,7 @@ end
 
 function B:reset_round()
 	self.exec, self.open = nil, {}
+	self.util_wait, self.util_next = nil, 0
 	self.prev = nil
 	self.next_t = 0
 	self.threat, self.block_until, self.block_ok = false, 0, false
@@ -487,6 +488,14 @@ function B:valid(a, o, k, mode)
 	end
 	if (a.cat == "evade") ~= (mode == "evade") then return false end
 	if not a.stance[k.st] then return false end
+	-- what the move needs from the character's own variables (ammo, notes, which stand is out): from the scan
+	if a.rq and not self:gates_ok(a.rq, o) then return false end
+	-- a move that spends an empty resource the character can refill (a Desert Eagle with no bullets only clicks):
+	-- mostly skipped, so the AI reloads first
+	if a.uz and self.refill_of and self.refill_of[a.uz] then
+		local v = self:var(o, a.uz)
+		if v and v <= 0 and self.rng() > 0.25 then return false end
+	end
 	if a.cancel_only and mode ~= "cancel" then return false end
 	if mode == "cancel" and self.scan_edges and self.c.scan.restrict_cancels == 1 then
 		local row, any = self.scan_edges[o.me.stateNo], self.scan_edges[-1]
@@ -1559,6 +1568,69 @@ end
 -- ---------------------------------------------------------- main tick
 -- o = { t, roundState, dist, me = {...}, opp = {...} }  ->  bits, recover
 -- every frame: the decision (tick_core), then charge bookkeeping and the self-damage watch
+-- ---------------------------------------------------------- utility moves (reload, recharge, transform)
+function B:var(o, n)
+	local vs = o.me.vars
+	return vs and vs["var" .. n] or nil
+end
+
+function B:gates_ok(rq, o)
+	for _, g in ipairs(rq) do
+		local v = self:var(o, g[1])
+		if v ~= nil and not SC.gate_ok(g, v) then return false end
+	end
+	return true
+end
+
+-- A reload / recharge when the resource runs low, a transformation when the meter is there; only when it is safe:
+-- the opponent far enough away, knocked down or unable to act. Not part of the attack learning (they never hit).
+function B:pick_util(o, k)
+	local UC = self.c.utility
+	if not self.utils or #self.utils == 0 or not UC then return nil end
+	if UC.mode == "off" or UC.mode == 0 then return nil end
+	if o.t < (self.util_next or 0) then return nil end
+	self.util_next = o.t + 20
+	local op = o.opp
+	local safe = op.moveType ~= "A" and (math.abs(o.dist) >= (UC.safe_distance or 130) or op.stateType == "L"
+		or (op.moveType == "H" and not op.ctrl))
+	if not safe then return nil end
+	local best, bp = nil, 0
+	for _, a in ipairs(self.utils) do
+		local lu = self.last_use[a.id]
+		local gap = a.ut == "mode" and 600 or 90
+		if a.stance[k.st] and not (lu and o.t - lu < gap) and o.me.power >= (a.cost or 0) and not self.util_dead[a.id]
+				and (not a.rq or self:gates_ok(a.rq, o)) then
+			local p = 0
+			if a.ut == "refill" then
+				local v = self:var(o, a.uv)
+				local full = math.max(1, a.ux or 1)
+				if v ~= nil and v < full then
+					if v <= 0 then p = 3 elseif v < full * (UC.refill_below or 0.4) then p = 2 end
+				end
+			elseif a.ut == "mode" then
+				local v = a.uv and a.uv >= 0 and self:var(o, a.uv) or nil
+				if not (v ~= nil and v == a.ux) and self.rng() < (UC.mode_chance or 0.5) then p = 1 end
+			end
+			if p > bp then best, bp = a, p end
+		end
+	end
+	return best
+end
+
+-- a utility move that never comes out (wrong guess, the character refuses it) is given up after a few tries
+function B:util_check(o)
+	local u = self.util_wait
+	if not u then return end
+	local me = o.me
+	if me.stateNo ~= u.state0 or math.abs(me.power - u.power0) > 50 then
+		self.util_wait, self.util_fail[u.id] = nil, 0
+	elseif o.t - u.t0 > 30 + 6 * u.n then
+		self.util_wait = nil
+		self.util_fail[u.id] = (self.util_fail[u.id] or 0) + 1
+		if self.util_fail[u.id] >= 4 then self.util_dead[u.id] = true end
+	end
+end
+
 function B:tick(o)
 	local bits, rec = self:tick_core(o)
 	local me = o.me
@@ -1640,6 +1712,16 @@ function B:tick_core(o)
 	end
 
 	if self.exec then return self:run_exec(), recover end
+	self:util_check(o)
+	if me.ctrl and o.t >= self.next_t and k.st > 0 and not self.util_wait then
+		local u = self:pick_util(o, k)
+		if u then
+			self.util_wait = { id = u.id, t0 = o.t, state0 = me.stateNo, power0 = me.power, n = #u.steps }
+			self:begin(u, o, k)
+			self.next_t = o.t + math.max(1, math.floor(self.c.timing.decision_interval / self.skill))
+			return self:run_exec(), recover
+		end
+	end
 
 	local cancel = self.c.timing.combo_cancel == 1 and me.moveType == "A" and (me.moveHit > 0 or me.moveGuarded > 0) and self.cancel_ok ~= false
 	if (me.ctrl or cancel) and o.t >= self.next_t and k.st > 0 then
@@ -1657,6 +1739,17 @@ end
 -- scan = result of scan.load(): the character's real commands, costs, reach and cancel routes (tools/aai_scan.py).
 -- Moves that match a built-in input are confirmed (and get priors); unknown ones are added. With enough
 -- information the blind input guesses are dropped, so nothing is wasted trying moves the character does not have.
+local function common_gates(a, b)
+	if not a or not b then return nil end
+	local out = {}
+	for _, g in ipairs(a) do
+		for _, h in ipairs(b) do
+			if g[1] == h[1] and g[2] == h[2] and g[3] == h[3] then out[#out + 1] = g break end
+		end
+	end
+	return #out > 0 and out or nil
+end
+
 function B:set_scan(scan)
 	local cfg = self.c.scan
 	local info = { listed = 0, matched = 0, added = 0, pruned = 0, edges = 0, strict = false }
@@ -1673,12 +1766,26 @@ function B:set_scan(scan)
 	-- system moves: dodges/rolls become defensive options; dashes/runs are already covered by dash_f / dash_b
 	local moves = {}
 	self.evades = {}
+	self.utils, self.refill_of, self.util_fail, self.util_dead = {}, {}, {}, {}
+	local watch = {}
 	for _, mv in ipairs(scan.moves) do
-		if mv.cat == "evade" then
+		for _, g in ipairs(mv.rq or {}) do watch[g[1]] = true end
+		if mv.uz then watch[mv.uz] = true end
+		if mv.cat == "util" then
+			local a = { id = mv.id, cat = "util", ut = mv.ut, uv = mv.uv, ux = mv.ux, cost = mv.cost or 0, rq = mv.rq,
+				steps = SC.steps(mv.raw, T.motion_hold, T.button_hold), stance = {}, name = mv.cmd, scan = true }
+			for k in pairs(mv.stanceset) do a.stance[k] = true end
+			if a.uv and a.uv >= 0 then watch[a.uv] = true end
+			if a.ut == "refill" and a.uv then self.refill_of[a.uv] = a end
+			self.utils[#self.utils + 1] = a
+			self.byid[a.id] = self.byid[a.id] or a
+			info.listed = info.listed + 1
+		elseif mv.cat == "evade" then
 			if not self.byid[mv.id] then
 				local a = { id = mv.id, cat = "evade", steps = SC.steps(mv.raw, T.motion_hold, T.button_hold), stance = {},
 					name = mv.cmd, dir = tonumber(mv.dir) or 0, scan = true }
 				for k in pairs(mv.stanceset) do a.stance[k] = true end
+				a.rq = mv.rq
 				self.actions[#self.actions + 1] = a
 				self.byid[a.id] = a
 				local m = self:macro(a.id)
@@ -1691,6 +1798,9 @@ function B:set_scan(scan)
 			moves[#moves + 1] = mv
 		end
 	end
+	self.watch_vars = {}
+	for n in pairs(watch) do self.watch_vars[#self.watch_vars + 1] = n end
+	table.sort(self.watch_vars)
 	for _, mv in ipairs(moves) do
 		local steps = SC.steps(mv.raw, T.motion_hold, T.button_hold)
 		local key = ML.signature(steps) .. ((mv.stanceset[3] and not mv.stanceset[1] and not mv.stanceset[2]) and "A" or "G")
@@ -1705,6 +1815,9 @@ function B:set_scan(scan)
 			info.added = info.added + 1
 		end
 		if a then
+			-- one input listed for several states (one per stand): it needs only what every version needs
+			if a.scan_rq_set then a.rq = common_gates(a.rq, mv.rq) else a.rq, a.scan_rq_set = mv.rq, true end
+			if mv.uz then a.uz = mv.uz end
 			a.scan = true
 			if tonumber(mv.sd) and tonumber(mv.sd) > 0 then a.sd = math.max(a.sd or 0, tonumber(mv.sd)) end
 			if steps[1] and steps[1][2] >= 10 and steps[1][1] < 16 and #steps >= 2 then self.has_charge = true end

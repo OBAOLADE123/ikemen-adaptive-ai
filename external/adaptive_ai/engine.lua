@@ -786,10 +786,14 @@ function E.step()
 						end
 						if (sl.atk_pub or 0) ~= dm then sl.atk_pub = dm mapSet("aai_atk", dm) end
 						local me = snap()
-						if #br.hints > 0 then
+						if #br.hints > 0 or (br.watch_vars and #br.watch_vars > 0) then
 							me.vars = {}
 							for _, h in ipairs(br.hints) do
 								me.vars[h.kind .. h.idx] = safe(h.kind == "var" and var or fvar, h.idx) or 0
+							end
+							-- variables the scan says moves depend on (ammo, notes, the stand that is out)
+							if var then
+								for _, n in ipairs(br.watch_vars or {}) do me.vars["var" .. n] = safe(var, n) end
 							end
 						end
 						local dist = p2BodyDistX()

@@ -235,6 +235,12 @@ return {
 		buttons = "x",
 		hold_frames = 0,
 	},
+	utility = {
+		mode = "on",
+		safe_distance = 130,
+		refill_below = 0.4,
+		mode_chance = 0.5,
+	},
 	teach = {
 		mode = "auto",
 		weight = 0.75,

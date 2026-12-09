@@ -424,7 +424,7 @@ def strip_ai_cond(text):
 # 2: buttons no longer pressed with the last direction of a motion; 3: input maps / explod buffers, system moves (v3.8)
 # 4: input choices in one ChangeState, idle hub states, self-damage (v3.11)
 # 5: buttons pressed together, 360s ending on up, damage formulas, throw damage in target states (v3.12)
-SCAN_VERSION = 5
+SCAN_VERSION = 6
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -576,8 +576,73 @@ def analyse_group(lines):
     ranges = [(int(lo), int(hi)) for lo, hi in RE_STNO_RANGE.findall(text)]
     has_ctrl = bool(re.search(r"(?<![!\w.,])\s*ctrl\b(?!\s*=\s*0)", text, re.I))
     return dict(cmds=cmds, stance="".join(c for c in "SCA" if c in stance), explicit=explicit, power=power, stnos=stnos,
-                has_ctrl=has_ctrl,
+                has_ctrl=has_ctrl, gates=var_gates(lines),
                 ranges=ranges, contact=bool(RE_CONTACT.search(text)), bufs=buffer_refs(lines))
+
+
+RE_GATE = re.compile(r"^\s*\(?\s*var\s*\(\s*(\d+)\s*\)\s*(>=|<=|!=|=|>|<)\s*(-?\d+)\s*\)?\s*$", re.I)
+GATE_OPS = {"=": "e", "!=": "n", ">=": "g", ">": "G", "<=": "l", "<": "L"}
+
+
+def var_gates(lines):
+    """Simple conditions on the character's own variables that every line of a trigger group requires:
+    `var(48) >= 3` (ammo), `var(3) = 0` (which stand is out). -> {(n, op, value)}; op as in GATE_OPS.
+    Lines with || are skipped (the condition is not required then); redirected vars (helper(1),var(3)) never match."""
+    out = set()
+    for ln in lines:
+        if "||" in ln or "|" in ln.replace("||", ""):
+            continue
+        for term in ln.split("&&"):
+            m = RE_GATE.match(term)
+            if m:
+                out.add((int(m.group(1)), GATE_OPS[m.group(2)], int(m.group(3))))
+    return out
+
+
+def gate_ok(g, val):
+    n, op, v = g
+    return {"e": val == v, "n": val != v, "g": val >= v, "G": val > v, "l": val <= v, "L": val < v}[op]
+
+
+def gates_str(gates):
+    return ".".join("%d%s%d" % g for g in sorted(gates)).replace("-", "m")
+
+
+def var_effects(sno, states, depth=0, seen=None):
+    """What a move's states do to the character's own variables (VarSet / VarAdd with a constant), following its
+    ChangeStates 2 deep: {n: ("set", value) | ("add", value)} - the first one found per variable wins."""
+    seen = seen if seen is not None else set()
+    out = {}
+    if sno in seen or sno not in states or depth > 2:
+        return out
+    seen.add(sno)
+    nxt = []
+    for kv in states[sno]["ctrls"]:
+        d = dict(kv)
+        t = d.get("type", "").lower()
+        if t in ("varset", "varadd"):
+            n, val = None, None
+            if "v" in d:
+                n, val = first_int(d["v"], None), d.get("value", "")
+            else:
+                for k, v in kv:
+                    mm = re.fullmatch(r"var\s*\(\s*(\d+)\s*\)", k.strip(), re.I)
+                    if mm:
+                        n, val = int(mm.group(1)), v
+            if n is None or val is None or not re.fullmatch(r"\s*-?\d+\s*", str(val).split(";")[0]):
+                continue
+            out.setdefault(n, ("set" if t == "varset" else "add", int(str(val).split(";")[0])))
+        elif t == "changestate":
+            # only the move's own course (time / animation), not branches on helpers or variables (Pucci's C-Moon
+            # moves turn into Made in Heaven's states while its helper is out)
+            trig = " ".join(v for k, v in kv if k.startswith("trigger")).lower()
+            to = first_int(d.get("value", ""), None)
+            if to is not None and to >= 0 and to not in (0, 11, 20, 40, 52) and not re.search(r"helper|var\s*\(|random|command", trig):
+                nxt.append(to)
+    for to in nxt:
+        for n, e in var_effects(to, states, depth + 1, seen).items():
+            out.setdefault(n, e)
+    return out
 
 
 DAMAGE_CAP = 100000          # a hit never does more than this (instant-kill moves use 99999999 and the like)
@@ -838,7 +903,9 @@ def parse_state_minus1(secs, only=-1):
         if not re.match(r"^state\b", head) or (cur != only if cur is not None else not re.match(r"^state\s+-1\b", head)):
             continue
         d = dict(kv)
-        if d.get("type", "").lower() not in ("changestate", "selfstate"):
+        typ = d.get("type", "").lower().split(";")[0].strip()
+        helper = typ == "helper" and "stateno" in d          # a command that only calls out a helper (Pucci's Made in Heaven)
+        if typ not in ("changestate", "selfstate") and not helper:
             continue
         for g0 in groups_of(kv):
             for g in expand_choices(g0):
@@ -846,9 +913,9 @@ def parse_state_minus1(secs, only=-1):
                 if not (a["cmds"] or a["bufs"]):
                     continue
                 active = set(n.lower() for n in a["cmds"])
-                to = value_for(d.get("value", ""), active)
+                to = value_for(d.get("stateno" if helper else "value", ""), active)
                 if to is not None:
-                    out.append(dict(to=to, **a))
+                    out.append(dict(to=to, helper=helper, **a))
     return out
 
 
@@ -1591,11 +1658,13 @@ def scan_character(def_path):
                 else:
                     mv["stance"], mv["explicit"] = g["stance"], True
             mv["cost"] = min(mv["cost"], g["power"]) if mv["cost"] and g["power"] else max(mv["cost"], g["power"])
+            mv["gates"] = mv["gates"] & g.get("gates", set())
             if neutral:
                 mv["co"] = 0
             continue
         mv = dict(cmd=primary[0], state=g["to"], steps=steps, stance=g["stance"] if g["explicit"] else "S",
-                  explicit=g["explicit"], cost=g["power"], co=0 if neutral else 1)
+                  explicit=g["explicit"], cost=g["power"], co=0 if neutral else 1, gates=set(g.get("gates", set())),
+                  helper=g.get("helper", False))
         by_key[key] = mv
         moves.append(mv)
 
@@ -1615,18 +1684,43 @@ def scan_character(def_path):
         longest[key] = max(longest.get(key, 0), sum(n for _b, k, n in mv["steps"] if k == "c"))
     moves = [mv for mv in moves if sum(n for _b, k, n in mv["steps"] if k == "c") >= longest[(mv["state"], _nohold(mv))]]
     # the same input listed for several states (an ifelse on things the scan cannot see): keep the first
-    seen_in = set()
+    seen_in = {}
     kept_m = []
     for mv in moves:
         sig = (steps_str(mv["steps"]), mv["stance"], mv["co"])
-        if sig in seen_in and mv["co"] == 0:
+        prev = seen_in.get(sig)
+        if prev is not None and mv["co"] == 0 and any(
+                g[1] == "e" and h[1] == "e" and g[0] == h[0] and g[2] != h[2] for g in prev["gates"] for h in mv["gates"]):
+            kept_m.append(mv)                       # one input, a different move per stand / mode (var(3) = 0 / 1 / 2)
             continue
-        seen_in.add(sig)
+        if sig in seen_in and mv["co"] == 0:
+            # versions of one input for different amounts of a resource (Miku's supers with and without notes):
+            # the input works either way, so only what all versions need is kept
+            seen_in[sig]["gates"] = seen_in[sig]["gates"] & mv["gates"]
+            continue
+        seen_in[sig] = mv
         kept_m.append(mv)
     moves = kept_m
 
     from collections import Counter
     name_count = Counter(re.sub(r"[^a-z0-9]+", "_", m["cmd"].lower().replace("buf:", "")).strip("_") for m in moves)
+    # variables that gate moves (ammo, notes, which stand is out): AI-switch and input-buffer variables do not count
+    skip_vars = {n for n in flags if isinstance(n, int)} | {r[1] for r in buf if r[0] == "r"}
+    for mv in moves:
+        mv["gates"] = {g for g in mv["gates"] if g[0] not in skip_vars}
+    res_vars, mode_vars = {}, set()
+    for g in m1:
+        for n, op, v in g.get("gates", ()):
+            if n in skip_vars:
+                continue
+            if op in "gG":                           # a move needs at least this much of it: a resource
+                res_vars[n] = max(res_vars.get(n, 0), v + (1 if op == "G" else 0))
+            elif op in "en":
+                mode_vars.add(n)
+    gate_users = {}
+    for g in m1:
+        for n in {gg[0] for gg in g.get("gates", ())}:
+            gate_users[n] = gate_users.get(n, 0) + 1
     ids = set()
     kept = []
     for mv in moves:
@@ -1634,7 +1728,58 @@ def scan_character(def_path):
         if not st:
             continue
         fx = state_facts(st, states)
+        eff = var_effects(mv["state"], states)
+        for n, (kind, val) in var_effects(mv["state"], states, depth=2).items():   # its own state only
+            # the move spends a resource (one bullet per Desert Eagle shot)
+            if n in res_vars and kind == "add" and val < 0:
+                mv["uz"] = n
+                break
+        if mv.get("helper") and (fx["hitdefs"] or fx["reversal"] or fx["proj"]):
+            continue                                   # helper attacks: the AI could not tell whether they came out
         if not (fx["hitdefs"] or fx["reversal"] or fx["proj"]):
+            # utility moves: they change a variable other moves depend on - a reload / note-charging taunt (refill) or
+            # a transformation into another stand or mode (mode); used when it is safe, outside the attack learning
+            ut = None
+            if mv.get("helper"):
+                eff = {}                               # a helper's variables are its own, not the character's
+            nbtn = sum(1 for b, k, _n in mv["steps"] if k == "b")
+            cost = max(mv["cost"], fx["cost"])
+            for n, (kind, val) in sorted(eff.items()):
+                # transformations cost meter (C-Moon, Made in Heaven); free toggles (a stand on/off) are left alone
+                if n in mode_vars and kind == "set" and cost >= 1000:
+                    ut = ("mode", n, val)
+                    break
+            if ut is None:
+                # the resource most moves depend on, a full reload (VarSet) before a top-up (VarAdd)
+                cands = [(gate_users.get(n, 0), kind == "set", n, val) for n, (kind, val) in eff.items()
+                         if n in res_vars and val > 0]
+                if cands:
+                    _u, is_set, n, val = max(cands)
+                    ut = ("refill", n, val if is_set else max(res_vars[n], val))
+            if ut and ut[0] == "refill" and fx["inv"]:
+                ut = None                              # invincible: a dodge first (Homura's Void Field)
+            if ut is None and mv.get("helper") and nbtn and cost >= 1000:
+                ut = ("mode", -1, 0)                   # a super that only calls out a helper: a transformation
+            if re.match(r"(ai|cpu|com)[\W_]*\d", mv["cmd"].lower().replace("buf:", "")) or \
+                    (mv["steps"] and bin(mv["steps"][-1][0] >> 4).count("1") >= 4):
+                ut = None                              # the character's own AI commands (ai_01: a+b+c+x+y)
+            if ut and nbtn:
+                mv.update(cat="util", ut=ut[0], uv=ut[1], ux=ut[2], cost=max(mv["cost"], fx["cost"]), dmg=0.0, hits=0,
+                          proj=0, aa=0, gain=0, anim=fx["anim"] if fx["anim"] is not None else -1)
+                a = anim_facts(air.get(fx["anim"], []), consts["xscale"]) if fx["anim"] is not None else None
+                if a:
+                    mv.update({k: a[k] for k in ("su", "total") if k in a})
+                slug = re.sub(r"[^a-z0-9]+", "_", mv["cmd"].lower().replace("buf:", "")).strip("_") or "move"
+                mid = "sc_" + ut[0] + "_" + slug[:20]
+                while mid in ids:
+                    mid += "_"
+                ids.add(mid)
+                mv["id"] = mid
+                mv["_cancels"] = []
+                kept.append(mv)
+                continue
+            if mv.get("helper"):
+                continue
             # not an attack: keep the system moves the AI can use - dodges/rolls (invincible), dashes/runs (a double tap)
             # and power-up modes that cost a bar or more (Custom Combo, MAX mode); drop taunts, charging, transforms
             nbtn = sum(1 for b, k, _n in mv["steps"] if k == "b")
@@ -1885,9 +2030,12 @@ def write_scan(scan, path):
     for mv in scan["moves"]:
         fields = ["state=%d" % mv["state"], "cat=%s" % mv["cat"], "stance=%s" % mv["stance"], "cost=%d" % mv["cost"],
                   "co=%d" % mv.get("co", 0), "steps=%s" % steps_str(mv["steps"]), "cmd=%s" % enc(mv["cmd"])]
-        for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff", "sd"):
+        for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff", "sd",
+                  "ut", "uv", "ux", "uz"):
             if mv.get(k) is not None:
                 fields.append("%s=%s" % (k, mv[k]))
+        if mv.get("gates"):
+            fields.append("rq=%s" % gates_str(mv["gates"]))
         fields.append("dmg=%s" % mv.get("dmg", 0))
         L.append("s %s %s" % (mv["id"], " ".join(fields)))
     for fr, to in scan["edges"]:
@@ -2144,7 +2292,11 @@ def main():
                 for mv in r["scan"]["moves"]:
                     print("  %-18s %-8s st=%-4d stance=%-3s cost=%-5d su=%-3s reach=%-4s dmg=%.1f%%  %s%s" % (
                         mv["id"], mv["cat"], mv["state"], mv["stance"], mv["cost"], mv.get("su", "?"), mv.get("rf", "?"),
-                        mv["dmg"] * 100, describe(mv), "  [cancel only]" if mv.get("co") else ""))
+                        mv["dmg"] * 100, describe(mv), "  [cancel only]" if mv.get("co") else "")
+                        + ("  [%s var(%s)%s]" % (mv["ut"], mv["uv"], " -> %s" % mv["ux"] if mv["ut"] == "mode" else " up to %s" % mv["ux"])
+                           if mv.get("ut") else "")
+                        + ("  [needs %s]" % gates_str(mv["gates"]) if mv.get("gates") else "")
+                        + ("  [uses var(%d)]" % mv["uz"] if mv.get("uz") is not None else ""))
     if a.list:
         for r in res:
             if r["scan"] and r["scan"]["edges"]:

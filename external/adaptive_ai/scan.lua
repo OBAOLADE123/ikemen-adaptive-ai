@@ -20,6 +20,22 @@ function S.parse_steps(str)
 	return out
 end
 
+-- "48g3.3e0" -> { {48, "g", 3}, {3, "e", 0} }: conditions on the character's own variables a move needs
+-- (e =, n !=, g >=, G >, l <=, L <; "m" marks a negative value)
+function S.parse_gates(str)
+	local out = {}
+	for n, op, neg, v in tostring(str):gmatch("(%d+)([enGgLl])(m?)(%d+)") do
+		out[#out + 1] = { tonumber(n), op, (neg == "m" and -1 or 1) * tonumber(v) }
+	end
+	return #out > 0 and out or nil
+end
+
+function S.gate_ok(g, v)
+	local op, w = g[2], g[3]
+	if op == "e" then return v == w elseif op == "n" then return v ~= w elseif op == "g" then return v >= w
+	elseif op == "G" then return v > w elseif op == "l" then return v <= w else return v < w end
+end
+
 -- apply the configured hold times: {bits, hold}; then the same clean-up as movelist moves (older scans pressed the
 -- button together with the motion's last direction, and repeated directions need a release in between)
 function S.steps(raw, mh, bh)
@@ -56,9 +72,11 @@ function S.load(path, max_kb)
 			m.raw = m.steps and S.parse_steps(m.steps)
 			if id and m.raw and m.state and m.cat then
 				m.state, m.cost, m.co = tonumber(m.state), tonumber(m.cost) or 0, tonumber(m.co) or 0
-				for _, k in ipairs({ "su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "gain", "dmg", "anim" }) do
+				for _, k in ipairs({ "su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "gain", "dmg", "anim",
+						"uv", "ux", "uz" }) do
 					if m[k] then m[k] = tonumber(m[k]) end
 				end
+				m.rq = m.rq and S.parse_gates(m.rq) or nil
 				-- older scans could hold absurd damage (instant-kill moves): more than one life bar counts as one
 				if m.dmg and (m.dmg ~= m.dmg or m.dmg < 0) then m.dmg = 0 end
 				if m.dmg and m.dmg > 1 then m.dmg = 1 end
