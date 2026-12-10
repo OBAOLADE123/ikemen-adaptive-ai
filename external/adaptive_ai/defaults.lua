@@ -244,6 +244,7 @@ return {
 	tag = {
 		mode = "on",
 		system = "auto",
+		cooldown = 8,
 		low_life = 0.3,
 		hurt_life = 0.6,
 		openings = "on",

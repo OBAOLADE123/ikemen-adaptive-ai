@@ -1744,8 +1744,16 @@ function B:tag_step(o, k)
 			if w.kind ~= "switch" then self.tag_want = nil end
 			return nil
 		end
+		-- something happened (the tag-out animation began, the move went on): stop - pressing again would ask the system
+		-- for a second switch (out, and straight back in or on to the third member)
+		if me.stateNo ~= w.state0 then
+			self.tag_want = nil
+			return nil
+		end
 		if w.need_ctrl and not (me.ctrl and me.stateType ~= "A") then return 0 end
-		return w.hold + (((o.t - w.t0) % 4 < 2) and w.bit or 0)
+		-- one tap (2 frames), and one more 20 frames later in case the system was not ready yet
+		local dt = o.t - w.t0
+		return w.hold + ((dt < 2 or (dt >= 20 and dt < 22)) and w.bit or 0)
 	end
 	if me.moveType == "H" or me.stateType == "L" or o.t < (self.tag_next or 0) then return nil end
 	local s, mate
@@ -1755,6 +1763,11 @@ function B:tag_step(o, k)
 		s, mate = self:tag_situation(o)
 	end
 	if not s or self.tag_dead[s] then return nil end
+	-- the whole team waits after any switch (the partner that just came in does not switch straight back out)
+	local since = o.team.since_switch or 1e9
+	local cool = 60 * (self.c.tag.cooldown or 8)
+	if s ~= "assist" and s ~= "assist_hit" and since < cool then return nil end
+	if (s == "assist" or s == "assist_hit") and since < 120 then return nil end
 	if (s == "assist" or s == "assist_hit") and o.t - (self.assist_t or -1e9) < 300 then return nil end
 	if s == "assist" and o.t - (self.round_t0 or o.t) < 330 then return nil end      -- addtag allows assists after ~5 s
 	self.tag_next = o.t + (s == "assist" and 45 or (s == "assist_hit" or s == "cancel" or s == "dhc") and 20 or 90)
@@ -1773,7 +1786,8 @@ function B:tag_step(o, k)
 	local assist = s == "assist" or s == "assist_hit"
 	if assist then self.assist_t = o.t end
 	if not assist then self.exec = nil end
-	self.tag_want = { t0 = o.t, till = o.t + (assist and 7 or (s == "cancel" or s == "dhc") and 20 or 45), bit = bit,
+	if not assist then self.tag_next = o.t + cool end
+	self.tag_want = { t0 = o.t, state0 = o.me.stateNo, till = o.t + (assist and 4 or 24), bit = bit,
 		hold = hold, s = s, kind = assist and "assist" or "switch", need_ctrl = (s == "low" or s == "hurt" or s == "open") }
 	return hold + bit
 end

@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.19)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.19.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.19.1
+*Update now* or *Install / update* (adds `[Tag] cooldown` to your config). No rescan.
+
 ### To v3.19
 Run *Install / update* (or *Update now*). To use BurningSoul's addtag tag system, press *Install addtag* on the Home
 tab (or `python tools/install.py "path/to/Ikemen GO" --addtag`); *Remove addtag* / `--remove-addtag` switches back.
@@ -261,7 +264,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_tag.py` (43: tag decisions, which button, learning, giving up, addtag switches / tag cancels / hyper cancels /
+  unsafe zips, offline), `test_tag.py` (51: tag decisions, which button, learning, giving up, addtag switches / tag cancels / hyper cancels /
   assists, stub tag match, system detection, installer incl. installing and removing addtag), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
@@ -305,6 +308,18 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.19.1 - no more double switches
+Report: the AI tagged more than it should - twice in a row, the partner coming in did nothing and tagged straight out
+again, until only one character was left on screen. It was the AI, not your settings:
+* **It kept pressing.** After deciding to switch it tapped the tag button every few frames for up to 45 frames. The first
+  tap started the switch; the next ones, during the tag-out animation, asked the system for another one. Now it taps once
+  (2 frames), retries once 20 frames later only if nothing happened yet, and stops the moment its state changes.
+* **The incoming partner could switch straight back.** Each character judged on its own, so the one that just came in
+  could see an "opening" or low life and leave at once. Now the whole team waits after any switch: `[Tag] cooldown`
+  (8 seconds; assist calls 2 seconds), counted from the moment the character on the field changes.
+* **The incoming partner stood still at first** while its learned data loaded. Benched members' data is now loaded
+  during the match, before they are tagged in.
 
 ### v3.19 - BurningSoul's addtag tag system
 addtag (by BurningSoul, based on the ZSS version of add004; included with his permission, non-commercial use like the

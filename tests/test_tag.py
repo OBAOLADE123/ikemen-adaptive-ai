@@ -104,6 +104,30 @@ bits = run(brain("[Tag]\nexplore = 0"), 1000, view(life=200, pn=2), view(pn=1, x
            team(me_life=200, mates=((4, 1000), (6, 300)), order=[2, 4, 6]))
 check(any(x & W for x in bits) and not any(x & D for x in bits), "and w (forward) to reach P4")
 
+print("== no double switches (v3.19.1) ==")
+b = brain("[Tag]\nexplore = 0")
+bits = run(b, 1000, view(life=200), view(pn=1, x=500), team(me_life=200), frames=60)
+check(sum(1 for x in bits if x & W) <= 4, "one tap, and at most one retry 20 frames later (%d frames pressed)" % sum(1 for x in bits if x & W))
+b = brain("[Tag]\nexplore = 0")
+first = run(b, 1000, view(life=200), view(pn=1, x=500), team(me_life=200), frames=3)
+rest = run(b, 1003, view(life=200, state=5600, ctrl=False), view(pn=1, x=500), team(me_life=200), frames=40)
+check(any(x & W for x in first) and not any(x & W for x in rest),
+      "once the tag-out animation starts (state changes), it never presses again")
+tm = team(me_life=200)
+tm["since_switch"] = 120
+b = brain("[Tag]\nexplore = 0")
+bits = run(b, 1000, view(life=200), view(pn=1, x=500), tm)
+check(not any(x & (W | D) for x in bits), "a partner that came in 2 s ago does not switch (Tag.cooldown 8 s)")
+tm["since_switch"] = 9 * 60
+bits = run(brain("[Tag]\nexplore = 0"), 1000, view(life=200), view(pn=1, x=500), tm)
+check(any(x & W for x in bits), "after the cooldown it may")
+tm = team(sys="addtag")
+tm["since_switch"] = 60
+b = brain("[Tag]\nexplore = 0")
+run(b, 0, view(), view(pn=1, x=500), tm, frames=1)
+bits = run(b, 400, view(), view(pn=1, x=500), tm, frames=20)
+check(not any(x & (W | D) for x in bits), "no assist call in the first 2 s after a switch either")
+
 print("== learning ==")
 b = brain("[Tag]\nexplore = 0")
 run(b, 1000, view(life=200), view(pn=1, x=500), team(me_life=200), frames=3)
@@ -222,6 +246,28 @@ finally:
     os.chdir(cwd)
     shutil.rmtree(ik, ignore_errors=True)
 check(n_auto >= 2 and n_van >= 2, "Tag.system = auto finds addtag in save/config.ini's States (and Ikemen's own without it)")
+
+# a real switch in the stub: P2 goes out, P4 (also low) comes in and must not switch straight back
+e = Env()
+e.set_slots([dict(pn=1, name="Rusher", **{"def": "chars/rusher/rusher.def"}, ai=0, posX=100),
+             dict(pn=2, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, posX=600, life=200),
+             dict(pn=4, name="Mate", **{"def": "chars/mate/mate.def"}, ai=6, posX=900, life=1000, standby=True)])
+e.G.RS = 2
+e.step(30)
+loaded = e.L.eval("function() local E = package.loaded['external.adaptive_ai.engine'] local n = 0 "
+                  "for k in pairs(E.profiles) do if tostring(k):find('mate') then n = n + 1 end end return n end")()
+check(loaded >= 1, "the benched partner's learned data is loaded before it is tagged in")
+e.L.execute("STATE[2].standby = true STATE[4].standby = false STATE[4].life = 250")
+n4 = 0
+for i in range(300):
+    e.step(1)
+    n4 += 1 if e.maps(4).get("aai_tw") else 0
+check(n4 == 0, "after the switch, P4 (now low on life too) presses nothing during the cooldown (%d)" % n4)
+e.L.execute("STATE[2].life = 1000")
+for i in range(400):
+    e.step(1)
+    n4 += 1 if e.maps(4).get("aai_tw") else 0
+check(n4 >= 1, "and once 8 s have passed it may switch back to the now healthier P2 (%d)" % n4)
 
 print("== installer ==")
 import install

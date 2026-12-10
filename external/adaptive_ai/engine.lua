@@ -557,6 +557,15 @@ function E.teams(pn)
 			end
 		end
 		E.teams_t, E.teams_v = E.tick, sides
+		-- when the member out on the field changes, the side has just switched (Tag.cooldown counts from here)
+		E.side_out, E.side_switch_t = E.side_out or {}, E.side_switch_t or {}
+		for sd = 1, 2 do
+			local out = {}
+			for _, m in ipairs(sides[sd]) do if not m.standby and m.alive then out[#out + 1] = m.pn end end
+			local sig = table.concat(out, ",")
+			if E.side_out[sd] ~= nil and E.side_out[sd] ~= sig then E.side_switch_t[sd] = E.tick end
+			E.side_out[sd] = sig
+		end
 	end
 	player(pn)
 	return E.teams_v
@@ -590,7 +599,7 @@ function E.team_view(pn, sidenum)
 	local sides = E.teams(pn)
 	local mine, theirs = sides[sidenum] or {}, sides[3 - sidenum] or {}
 	local v = { mates = {}, waiting = 0, life = 0, opp_life = 0, ko = 0, opp_ko = 0, order = {}, self_standby = false,
-		sys = E.tag_system() }
+		sys = E.tag_system(), since_switch = E.tick - ((E.side_switch_t or {})[sidenum] or -100000) }
 	for _, m in ipairs(mine) do
 		if m.pn == pn then v.self_standby = m.standby end
 		v.life = v.life + math.max(0, m.life)
@@ -838,6 +847,7 @@ function E.step()
 				local eidx = active and find_enemy(pn) or nil
 				if not active or eidx == nil then
 					player(pn)
+					if not sl.brain and alive() then get_profile(sl.idkey) player(pn) end -- ready before it is tagged in
 					sl.why = active and "no enemy to fight" or "benched / KO'd"
 					if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end
 				else
