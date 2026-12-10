@@ -1,0 +1,14 @@
+addtag - tag system for 2v2 and 3v3 tag in Ikemen GO, by BurningSoul
+Based on the ZSS version of add004 (shiyo kakuge). Included in the Adaptive AI pack with the author's permission.
+The original add is for non-commercial purposes only; so is this.
+
+Install: python tools/install.py "path/to/Ikemen GO" --addtag   (or the GUI's Home tab: Install addtag)
+Remove:  python tools/install.py "path/to/Ikemen GO" --remove-addtag
+It points save/config.ini's [Common] Air, Cmd and Const at data/addtag, adds Add.cns, Add.zss and Tag.cns to States
+and Tag.def to Fx (backup: save/config.ini.addtag.bak; old values in save/adaptive_ai_addtag.json).
+Do not use it with add004-patched characters or add004's common1.cns.
+
+Controls (from its common.cmd): back or forward + d / w = switch to the previous / next partner; d / w alone = call
+that partner's assist; down + d / w during a super = hyper cancel into the partner's super. Per-character options
+are constants in the character's CNS ([Constants]: StateTagAssist, StateTagSuperAssist, superAttacksStartStateno,
+superAttacksEndStateno, ...).

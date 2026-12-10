@@ -26,7 +26,8 @@ CORE = [
 TOOLS = [
     "adaptive_ai.default.cfg", "tools/aai_cfg.py", "tools/aai_movelist.py", "tools/aai_scan.py", "tools/adaptive_ai_gui.py",
     "tools/install.py", "tools/train.py", "tools/simulate.py", "tools/aai_update.py", "adaptive_ai.version",
-]
+] + ["tools/addons/addtag/" + f for f in ("ABOUT.txt", "Add.cns", "Add.zss", "Tag.cns", "Tag.def", "Tag.snd", "common.air",
+                                         "common.cmd", "common.const")]
 FILES = CORE + TOOLS
 
 
@@ -57,17 +58,139 @@ def patch_config(path, add, zss=ZSS, backup=True):
     return "Could not find a 'States =' line under [Common] in %s. Add '%s' to it by hand." % (path, zss)
 
 
-def has_tag_mode(dest):
-    """Ikemen GO's tag system switches partners on the TagShiftFwd / TagShiftBack commands of data/common.cmd (the w
-    and d buttons). Builds without them would reject the tag file, so it is only registered where they exist."""
+def common_values(ini_path, key):
+    """the comma-separated values of a [Common] key in save/config.ini (States, Cmd, Air...), all numbered variants"""
+    out = []
     try:
-        txt = open(os.path.join(dest, "data", "common.cmd"), encoding="utf-8", errors="replace").read()
+        text = open(ini_path, encoding="utf-8", errors="replace").read()
     except OSError:
-        return False
-    return bool(re.search(r'name\s*=\s*"TagShiftFwd"', txt, re.I))
+        return out
+    sec = None
+    for ln in text.splitlines():
+        m = re.match(r"^\s*\[(.+?)\]", ln)
+        if m:
+            sec = m.group(1).lower()
+        m = re.match(r"^\s*%s\d*\s*=\s*(.*)$" % key, ln, re.I)
+        if sec == "common" and m:
+            out += [x.strip() for x in m.group(1).split(";")[0].split(",") if x.strip()]
+    return out
 
 
-def install(dest, scan=False, native_flags=True, tag=None):
+def has_tag_mode(dest):
+    """Ikemen GO's tag system switches partners on the TagShiftFwd / TagShiftBack commands of the common command file
+    (data/common.cmd, or the one save/config.ini names - addtag has its own); those are the w and d buttons. Builds
+    without them would reject the tag file, so it is only registered where they exist."""
+    cmds = common_values(os.path.join(dest, "save", "config.ini"), "Cmd") or ["data/common.cmd"]
+    for rel in cmds:
+        try:
+            txt = open(os.path.join(dest, rel), encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        if re.search(r'name\s*=\s*"TagShiftFwd"', txt, re.I) or re.search(r'^\s*command\s*=\s*w\s*$', txt, re.I | re.M):
+            return True
+    return False
+
+
+# ------------------------------------------------------------------ addtag (optional)
+# BurningSoul's tag system for 2v2 / 3v3 tag (switches, tag cancels, assists, dual hypers), based on add004's ZSS
+# version. Shipped in addons/addtag with the author's permission; non-commercial use only, like the original.
+ADDTAG_SRC = os.path.join(PACK, "tools", "addons", "addtag")
+ADDTAG_DIR = "data/addtag"
+ADDTAG_STATES = ["data/addtag/Add.cns", "data/addtag/Add.zss", "data/addtag/Tag.cns"]
+ADDTAG_SET = {"Air": "data/addtag/common.air", "Cmd": "data/addtag/common.cmd", "Const": "data/addtag/common.const"}
+ADDTAG_FX = "data/addtag/Tag.def"
+ADDTAG_STATE_FILE = "adaptive_ai_addtag.json"
+
+
+def _edit_common(path, edit):
+    """edit(key, values) -> new values or None for each [Common] line; writes back with the same line endings"""
+    text = open(path, encoding="utf-8", errors="replace").read()
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(nl)
+    sec, seen = None, set()
+    for i, ln in enumerate(lines):
+        m = re.match(r"^\s*\[(.+?)\]", ln)
+        if m:
+            sec = m.group(1).lower()
+        m = re.match(r"^(\s*)(\w+?)(\s*=\s*)(.*)$", ln)
+        if sec == "common" and m and not ln.lstrip().startswith(";"):
+            key = m.group(2)
+            vals = [x.strip() for x in m.group(4).split(",") if x.strip()]
+            new = edit(key, vals)
+            seen.add(key.lower())
+            if new is not None:
+                lines[i] = m.group(1) + key + m.group(3) + ", ".join(new)
+    open(path, "w", encoding="utf-8", newline="").write(nl.join(lines))
+    return seen
+
+
+def install_addtag(dest):
+    """copy addtag to data/addtag and point save/config.ini at it (old values kept in save/adaptive_ai_addtag.json)"""
+    import json
+    ini = os.path.join(dest, "save", "config.ini")
+    if not os.path.isfile(ini):
+        return "save/config.ini not found - start Ikemen GO once so it creates it, then run this again."
+    os.makedirs(os.path.join(dest, ADDTAG_DIR), exist_ok=True)
+    for fn in os.listdir(ADDTAG_SRC):
+        shutil.copyfile(os.path.join(ADDTAG_SRC, fn), os.path.join(dest, ADDTAG_DIR, fn))
+    state_path = os.path.join(dest, "save", ADDTAG_STATE_FILE)
+    old = {}
+    if os.path.isfile(state_path):
+        old = json.load(open(state_path, encoding="utf-8"))
+    shutil.copyfile(ini, ini + ".addtag.bak")
+
+    def edit(key, vals):
+        k = key.lower()
+        for name, val in ADDTAG_SET.items():
+            if k == name.lower():
+                if vals != [val]:
+                    old.setdefault(name, vals)
+                return [val]
+        if k == "states":
+            rest = [v for v in vals if v not in ADDTAG_STATES]
+            at = len(rest)
+            for anchor in ("data/training.zss", "data/attackdata.zss"):
+                if anchor in rest:
+                    at = min(at, rest.index(anchor))
+            return rest[:at] + ADDTAG_STATES + rest[at:]
+        if k == "fx":
+            return vals if ADDTAG_FX in vals else vals + [ADDTAG_FX]
+        return None
+    seen = _edit_common(ini, edit)
+    missing = [k for k in ("states",) if k not in seen]
+    json.dump(old, open(state_path, "w", encoding="utf-8"), indent=1)
+    if missing:
+        return "no 'States =' line under [Common] in save/config.ini; add %s to it by hand" % ", ".join(ADDTAG_STATES)
+    return None
+
+
+def remove_addtag(dest):
+    """undo install_addtag: the old Air / Cmd / Const values come back, addtag's States and Fx entries go"""
+    import json
+    ini = os.path.join(dest, "save", "config.ini")
+    if not os.path.isfile(ini):
+        return "save/config.ini not found"
+    state_path = os.path.join(dest, "save", ADDTAG_STATE_FILE)
+    old = json.load(open(state_path, encoding="utf-8")) if os.path.isfile(state_path) else {}
+    defaults = {"Air": ["data/common.air"], "Cmd": ["data/common.cmd"], "Const": ["data/common.const"]}
+
+    def edit(key, vals):
+        k = key.lower()
+        for name, val in ADDTAG_SET.items():
+            if k == name.lower() and val in vals:
+                return old.get(name) or defaults[name]
+        if k == "states":
+            return [v for v in vals if v not in ADDTAG_STATES]
+        if k == "fx":
+            return [v for v in vals if v != ADDTAG_FX]
+        return None
+    _edit_common(ini, edit)
+    if os.path.isfile(state_path):
+        os.remove(state_path)
+    return None
+
+
+def install(dest, scan=False, native_flags=True, tag=None, addtag=None):
     dest = os.path.abspath(dest)
     if not os.path.isdir(os.path.join(dest, "external")):
         sys.exit("'%s' does not look like an Ikemen GO folder (no 'external' directory)." % dest)
@@ -99,6 +222,15 @@ def install(dest, scan=False, native_flags=True, tag=None):
             print("  If Ikemen GO reports an error in that file, your build is older: run this again with --no-native-flags.")
         else:
             print("Left out", NATIVE_ZSS, "(--no-native-flags): characters' built-in AI keeps running next to Adaptive AI.")
+        if addtag is not None:
+            e4 = install_addtag(dest) if addtag else remove_addtag(dest)
+            if e4:
+                print("WARNING:", e4)
+            elif addtag:
+                print("Installed BurningSoul's addtag tag system into", ADDTAG_DIR, "and switched save/config.ini to it "
+                      "(backup: config.ini.addtag.bak). Do not use it with add004-patched characters or add004's common1.cns.")
+            else:
+                print("Removed addtag from save/config.ini (the files in", ADDTAG_DIR, "were left in place).")
         use_tag = has_tag_mode(dest) if tag is None else tag
         err3 = patch_config(ini, use_tag, TAG_ZSS, backup=False)
         if err3:
@@ -142,5 +274,11 @@ if __name__ == "__main__":
     g.add_argument("--tag", dest="tag", action="store_true", default=None, help="register the tag buttons file even "
                    "if data/common.cmd has no TagShiftFwd command")
     g.add_argument("--no-tag", dest="tag", action="store_false", help="never register the tag buttons file")
+    g2 = ap.add_mutually_exclusive_group()
+    g2.add_argument("--addtag", dest="addtag", action="store_true", default=None,
+                    help="also install BurningSoul's addtag tag system (switches, tag cancels, assists, dual hypers) and "
+                    "point save/config.ini at it")
+    g2.add_argument("--remove-addtag", dest="addtag", action="store_false",
+                    help="switch save/config.ini back from addtag to Ikemen GO's own common files")
     a = ap.parse_args()
-    uninstall(a.ikemen_dir) if a.uninstall else install(a.ikemen_dir, a.scan, not a.no_native_flags, a.tag)
+    uninstall(a.ikemen_dir) if a.uninstall else install(a.ikemen_dir, a.scan, not a.no_native_flags, a.tag, a.addtag)

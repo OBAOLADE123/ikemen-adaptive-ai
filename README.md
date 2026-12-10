@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.18)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.19)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,11 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.19
+Run *Install / update* (or *Update now*). To use BurningSoul's addtag tag system, press *Install addtag* on the Home
+tab (or `python tools/install.py "path/to/Ikemen GO" --addtag`); *Remove addtag* / `--remove-addtag` switches back.
+No rescan.
+
 ### To v3.18
 Run *Install / update* (or *Update now*) so the new file `data/adaptive_ai_tag.zss` is copied and registered in
 `save/config.ini`, and the `[Tag]` settings are added to `adaptive_ai.cfg`. No rescan.
@@ -256,7 +261,8 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_tag.py` (27: tag decisions, which button, learning, giving up, stub tag match, installer), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
+  unsafe zips, offline), `test_tag.py` (43: tag decisions, which button, learning, giving up, addtag switches / tag cancels / hyper cancels /
+  assists, stub tag match, system detection, installer incl. installing and removing addtag), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -299,6 +305,34 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.19 - BurningSoul's addtag tag system
+addtag (by BurningSoul, based on the ZSS version of add004; included with his permission, non-commercial use like the
+original) is a tag system for 2v2 and 3v3 tag with switches, tag cancels, assists and dual hypers. It is now shipped in
+`tools/addons/addtag` and the AI plays it.
+* **Installing it:** Home tab *Install addtag* or `install.py --addtag`: copies it to `data/addtag` and points
+  `save/config.ini` at it - Air, Cmd and Const to its common files, `Add.cns`, `Add.zss`, `Tag.cns` into States (before
+  `training.zss`), `Tag.def` into Fx - with a backup (`config.ini.addtag.bak`); *Remove addtag* / `--remove-addtag` puts
+  the old values back. Do not use it with add004-patched characters or add004's `common1.cns`.
+* **Playing it** (`[Tag] system = auto` finds it in config.ini's States; `addtag` / `ikemen` force one):
+  * *switch* (low life, hurt with red life, opponent dizzy or down): back + d / w - addtag's `shift_fwd` / `shift_back`;
+  * *tag cancel* (new): when one of its attacks hits and it has half a bar, it switches mid-combo so the partner comes
+    in attacking;
+  * *hyper cancel* (new): when a super hits and it has a bar, down + d / w cancels into the partner's super;
+  * *assists* (new): d / w alone calls the partner in for an attack - in neutral at mid range, or while a hit lands
+    (addtag allows them after about 5 seconds of a round; the AI waits 5 seconds between calls).
+  With three members it picks the button that brings in the healthiest partner (d = previous, w = next).
+* **Each of these is learned** like the v3.18 switches: tag-cancel, hyper-cancel, assist in neutral and assist on a hit
+  each have their own value for doing it vs not, judged by the damage dealt minus damage taken in the 5 seconds after,
+  per character. Something that never comes out after 4 tries (no meter, the system refuses it) is dropped for the match.
+* With addtag the characters' built-in AI stays off, as usual; addtag's own AI switching (random, when the leader has
+  less life than its partner) only runs for characters with an AI level, so the adaptive AI makes these choices.
+* Settings: `[Tag]` system, tag_cancels, hyper_cancels, assists.
+* The installer now also checks the command file `save/config.ini` names (addtag's) for the tag commands before
+  registering `data/adaptive_ai_tag.zss`.
+* Not verified in Ikemen GO itself (tested against a stub of its Lua API): the exact timing addtag accepts for each
+  command (the AI presses for up to 7 / 20 / 45 frames and gives up after that); a character with its own super range
+  (`superAttacksStartStateno` constants other than 3000-3999) is only seen in a super when the AI started it as one.
 
 ### v3.18 - tag team matches
 Report: in tag team matches the AI played but never tagged in another character, not at low health and not when the

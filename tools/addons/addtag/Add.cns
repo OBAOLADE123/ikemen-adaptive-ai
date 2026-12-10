@@ -1,0 +1,6004 @@
+; common state file for M.U.G.E.N 1.0 (MOD: addoo4 Basic::SVC)
+
+; system variables usage
+; ----------------------
+; var name    type   purpose
+; --------    ----   -------
+; sysvar(0)   temp   set by state 5081 (hitl_slide) to 1 to prevent
+;                    showing ground hit frame in state 5110 (hit_liedown).
+;                    used by guarding states.
+;                    used in state 195900 for setting partner-assist-stateno.
+; sysvar(1)   temp   used by state 40 (jump start) and 45 (air jump start)
+;                    to keep track of which way to jump.
+;                    used by state 5100 and 5110 to remember downward
+;                    velocity of player just before hitting the ground.
+;                    used in state 5080 for storing the anim # to display.
+; sysvar(4)   temp   team mode
+
+; ---------
+; (options)
+; ---------
+; sysvar(2)   temp   hitshake anim
+;                    used in state 120-155 (guard) for ai-flag
+; sysvar(3)   temp
+; sysfvar(0)  int    lifebar helper id
+;                    used by state -2
+; sysfvar(1)  int    jump type
+; sysfvar(4)  int    tag mode
+
+; the following states have special handling within mugen,and should be
+; overridden with caution:
+; jump start (40): airjumping bookkeeping at time=0
+; all guard states (120-155): guard handling throughout state
+; hit_trip,shaking (5070): defense increases at time=0
+; downed get-hit (hit ground from fall) (5100):
+;   defense increases at time=0,player becomes invincible if within 10
+;   ticks of getting up
+; hit_liedown (5110): player changes to get-up state (5120) when ready
+; hit_getup (5120): player's defence is restored to normal at time=0
+; hitfall_recover (5200): player's defence is restored at time=0
+; hitfall_airrecover (5210): player's defence is restored at time=0
+
+;@@Debug@@;
+
+;;---
+;; Find these Marks to Config.
+;; ‚±‚Ì•W‹L‚ğŒŸõ‚µ‚Äİ’è‚ğ•Ï‚¦‚Ä‚­‚¾‚³‚¢B
+
+;;>>@Config.
+;;>>@Config.System_Switch>>
+;;>>@Config.Stage_Type>>
+;;>>@Config.Power_Mode>>
+;;>>@Config.LifeBar>>
+;;>>@Config.LifeBar_Draw>>
+;;>>@Config.GuardBar>>
+;;>>@Config.PowerBar>>
+;;>>@Config.PowerBar_Draw>>
+;;>>@Config.Name_Info>>
+;;>>@Config.Face_Info>>
+;;>>@Config.Face>>
+;;>>@Config.Combo.Pos>>
+;;>>@Config.Counter_Hit>>
+;;>>@Config.DamageToPower>>
+;;>>@Config.Power_Start>>
+;;>>@Config.Icon_FirstAttack_Pos>>
+;;>>@Config.Icon_CPU_Pos>>
+;;>>@Config.Score>>
+;;>>@Config.Message_Pos>>
+;;>>@Config.KO>>
+;;>>@Config.Ground_Dust_Effect>>
+;;>>@Config.AI>>
+;;>>@Config.AI_Ref>>
+;;>>@Config.Display_Input>>
+;;>>@Config.Tag_Command>>
+;;>>@Config.Tag_FirstPlayer_Select>>
+;;>>@Config.Camera>>
+
+;;>>@Config.Tag_Assist_StateNo>>
+;; tag-mode.partner.statedef [190190-190199]
+;; partner-assist/striker.stateno registration [195900]
+;;>>@Config.Round_Fight>>
+;; round-call.statedef [18000]
+;;>>@Config.Ranking>>
+;; rank.panel.statedef [99980]
+
+
+; Common state file for M.U.G.E.N 1.0
+;
+; System variables usage
+; ----------------------
+; Var name    Type   Purpose
+; --------    ----   -------
+; sysvar(0)   Temp   Set by state 5081 (HITL_SLIDE) to 1 to prevent
+;                    showing ground hit frame in state 5110 (HIT_LIEDOWN).
+;                    Used by guarding states.
+; sysvar(1)   Temp   Used by state 40 (Jump Start) amd 45 (Air Jump Start)
+;                    to keep track of which way to jump.
+;                    Used by state 5100 and 5110 to remember downward
+;                    velocity of player just before hitting the ground.
+;                    Used in state 5080 for storing the anim # to display.
+
+; The following states have special handling within MUGEN, and should be
+; overridden with caution:
+; Jump Start (40): airjumping bookkeeping at time = 0
+; All guard states (120-155): guard handling throughout state
+; Hit_trip, shaking (5070): defense increases at time = 0
+; Downed get-hit (hit ground from fall) (5100):
+;   defense increases at time = 0, player becomes invincible if within 10
+;   ticks of getting up
+; Hit_liedown (5110): player changes to get-up state (5120) when ready
+; Hit_getup (5120): player's defence is restored to normal at time = 0
+; Hitfall_recover (5200): player's defence is restored at time = 0
+; Hitfall_airrecover (5210): player's defence is restored at time = 0
+; common state file for M.U.G.E.N 1.0 (MOD: addoo4 Basic::SVC)
+
+; system variables usage
+; ----------------------
+; var name    type   purpose
+; --------    ----   -------
+; sysvar(0)   temp   set by state 5081 (hitl_slide) to 1 to prevent
+;                    showing ground hit frame in state 5110 (hit_liedown).
+;                    used by guarding states.
+;                    used in state 195900 for setting partner-assist-stateno.
+; sysvar(1)   temp   used by state 40 (jump start) and 45 (air jump start)
+;                    to keep track of which way to jump.
+;                    used by state 5100 and 5110 to remember downward
+;                    velocity of player just before hitting the ground.
+;                    used in state 5080 for storing the anim # to display.
+; sysvar(4)   temp   team mode
+
+; ---------
+; (options)
+; ---------
+; sysvar(2)   temp   hitshake anim
+;                    used in state 120-155 (guard) for ai-flag
+; sysvar(3)   temp
+; sysfvar(0)  int    lifebar helper id
+;                    used by state -2
+; sysfvar(1)  int    jump type
+; sysfvar(4)  int    tag mode
+
+; the following states have special handling within mugen,and should be
+; overridden with caution:
+; jump start (40): airjumping bookkeeping at time=0
+; all guard states (120-155): guard handling throughout state
+; hit_trip,shaking (5070): defense increases at time=0
+; downed get-hit (hit ground from fall) (5100):
+;   defense increases at time=0,player becomes invincible if within 10
+;   ticks of getting up
+; hit_liedown (5110): player changes to get-up state (5120) when ready
+; hit_getup (5120): player's defence is restored to normal at time=0
+; hitfall_recover (5200): player's defence is restored at time=0
+; hitfall_airrecover (5210): player's defence is restored at time=0
+
+;@@Debug@@;
+
+;;---
+;; Find these Marks to Config.
+;; ‚±‚Ì•W‹L‚ğŒŸõ‚µ‚Äİ’è‚ğ•Ï‚¦‚Ä‚­‚¾‚³‚¢B
+
+;;>>@Config.
+;;>>@Config.System_Switch>>
+;;>>@Config.Stage_Type>>
+;;>>@Config.Power_Mode>>
+;;>>@Config.LifeBar>>
+;;>>@Config.LifeBar_Draw>>
+;;>>@Config.GuardBar>>
+;;>>@Config.PowerBar>>
+;;>>@Config.PowerBar_Draw>>
+;;>>@Config.Name_Info>>
+;;>>@Config.Face_Info>>
+;;>>@Config.Face>>
+;;>>@Config.Combo.Pos>>
+;;>>@Config.Counter_Hit>>
+;;>>@Config.DamageToPower>>
+;;>>@Config.Power_Start>>
+;;>>@Config.Icon_FirstAttack_Pos>>
+;;>>@Config.Icon_CPU_Pos>>
+;;>>@Config.Score>>
+;;>>@Config.Message_Pos>>
+;;>>@Config.KO>>
+;;>>@Config.Ground_Dust_Effect>>
+;;>>@Config.AI>>
+;;>>@Config.AI_Ref>>
+;;>>@Config.Display_Input>>
+;;>>@Config.Tag_Command>>
+;;>>@Config.Tag_FirstPlayer_Select>>
+;;>>@Config.Camera>>
+
+;;>>@Config.Tag_Assist_StateNo>>
+;; tag-mode.partner.statedef [190190-190199]
+;; partner-assist/striker.stateno registration [195900]
+;;>>@Config.Round_Fight>>
+;; round-call.statedef [18000]
+;;>>@Config.Ranking>>
+;; rank.panel.statedef [99980]
+
+
+;------------------------
+;------------------------
+; Stand
+[statedef 0]
+type=s
+physics=s
+sprpriority=0
+
+[state 0] ;[.00] ; remove special helpers
+	type=selfstate
+	trigger1=ishelper(99997) && (var(57)=11111) && (var(58)=22222) && (var(59)=33333)
+	trigger2=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	trigger3=ishelper(90900) || ishelper(159005)
+	value=159990
+	ignorehitpause=1
+
+[state 0] ;[.01b] ; partner_standby ; ƒp[ƒgƒi[‘Ò‹@
+	type=selfstate
+	trigger1=!time && numpartner && !ishelper && sysfvar(4)>0 && alive && roundstate=2 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(22)=4
+	value=190190
+
+;---
+; Guard ; –h
+[state 0] ;[.05a1]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && inguarddist
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/10000)%10
+	value=120
+	ctrl=0
+; Roll ; ”ğ
+[state 0] ;[.05a2]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && selfanimexist(195200)
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/100000)%10=1
+	value=110
+; Jump ; ’µ
+[state 0] ;[.05a3]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && time>0 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[4,7])
+	value=ifelse( ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[6,7]), 48, 142000 +(((playerid(floor(sysfvar(0))),var(18)/100000)%10)-4)*10 +((playerid(floor(sysfvar(0))),var(18)/1000000)%10) )
+; Run ; ‘–
+[state 0] ;[.05a4]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && time>5 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>0 && (p2bodydist x!=[-58,58]) && (playerid(floor(sysfvar(0))),var(19)/1000)%1000=0
+	trigger1=random<p2bodydist x*2 || (p2movetype=i && random<100) || p2stateno=190116 ;; dizzy
+	value=100
+; Back_Step ; ‘Ş
+[state 0] ;[.05a5]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && time>5 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>0 && (p2bodydist x=[-80,80]) && p2stateno!=190116 && random<120
+	value=105
+; Walk ; •à
+[state 0] ;[.05a6]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && time>5 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>0 && (playerid(floor(sysfvar(0))),var(19)/10)%10=0 && random<200
+	value=21
+;---
+;---
+[state 0] ;[.06]
+	type=changeanim
+	trigger1=(anim!=0 && anim!=5) || (anim=5 && animtime=0)
+	value=0
+
+[state 0] ;[.07]
+	type=velset
+	trigger1=!time
+	y=0
+[state 0] ;[.08]
+	type=velset
+	trigger1=abs(vel x)<const(movement.stand.friction.threshold) || time=4
+	x=0
+;---
+[state 0] ;[.09]
+	type=changestate
+	trigger1=time>80 && (lose || drawgame) && (prevstateno=190195) && roundstate>2
+	value=ifelse(selfanimexist(170),170,175)
+	ctrl=1
+;---
+[state 0] ;[.10]
+	type=changestate
+	trigger1=!alive
+	value=5050
+
+;--- <<IKEMEN‚É‚Í–³—p>>
+;--- for_debug in 4vs4 when intro skipped
+[state 0] ;[.20a]
+	type=turn
+	trigger1=!ishelper && numpartner>1 && roundstate=2 ;;&& time<2
+	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(28)<2 && id>playerid(floor(sysfvar(0))),sysvar(0)+1
+	trigger1=facing=ifelse(teamside=1,-1,1)
+	persistent=0
+[state 0] ;[.20e]
+	type=posset
+	trigger1=!ishelper && numpartner>1 && roundstate=2 ;;&& time<2
+	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(28)<2 && id>playerid(floor(sysfvar(0))),sysvar(0)+1
+	trigger1=playeridexist(playerid(floor(sysfvar(0))),sysvar(0))
+	x=playerid(playerid(floor(sysfvar(0))),sysvar(0)),pos x  +(id-playerid(floor(sysfvar(0))),sysvar(0))*const240p(25)  *ifelse(teamside=1,-1,1)
+	y=0
+	persistent=0
+
+;------------------------
+;------------------------
+; Stand to Crouch
+[statedef 10]
+type=c
+physics=c
+
+[state 0] ;[.01a]
+	type=changeanim
+	trigger1=!time && (anim!=10)
+	value=10
+
+[state 0] ;[.05]
+	type=velmul
+	trigger1=1
+	x=0.75
+[state 0] ;[.06]
+	type=velset
+	trigger1=abs(vel x)<const(movement.crouch.friction.threshold)
+;op;	trigger2=time>2
+	x=0
+[state 0] ;[.08]
+	type=changestate
+	trigger1=animtime=0
+	value=11
+
+;------------------------
+; Crouching
+[statedef 11]
+type=c
+physics=c
+sprpriority=0
+
+[state 0] ;[.01b] ; partner_standby ; ƒp[ƒgƒi[‘Ò‹@
+	type=selfstate
+	trigger1=!time && numpartner && !ishelper && sysfvar(4)>0 && alive && roundstate=2 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(22)=4
+	value=190190
+
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=(anim!=11 && anim!=6) || (anim=6 && animtime=0)
+	value=11
+
+[state 0] ;[.03]
+	type=velset
+;v1.0;	trigger1=abs(vel x)<const(movement.crouch.friction.threshold)
+	trigger1=1
+	x=0
+;---
+;---
+; Guard ; –h
+[state 0] ;[.05a1]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && inguarddist
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/10000)%10
+	value=120
+	ctrl=0
+; Roll ; ”ğ
+[state 0] ;[.05a2]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && sysvar(0)>0 && playeridexist(floor(sysfvar(0))) && selfanimexist(195200)
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/100000)%10=1
+	value=110
+; Jump ; ’µ
+[state 0] ;[.05a3]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[4,7])
+	value=ifelse( ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[6,7]), 48, 142000 +(((playerid(floor(sysfvar(0))),var(18)/100000)%10)-4)*10 +((playerid(floor(sysfvar(0))),var(18)/1000000)%10) )
+;---
+
+;------------------------
+; Crouch to Stand
+[statedef 12]
+type=s
+physics=s
+
+[state 0] ;[.01a]
+	type=changeanim
+	trigger1=!time && (anim!=12)
+	value=12
+
+[state 0] ;[.08]
+	type=changestate
+	trigger1=animtime=0
+	value=0
+
+;------------------------
+;------------------------
+; Walk
+[statedef 20]
+type=s
+physics=s
+sprpriority=0
+;; movetype=i
+;---
+[state 0] ;[.01b] ; partner_standby ; ƒp[ƒgƒi[‘Ò‹@
+	type=selfstate
+	trigger1=!time && numpartner && !ishelper && sysfvar(4)>0 && alive && roundstate=2 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(22)=4
+	value=190190
+;---
+[state 0] ;[.00]
+	type=selfstate
+	trigger1=!time && roundstate=2 && ctrl && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>0
+	value=21
+;---
+[state 0] ;[.02a]
+	type=velset
+	trigger1=command="holdfwd"
+	x=const(velocity.walk.fwd.x)
+[state 0] ;[.02b]
+	type=velset
+	trigger1=command="holdback"
+	x=const(velocity.walk.back.x)
+[state 0] ;[.03a]
+	type=changeanim
+	trigger1=(vel x>0) && ((anim=5 && animtime=0) || (anim!=5 && anim!=20))
+	value=20
+[state 0] ;[.03b]
+	type=changeanim
+	trigger1=(vel x<0) && ((anim=5 && animtime=0) || (anim!=5 && anim!=21))
+	value=21
+;------------------------
+;---
+; Walk_ai
+[statedef 21]
+type=s
+physics=n
+sprpriority=0
+ctrl=0
+facep2=1 ;; autoturn
+;---
+[state 0] ;[.02a]
+	type=velset
+	trigger1=!time
+	trigger2=(((gametime+id)%32=0) && (random<500))
+	trigger2=(p2bodydist x>120) || random<100
+	x=const(velocity.walk.fwd.x)
+[state 0] ;[.02b]
+	type=velset
+	trigger1=!time && random<350
+	trigger2=(((gametime+id)%32=0) && (random<500))
+	trigger2=(p2bodydist x<60) || random<100
+	x=const(velocity.walk.back.x)
+;---
+[state 0] ;[.03a]
+	type=changeanim
+	trigger1=(vel x>0) && ((anim=5 && animtime=0) || (anim!=5 && anim!=20))
+	value=20
+[state 0] ;[.03b]
+	type=changeanim
+	trigger1=(vel x<0) && ((anim=5 && animtime=0) || (anim!=5 && anim!=21))
+	value=21
+;---
+; Guard ; –h
+[state 0] ;[.05a1]
+	type=changestate
+	trigger1=roundstate=2 && time>0 && inguarddist && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/10000)%10
+	value=120
+	ctrl=0
+; Roll ; ”ğ
+[state 0] ;[.05a2]
+	type=changestate
+	trigger1=roundstate=2 && time>1 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && selfanimexist(195200)
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/100000)%10=1
+	value=110
+; Jump ; ’µ
+[state 0] ;[.05a3]
+	type=changestate
+	trigger1=roundstate=2 && time>3 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[4,7])
+	value=ifelse( ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[6,7]), 48, 142000 +(((playerid(floor(sysfvar(0))),var(18)/100000)%10)-4)*10 +((playerid(floor(sysfvar(0))),var(18)/1000000)%10) )
+; Run ; ‘–
+[state 0] ;[.05a4]
+	type=changestate
+	trigger1=roundstate=2 && time>9 && sysvar(2)>1 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (p2bodydist x!=[-100,100]) && (playerid(floor(sysfvar(0))),var(19)/1000)%1000=0
+	trigger1=random<p2bodydist x/2 || (p2movetype!=a && random<80) || p2stateno=190116 ;; dizzy
+	value=100
+	ctrl=1
+; Back_Step ; ‘Ş
+[state 0] ;[.05a5]
+	type=changestate
+	trigger1=roundstate=2 && time>6 && sysvar(2)>1 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (p2bodydist x=[-80,80]) && p2stateno!=190116 && random<80
+	trigger1=(vel x<0)
+	value=105
+;---
+[state 0] ;[.06]
+	type=changestate
+	trigger1=time>60 || roundstate!=2
+	trigger2=time>9 && ((backedgebodydist<=0) || (frontedgebodydist<=0) || (p2bodydist x=[-36,36]))
+	trigger3=time>1 && (p2dist x<0) ;; turn
+	value=0
+	ctrl=1
+
+
+;------------------------
+; Jump start
+; sv01:	0:normal / 1:long / 2:small / 3:middle
+;------------------------
+[statedef 40]
+type=u
+physics=u
+
+;---
+[state 0] ;[.00]
+	type=changestate
+	trigger1=!time && roundstate=2 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && selfanimexist(195200)
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>0
+	value= 0 ;; ifelse(prevstateno!=stateno,prevstateno,10) ;; cancel
+;---
+
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=!time
+	value=40
+[state 0] ;[.02]
+	type=sprpriority
+	trigger1=!time
+	value=1
+[state 0] ;[.03]
+	type=ctrlset
+	trigger1=!time
+	value=0
+[state 0] ;[.04]
+	type=velset
+	trigger1=!time
+	x=0
+	y=0
+[state 0] ;[.05]
+	type=statetypeset
+	trigger1=!time
+	statetype=s
+	physics=s
+; direction ; •ûŒü
+[state 0] ;[.06]
+	type=varset
+	trigger1=!time
+	sysvar(1)=0
+[state 0] ;[.06b]
+	type=varset
+	trigger1=command="holdfwd" || prevstateno=100
+	sysvar(1)=1
+[state 0] ;[.06c]
+	type=varset
+	trigger1=command="holdback" && command!="holdfwd" && prevstateno!=100
+	sysvar(1)=-1
+;---
+; jump type ; ƒWƒƒƒ“ƒví—Ş
+; normal (=0 def)
+[state 0] ;[.07a]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=0
+; long jump (=1)
+[state 0] ;[.07b]
+	type=varset
+	triggerall=!time
+	trigger1=prevstateno=100
+	trigger2=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger2=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(44)>0
+	sysfvar(1)=1
+; small jump (=2)
+[state 0] ;[.07c]
+	type=varset
+	trigger1=command!="holdup" && sysfvar(1)=0
+	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(22)!=2
+	sysfvar(1)=2
+; mid hump (=3)
+[state 0] ;[.07d]
+	type=varset
+	trigger1=command!="holdup" && sysfvar(1)=1
+	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(22)!=2
+	sysfvar(1)=3
+;---
+; vel x - normal / small
+[state 0] ;[.08a]
+	type=velset
+	trigger1=animtime=0 && (sysfvar(1)=0 || sysfvar(1)=2)
+	x=ifelse(sysvar(1)=0,const(velocity.jump.neu.x),ifelse(sysvar(1)=1,const(velocity.jump.fwd.x),const(velocity.jump.back.x)))
+; vel x - mid / long
+[state 0] ;[.08b]
+	type=velset
+	trigger1=animtime=0 && (sysfvar(1)=1 || sysfvar(1)=3)
+	x=ifelse(sysvar(1)=0,const(velocity.jump.neu.x),ifelse(sysvar(1)=1,const(velocity.runjump.fwd.x),const(velocity.runjump.back.x)))
+;---
+; vel y - normal
+[state 0] ;[.09a]
+	type=velset
+	trigger1=animtime=0
+	y=const(velocity.jump.y)
+; vel y - long
+[state 0] ;[.09b]
+	type=velset
+	trigger1=animtime=0 && sysfvar(1)=1
+	y=const(velocity.runjump.y)
+; vel y - small / mid
+[state 0] ;[.09c]
+	type=velset
+	trigger1=animtime=0 && sysfvar(1)>=2
+	y=-const(movement.yaccel)*13.32
+	;; const(movement.yaccel)/0.50*6.66
+	;; const(velocity.runjump.y)/1.41
+[state 0] ;[.10]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+
+;------------------------
+; AirJump start
+[statedef 45]
+type=a
+physics=n
+velset=0,0
+ctrl=0
+
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=selfanimexist(44)
+	value=44
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=!selfanimexist(44)
+	value=41
+[state 0] ;[.02]
+	type=varset
+	trigger1=!time
+	sysvar(1)=0
+[state 0] ;[.03]
+	type=varset
+	trigger1=command="holdfwd"
+	sysvar(1)=1
+[state 0] ;[.04]
+	type=varset
+	trigger1=command="holdback"
+	sysvar(1)=-1
+[state 0] ;[.05]
+	type=velset
+	trigger1=time=2
+	x=ifelse(sysvar(1)=0,const(velocity.airjump.neu.x),ifelse(sysvar(1)=1,const(velocity.airjump.fwd.x),const(velocity.airjump.back.x)))
+	y=const(velocity.airjump.y)
+[state 0] ;[.06]
+	type=changestate
+	trigger1=time=2
+	value=50
+	ctrl=1
+
+;------------------------
+; Jump up
+[statedef 50]
+type=a
+physics=a
+;movetype=i
+
+[state 0] ;[.00]
+	type=playsnd
+	trigger1=!time && (prevstateno!=40)
+	value=f50,0
+	channel=1
+;---
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=!time && (sysfvar(1)<2) ;;<-n,l jump
+	value=ifelse((vel x)=0,41,ifelse((vel x)>0,42,43))
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=!time && (sysfvar(1)>=2) ;;<-m,s jump
+	value=41
+[state 0] ;[.03]
+	type=changeanim
+	trigger1=(vel y>-2) && selfanimexist(anim+3)
+	value=anim+3
+	persistent=0
+;---
+; Guard ; –hŒä
+[state 0] ;[.05]
+	type=changestate
+	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && selfanimexist(195200)
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/10000)%10
+	value=120
+	ctrl=0
+;---
+
+;------------------------
+; Jump Down (empty state for compatibility)
+[statedef 51]
+type=a
+physics=a
+
+[state 0] ;[.00]
+	type=null
+	trigger1=1
+
+;------------------------
+; Jump Land
+[statedef 52]
+type=s
+physics=s
+anim=47
+velset=0,0
+ctrl=0
+[state 0] ;[.00]
+	type=posset
+	trigger1=!time
+	y=0
+[state 0] ;[.01]
+	type=changestate
+	trigger1=animtime=0
+	value=0
+	ctrl=1
+
+;------------------------
+; Jump Up
+[statedef 58]
+type=a
+physics=a
+anim=41
+
+[state 0] ;[.00]
+	type=playsnd
+	trigger1=!time
+	value=f50,0
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=(vel y>-2) && selfanimexist(anim+3)
+	value=anim+3
+	persistent=0
+
+;------------------------
+; Run Fwd
+[statedef 100]
+type=s
+movetype=i
+physics=s
+sprpriority=1
+
+[state 0] ;[.01b] ; partner_standby ; ƒp[ƒgƒi[‘Ò‹@
+	type=selfstate
+	trigger1=!time && numpartner && !ishelper && sysfvar(4)>0 && alive && roundstate=2 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(22)=4
+	value=190190
+
+;---
+; Guard ; –h
+[state 0] ;[.05a]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && time>2 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && inguarddist
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/10000)%10
+	value=120
+	ctrl=0
+; Roll ; ”ğ
+[state 0] ;[.05b]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && time>5 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0))) && selfanimexist(195200)
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(18)/100000)%10=1
+	value=110
+; Jump ; ’µ
+[state 0] ;[.05c]
+	type=changestate
+	trigger1=roundstate=2 && ctrl && time>5 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[4,7])
+	value=ifelse( ((playerid(floor(sysfvar(0))),var(18)/100000)%10=[1,2]), 142011, 142031)
+;---
+;---
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=!time && (anim!=100)
+	value=100
+
+; step sound ; ‘«‰¹
+[state 0] ;[.01]
+	type=playsnd
+	trigger1=(time%12=6) && const(velocity.run.fwd.y)=0 ;;<-edited
+	value=f100,0
+	channel=1
+
+; dash_dust
+[state 0] ;[.03]
+	type=helper
+	trigger1=(time=2) && (pos y=0) && (vel x=0) && !numhelper(152040)
+	id=152040
+	stateno=152040
+	ownpal=1
+	pos=floor(8*const(size.xscale)),floor(-pos y)
+	size.xscale=0.35
+	size.yscale=0.35
+	persistent=0
+
+[state 0] ;[.04]
+	type=velset
+	trigger1=(time>=2) || (prevstateno=40)
+	x=const(velocity.run.fwd.x)
+
+[state 0] ;[.06]
+	type=assertspecial
+	trigger1=1
+	flag=nowalk
+	flag2=noautoturn
+
+[state 0] ;[.07]
+	type=changestate
+	triggerall=time>16
+	trigger1=roundstate!=2
+	;---
+;v1.0;	trigger2=ailevel && ((p2bodydist x=[-42,42]) || random>p2bodydist x*8 || frontedgebodydist<0 || time>60)
+	trigger2=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger2=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>0 && ((p2bodydist x=[-42,42]) || random>p2bodydist x*8 || frontedgebodydist<0 || time>60)
+	;---
+;v1.0;	trigger3=command!="holdfwd" && !ailevel
+	trigger3=command!="holdfwd" && (sysfvar(0)<1 || (sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))=0))
+	trigger4=command!="holdfwd" && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger4=playerid(floor(sysfvar(0))),var(0)!=90900 || playerid(floor(sysfvar(0))),var(51)<1
+	;---
+	value=0
+
+;------------------------
+; Run Back / Back Step
+[statedef 105]
+type=a
+physics=s
+movetype=i
+anim=105
+sprpriority=1
+velset=0,0
+ctrl=0
+
+; dash_dust
+[state 0] ;[.03]
+	type=helper
+	trigger1=(time=2) && (pos y<=0) && (prevstateno!=stateno) && !numhelper(152040)
+	id=152040
+	stateno=152040
+	ownpal=1
+	pos=floor(8*const(size.xscale)),floor(-pos y)
+	size.xscale=-0.35
+	size.yscale= 0.35
+	persistent=0
+
+[state 0] ;[.01]
+	type=velset
+	trigger1=time=2
+	x=const(velocity.run.back.x)
+	y=const(velocity.run.back.y)
+
+[state 0] ;[.02]
+	type=velset
+	trigger1=time=2 && const(velocity.run.back.y)>=0
+	y=-0.001
+
+[state 0] ;[.04]
+	type=statetypeset
+	trigger1=time=2
+	physics=n
+
+[state 0] ;[.05]
+	type=playsnd
+	trigger1=time=2
+	value=f50,0
+	channel=1
+[state 0] ;[.06]
+	type=veladd
+	trigger1=time>2 && vel x<0
+	x=0.02
+
+[state 0] ;[.07] ; gravity
+	type=veladd
+	trigger1=time>2 && const(velocity.run.back.y)<0
+	trigger2=time>12 && const(velocity.run.back.y)>=0 && time>const(velocity.run.back.y)
+	y=const(movement.yaccel)
+
+[state 0] ;[.08]
+	type=changestate
+	trigger1=time>2 && (pos y+vel y>=0) && (vel y>0)
+	value=52 ;; 106
+
+[state 0] ;[.09] ; edited
+	type=nothitby
+	trigger1=time<16
+	value=sca,na,sa,ha,np,sp,hp
+
+;------------------------
+; Run Back 2
+[statedef 106]
+type=s
+physics=s
+anim=47
+velset=0,0
+ctrl=0
+[state 0] ;[.00]
+	type=posset
+	trigger1=!time
+	y=0
+;v1.0;[state 0] ;[.01]
+;v1.0;	type=velset
+;v1.0;	trigger1=abs(vel x)<const(movement.stand.friction.threshold)
+;v1.0;	x=0
+[state 0] ;[.02]
+	type=changestate
+	trigger1=time=7
+	value=0
+	ctrl=1
+
+;------------------------
+; ai jump (StNo.142###) ; AIƒWƒƒƒ“ƒv
+; normal
+;------------------------
+[statedef 142000]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=0
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=0
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x=const(velocity.jump.neu.x)
+	y=const(velocity.jump.y)
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; normal_fwd
+[statedef 142001]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=0
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x=const(velocity.jump.fwd.x)
+	y=const(velocity.jump.y)
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; normal_back
+[statedef 142002]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=-1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=0
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x=const(velocity.jump.back.x)
+	y=const(velocity.jump.y)
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; long
+[statedef 142010]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=0
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=1
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x=const(velocity.jump.neu.x)
+	y=const(velocity.runjump.y)
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; long_fwd
+[statedef 142011]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=1
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x=const(velocity.runjump.fwd.x)
+	y=const(velocity.runjump.y)
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; long_back
+[statedef 142012]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=-1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=1
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x=const(velocity.runjump.back.x)
+	y=const(velocity.runjump.y)
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; small
+[statedef 142020]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=0
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=2
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x= const(velocity.jump.neu.x)
+	y=-const(movement.yaccel)*13.32
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; small_fwd
+[statedef 142021]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=2
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x= const(velocity.jump.fwd.x)
+	y=-const(movement.yaccel)*13.32
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; small_back
+[statedef 142022]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=-1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=1
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x= const(velocity.jump.back.x)
+	y=-const(movement.yaccel)*13.32
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; mid
+[statedef 142030]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=0
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=3
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x= const(velocity.jump.neu.x)
+	y=-const(movement.yaccel)*13.32
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; mid_fwd
+[statedef 142031]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=3
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x= const(velocity.runjump.fwd.x)
+	y=-const(movement.yaccel)*13.32
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+;----------------
+; mid_back
+[statedef 142032]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+facep2=1
+[state 0] ;[.00]
+	type=varset
+	trigger1=!time
+	sysvar(1)=-1
+[state 0] ;[.01]
+	type=varset
+	trigger1=!time
+	sysfvar(1)=3
+[state 0] ;[.02]
+	type=velset
+	trigger1=animtime=0
+	x= const(velocity.runjump.back.x)
+	y=-const(movement.yaccel)*13.32
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=50
+	ctrl=1
+
+;------------------------
+; Low Jump > Leap Attack ; ’áƒWƒƒƒ“ƒv ¨ ƒŠ[ƒvƒAƒ^ƒbƒN
+; Jump start
+;------------------------
+[statedef 48]
+type=s
+physics=s
+anim=40
+sprpriority=1
+velset=0,0
+ctrl=0
+
+[state 0] ;[.00]
+	type=velset
+	trigger1=animtime=0
+	x=ifelse(command="holdfwd",2,ifelse(command="holdback",-2,0))
+	y=-const(movement.yaccel)*12.5
+	;;(1): const(movement.yaccel)/0.50*6.24
+	;;(2): const(velocity.runjump.y)/1.25
+; ai_vel
+[state 0] ;[.01]
+	type=velset
+;v1.0;	trigger1=animtime=0 && (p2bodydist x>36) && ailevel>0
+	trigger1=animtime=0 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>1 && (p2bodydist x>36)
+	x=2
+[state 0] ;[.02]
+	type=ctrlset
+	trigger1=vel y>1.82
+	value=1
+[state 0] ;[.03]
+	type=changestate
+	trigger1=animtime=0
+	value=58
+	ctrl=0
+
+
+;------------------------
+;------------------------
+; Guard (start)
+[statedef 120]
+type=u    ; leave state type unchanged
+physics=u ; leave physics unchanged
+
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=1 ;; !time ;;<- ** edited
+	value=120+(statetype=c)+(statetype=a)*2
+
+[state 0] ;[.01]
+	type=statetypeset
+	trigger1=!time && statetype=s
+	physics=s
+[state 0] ;[.02]
+	type=statetypeset
+	trigger1=!time && statetype=c
+	physics=c
+[state 0] ;[.03]
+	type=statetypeset
+	trigger1=!time && statetype=a
+	physics=a
+
+[state 0] ;[.04]
+	type=statetypeset
+	trigger1=statetype=s && command="holddown"
+	statetype=c
+	physics=c
+[state 0] ;[.05]
+	type=statetypeset
+	trigger1=statetype=c && command!="holddown"
+	statetype=s
+	physics=s
+
+;;--- ai-flag
+[state 0] ;[.06]
+	type=varset
+	trigger1=!time
+	sysvar(2)=0
+[state 0] ;[.08]
+	type=varset
+	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(51)>0
+	sysvar(2)=playerid(floor(sysfvar(0))),var(51)
+;---
+[state 0] ;[.09] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=s && (p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	statetype=c ;; default
+	physics=c
+[state 0] ;[.10] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=c && (p2statetype=s || p2statetype=a || enemynear,hitdefattr=sa,na,sa,ha)
+	statetype=s
+	physics=s
+;---
+[state 0] ;[.11]
+	type=changestate
+	trigger1=animtime=0
+	value=130+(statetype=c)+(statetype=a)*2
+;---
+[state 0] ;[.12]
+	type=changestate
+	trigger1=command!="holdback" && sysvar(2)=0
+	trigger2=!inguarddist
+	value=140
+
+;; added
+[state 0] ;[.13]
+	type=velset
+	trigger1=pos y>=0
+	x=0
+
+;------------------------
+; Stand Guard (guarding)
+[statedef 130]
+type=s
+physics=s
+
+[state 0] ;[.00] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+[state 0] ;[.01] ; stop voice
+	type=stopsnd
+	trigger1=!time
+	channel=0
+
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=anim!=130
+	value=130
+
+[state 0] ;[.03] ; ai_g
+	type=changestate
+	trigger1=sysvar(2)>0
+	trigger1=time>0 && (p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	value=131
+
+[state 0] ;[.04]
+	type=changestate
+	trigger1=command="holddown" && sysvar(2)=0
+	value=131
+[state 0] ;[.05]
+	type=changestate
+	trigger1=command!="holdback" && sysvar(2)=0
+	trigger2=!inguarddist
+	value=140
+
+;------------------------
+; Crouch Guard (Guarding)
+[statedef 131]
+type=c
+physics=c
+
+[state 0] ;[.00] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+[state 0] ;[.01] ; stop voice
+	type=stopsnd
+	trigger1=!time
+	channel=0
+
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=anim!=131
+	value=131
+
+[state 0] ;[.03] ; ai_g
+	type=changestate
+	trigger1=sysvar(2)>0
+	trigger1=time>0 && (p2statetype=s || p2statetype=a || enemynear,hitdefattr=sa,na,sa,ha)
+	value=130
+
+[state 0] ;[.04]
+	type=changestate
+	trigger1=command!="holddown" && sysvar(2)=0
+	value=130
+[state 0] ;[.05]
+	type=changestate
+	trigger1=command!="holdback" && sysvar(2)=0
+	trigger2=!inguarddist
+	value=140
+
+;------------------------
+; Air Guard (Guarding)
+[statedef 132]
+type=a
+physics=n
+
+[state 0] ;[.00] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+[state 0] ;[.01] ; stop voice
+	type=stopsnd
+	trigger1=!time
+	channel=0
+
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=anim!=132
+	value=132
+[state 0] ;[.03]
+	type=veladd
+	trigger1=1
+	y=const(movement.yaccel)
+[state 0] ;[.04]
+	type=varset
+	trigger1=1
+	sysvar(0)=(pos y+vel y>=0) && (vel y>0)
+[state 0] ;[.05]
+	type=velset
+	trigger1=sysvar(0)
+	y=0
+[state 0] ;[.06]
+	type=posset
+	trigger1=sysvar(0)
+	y=0
+[state 0] ;[.07]
+	type=changestate
+	trigger1=sysvar(0) && command="holdback" && inguarddist
+	value=130
+[state 0] ;[.08]
+	type=changestate
+	trigger1=sysvar(0)
+	value=52
+[state 0] ;[.09]
+	type=changestate
+	trigger1=command!="holdback" && sysvar(2)=0
+	trigger2=!inguarddist
+	value=140
+
+;------------------------
+; Guard (End)
+[statedef 140]
+type=u    ; leave state type unchanged
+physics=u ; leave physics unchanged
+ctrl=1
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=!time
+	value=140+(statetype=c)+(statetype=a)*2
+[state 0] ;[.01]
+	type=statetypeset
+	trigger1=!time && statetype=s
+	physics=s
+[state 0] ;[.02]
+	type=statetypeset
+	trigger1=!time && statetype=c
+	physics=c
+[state 0] ;[.03]
+	type=statetypeset
+	trigger1=!time && statetype=a
+	physics=a
+[state 0] ;[.04]
+	type=statetypeset
+	trigger1=statetype=s && command="holddown"
+	statetype=c
+	physics=c
+[state 0] ;[.05]
+	type=statetypeset
+	trigger1=statetype=c && command!="holddown"
+	statetype=s
+	physics=s
+
+[state 0] ;[.06] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=s && (p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	statetype=c
+	physics=c
+[state 0] ;[.07] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=c && (p2statetype=s || p2statetype=a || enemynear,hitdefattr=sa,na,sa,ha)
+	statetype=s
+	physics=s
+
+;[state 0] ;[.08] ; implemented within engine
+;type=changestate
+;trigger1=animtime=0
+;value=(statetype=c)*11+(statetype=a)*51
+
+;------------------------
+; Stand Guard Hit (Shaking/Get Hit)
+[statedef 150]
+type=s
+movetype=h
+physics=n
+velset=0,0
+
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=1
+	value=150
+
+[state 0] ;[.01] ; ai_g
+	type=changestate
+	trigger1=hitshakeover
+	trigger1=sysvar(2)>0
+	trigger1=(p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	value=153
+
+[state 0] ;[.02]
+	type=changestate
+	trigger1=hitshakeover
+	value=151+2*(command="holddown")
+[state 0] ;[.03]
+	type=statetypeset
+	trigger1=statetype=s && command="holddown"
+	statetype=c
+	physics=c
+[state 0] ;[.04]
+	type=statetypeset
+	trigger1=statetype=c && command!="holddown"
+	statetype=s
+	physics=s
+
+[state 0] ;[.05] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=s && (p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	statetype=c
+	physics=c
+[state 0] ;[.06] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=c && (p2statetype=s || p2statetype=a || enemynear,hitdefattr=sa,na,sa,ha)
+	statetype=s
+	physics=s
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time &&  gethitvar(ctrltime)>0 && playeridexist(gethitvar(ctrltime))
+	trigger1= playerid(gethitvar(ctrltime)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(ctrltime)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; standing_guard_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(ctrltime)),const(size.yscale)+playerid(gethitvar(ctrltime)),pos y-pos y)
+	size.height=40+playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	ignorehitpause=1
+	persistent=0
+
+;--- ---
+; guard crush ; ƒK[ƒhƒNƒ‰ƒbƒVƒ…
+;--- ---
+[state 0] ;[.08]
+	type=palfx
+	trigger1=(gametime%5=0) && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=(playerid(floor(sysfvar(0))),var(0)=90900) && (playerid(floor(sysfvar(0))),var(36)>=800)
+	time=2
+	add=200,0,0
+[state 0] ;[.09]
+	type=changestate
+	trigger1=alive && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger1=(playerid(floor(sysfvar(0))),var(0)=90900) && (playerid(floor(sysfvar(0))),var(36)>=1000)
+	value=190010
+	ignorehitpause=1
+
+;------------------------
+;------------------------
+; S Guard Hit 2 (Knocked Back)
+[statedef 151]
+type=s
+movetype=h
+physics=s
+anim=150
+
+[state 0] ;[.00]
+	type=hitvelset
+	trigger1=!time
+	x=1
+[state 0] ;[.01]
+	type=velset
+	trigger1=time=gethitvar(slidetime)
+	trigger2=hitover
+	x=0
+
+;ed;[state 0] ;[.02]
+;ed;	type=ctrlset
+;ed;	trigger1=time>=gethitvar(ctrltime)
+;ed;	value=1
+
+[state 0] ;[.03]
+	type=statetypeset
+	trigger1=statetype=s && command="holddown"
+	statetype=c
+	physics=c
+[state 0] ;[.04]
+	type=statetypeset
+	trigger1=statetype=c && command!="holddown"
+	statetype=s
+	physics=s
+
+[state 0] ;[.05] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=s && (p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	statetype=c
+	physics=c
+[state 0] ;[.06] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=c && (p2statetype=s || p2statetype=a || enemynear,hitdefattr=sa,na,sa,ha)
+	statetype=s
+	physics=s
+
+;---
+[state 0] ;[.07]
+	type=changestate
+	trigger1=hitover
+	value=130
+	ctrl=1
+
+;------------------------
+;------------------------
+; C Guard Hit (Dhaking)
+[statedef 152]
+type=c
+movetype=h
+physics=n
+velset=0,0
+
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=1
+	value=151
+
+[state 0] ;[.01] ; ai_g
+	type=changestate
+	trigger1=hitshakeover
+	trigger1=sysvar(2)>0
+	trigger1=(p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	value=153
+
+[state 0] ;[.02]
+	type=changestate
+	trigger1=hitshakeover
+	value=151+2*(command="holddown")
+[state 0] ;[.03]
+	type=statetypeset
+	trigger1=statetype=s && command="holddown"
+	statetype=c
+	physics=c
+[state 0] ;[.04]
+	type=statetypeset
+	trigger1=statetype=c && command!="holddown"
+	statetype=s
+	physics=s
+
+[state 0] ;[.05] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=s && (p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	statetype=c
+	physics=c
+[state 0] ;[.06] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=c && (p2statetype=s || p2statetype=a || enemynear,hitdefattr=sa,na,sa,ha)
+	statetype=s
+	physics=s
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time &&  gethitvar(ctrltime)>0 && playeridexist(gethitvar(ctrltime))
+	trigger1= playerid(gethitvar(ctrltime)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(ctrltime)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; crouching_guard_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(ctrltime)),const(size.yscale)+playerid(gethitvar(ctrltime)),pos y-pos y)
+	size.height=40+playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	ignorehitpause=1
+	persistent=0
+
+;--- ---
+; guard crush ; ƒK[ƒhƒNƒ‰ƒbƒVƒ…
+;--- ---
+[state 0] ;[.08]
+	type=palfx
+	trigger1=!time && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=(playerid(floor(sysfvar(0))),var(0)=90900) && (playerid(floor(sysfvar(0))),var(36)>=800)
+	time=2
+	add=200,0,0
+[state 0] ;[.09]
+	type=changestate
+	trigger1=(sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=(playerid(floor(sysfvar(0))),var(0)=90900) && (playerid(floor(sysfvar(0))),var(36)>=1000)
+	value=190010
+	ignorehitpause=1
+
+;------------------------
+;------------------------
+; C Guard Hit 2 (Knocked Back)
+[statedef 153]
+type=c
+movetype=h
+physics=c
+anim=151
+
+[state 0] ;[.00]
+	type=hitvelset
+	trigger1=!time
+	x=1
+[state 0] ;[.01]
+	type=velset
+	trigger1=time=gethitvar(slidetime)
+	trigger2=hitover
+	x=0
+
+;ed;[state 0] ;[.02]
+;ed;	type=ctrlset
+;ed;	trigger1=time>=gethitvar(ctrltime)
+;ed;	value=1
+
+[state 0] ;[.03]
+	type=statetypeset
+	trigger1=statetype=s && command="holddown"
+	statetype=c
+	physics=c
+[state 0] ;[.04]
+	type=statetypeset
+	trigger1=statetype=c && command!="holddown"
+	statetype=s
+	physics=s
+
+[state 0] ;[.05] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=s && (p2statetype=c || enemynear,hitdefattr=c,na,sa,ha)
+	statetype=c
+	physics=c
+[state 0] ;[.06] ; ai_g
+	type=statetypeset
+	trigger1=sysvar(2)>0
+	trigger1=statetype=c && (p2statetype=s || p2statetype=a || enemynear,hitdefattr=sa,na,sa,ha)
+	statetype=s
+	physics=s
+
+;---
+[state 0] ;[.07]
+	type=changestate
+	trigger1=hitover
+	value=131
+	ctrl=1
+
+;------------------------
+;------------------------
+; Air Guard Hit (Shaking) ; ‹ó’†ƒK[ƒh’†
+[statedef 154]
+type=a
+movetype=h
+physics=n
+velset=0,0
+
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=1
+	value=152
+[state 0] ;[.01]
+	type=changestate
+	trigger1=hitshakeover
+	value=155 ; aguardhit2
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time &&  gethitvar(ctrltime)>0 && playeridexist(gethitvar(ctrltime))
+	trigger1= playerid(gethitvar(ctrltime)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(ctrltime)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; crouching_guard_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(ctrltime)),const(size.yscale)+playerid(gethitvar(ctrltime)),pos y-pos y)
+	size.height=40+playerid(gethitvar(ctrltime)),var(playerid(gethitvar(ctrltime)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	ignorehitpause=1
+	persistent=0
+
+;------------------------
+;------------------------
+; A Guard Hit 2 (Knocked Away) ; ‹ó’†ƒK[ƒhŒã
+[statedef 155]
+type=a
+movetype=h
+physics=n
+anim=152
+
+[state 0] ;[.00]
+	type=hitvelset
+	trigger1=!time
+	x=1
+	y=1
+[state 0] ;[.01]
+	type=veladd
+	trigger1=1
+	y=const(movement.yaccel)
+
+;---edit------
+;or;[state 0] ;[.02]
+;or;	type=ctrlset
+;or;	trigger1=time>=gethitvar(ctrltime)
+;or;	value=1
+;---edit------
+
+[state 0] ;[.03]
+	type=varset
+	trigger1=1
+	sysvar(0)=(vel y>0) && (pos y+vel y>=0)
+[state 0] ;[.04]
+	type=velset
+	trigger1=sysvar(0)
+	y=0
+[state 0] ;[.05]
+	type=posset
+	trigger1=sysvar(0)
+	y=0
+[state 0] ;[.06]
+	type=changestate
+	trigger1=sysvar(0) && command="holdback" && inguarddist
+	value=130
+[state 0] ;[.07]
+	type=changestate
+	trigger1=sysvar(0)
+	value=52
+
+
+;------------------------
+;------------------------
+; Lose / Time Over
+[statedef 170]
+type=s
+anim=ifelse(selfanimexist(170),170,175)
+velset=0,0
+ctrl=0
+
+[state 0] ;[.00]
+	type=nothitby
+	trigger1=1
+	value=sca
+	time=1
+
+;------------------------
+;------------------------
+; DrawGame / Time Over
+[statedef 175]
+type=s
+velset=0,0
+ctrl=0
+
+[state 0] ;[.00]
+	type=changestate
+	trigger1=!time && !selfanimexist(175)
+	value=170
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=!time
+	value=175
+[state 0] ;[.02]
+	type=nothitby
+	trigger1=1
+	value=sca
+	time=1
+
+;------------------------
+;------------------------
+; PreIntro
+[statedef 190]
+type=s
+velset=0,0
+ctrl=0
+
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=selfanimexist(190)
+	value=190
+
+; go straight to intro.
+[state 0] ;[.01]
+	type=changestate
+	trigger1=!time
+	value=191
+
+;------------------------
+;------------------------
+; Intro (override this state to give character an intro)
+[statedef 191]
+type=s
+ctrl=0
+
+[state 0] ;[.00]
+	type=changestate
+	trigger1=!time
+	value=0
+
+
+;------------------------
+;------------------------
+; hit_shake
+;------------------------
+[statedef 5000]
+type=s
+movetype=h
+physics=n
+velset=0,0
+
+;;--- <<IKEMEN‚É‚Í–³—p>>
+;--- helper for chasing target after Reflecsion ; ”ò‚Ñ“¹‹ï”½ËŒã’ÇÕ—pƒwƒ‹ƒp[
+[state 0] ;[.00]
+	type=helper
+	trigger1=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	id=91050
+	stateno=91050
+	ownpal=1
+	size.height=gethitvar(fall.envshake.time) ;;<-=ID
+	ignorehitpause=1
+	persistent=0
+
+;--- clean helpers ; ƒwƒ‹ƒp[‘|œ
+;; WinMUGEN
+;; -”ò‚Ñ“¹‹ï”½Ë—pƒwƒ‹ƒp[F‚OƒtƒŒ[ƒ€‚ÅÁ‚·‚Æƒ€ƒQƒ“‚ª—‚¿‚é
+
+[state 0] ;[.01ds]
+	type=selfstate
+	trigger1=ishelper(90900)
+	trigger2=ishelper(99997) && (var(57)=11111) && (var(58)=22222) && (var(59)=33333)
+	trigger3=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	value=159990
+	ignorehitpause=1
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time && gethitvar(fall.envshake.time)>0 && gethitvar(fall.envshake.ampl)=0 && playeridexist(gethitvar(fall.envshake.time))
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; standing_hit_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(fall.envshake.time)),const(size.yscale)+playerid(gethitvar(fall.envshake.time)),pos y-pos y)
+	size.height=  playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	facing=ifelse(playerid(gethitvar(fall.envshake.time)),facing=facing,-1,1)
+	ignorehitpause=1
+	persistent=0
+
+;---
+[state 0] ;[.03] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+; Cheap KO down ; •ö‚êƒ_ƒEƒ“
+[state 0] ;[.04]
+	type=selfstate
+	triggerall=!time && (gethitvar(damage)>=life) && selfanimexist(195200)
+	trigger1=(prevstateno=[120,153])
+	trigger2=gethitvar(fall.envshake.time)>0 && gethitvar(fall.envshake.ampl)=0 && playeridexist(gethitvar(fall.envshake.time))
+	trigger2=playerid(gethitvar(fall.envshake.time)),movecontact && playerid(gethitvar(fall.envshake.time)),var(31)%5=0 ;; hit_spark
+	value=195200
+	ignorehitpause=1
+;; gethitvar(animtype): (0 for light, 1 for medium, 2 for hard, 3 for back, 4 for up, 5 for diag-up)
+
+;---
+; anim for hit_light to hit_hard
+[state 0] ;[.10]
+	type=changeanim
+	trigger1=!time && (gethitvar(animtype)!=[3,5])
+	value=ifelse((gethitvar(groundtype)=1),5000,5010)+gethitvar(animtype)
+
+; anim for hit_back
+[state 0] ;[.11]
+	type=changeanim
+	trigger1=!time && (gethitvar(animtype)=[3,5])
+	value=5030
+
+; anim for hit_up/hit_diagup (only if it exists)
+[state 0] ;[.12]
+	type=changeanim
+	trigger1=(!time || hitshakeover) && (gethitvar(animtype)=[4,5]) && (selfanimexist(5047+gethitvar(animtype)))
+	value=5047 + gethitvar(animtype)
+
+; freeze anim
+[state 0] ;[.15]
+	type=changeanim
+	trigger1=time>0
+	value=anim
+
+; state type gets set to aerial if getting hit up
+[state 0] ;[.16]
+	type=statetypeset
+	trigger1=!time && ((gethitvar(yvel)!=0) || (gethitvar(fall)))
+	trigger2=pos y<0
+	statetype=a
+
+;--- added***
+[state 0] ;[.20]
+	type=changeanim
+	trigger1=!time && gethitvar(fall) && selfanimexist(195200)
+	value=5017
+
+;---
+[state 0] ;[.30]
+	type=changestate
+	trigger1=hitshakeover && gethitvar(yvel)=0 && !gethitvar(fall)
+	value=5001 ;;<-hitg_slide
+
+[state 0] ;[.31]
+	type=changestate
+	trigger1=hitshakeover
+	value=5030
+	anim=ifelse((anim=[5015,5017]),5030,anim)
+
+
+;------------------------
+;------------------------
+; Hit Slide
+[statedef 5001]
+type=s
+movetype=h
+physics=s
+
+[state 0] ;[.00]
+	type=hitvelset
+	trigger1=!time
+	x=1
+
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=animtime=0
+	value=5005+gethitvar(animtype)+(gethitvar(groundtype)=2)*10
+
+; stop sliding back
+[state 0] ;[.02]
+	type=velmul
+	trigger1=time>=gethitvar(slidetime)
+	x=0.6
+
+[state 0] ;[.03]
+	type=velset
+	trigger1=hitover
+	x=0
+
+;---
+; dizzy bg
+[state 0] ;[.04]
+	type=helper
+	trigger1=gethitvar(hittime)=0 && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000 && !numhelper(88892) && !numhelper(403000)
+	id=88892
+	stateno=88892
+	ownpal=1
+	persistent=0
+; dizzy birds
+[state 0] ;[.05]
+	type=helper
+	trigger1=gethitvar(hittime)=0 && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000 && !numhelper(403000)
+	id=403000
+	stateno=190140
+	ownpal=1
+	size.height=ifelse(life<200,3,(random%3))
+	persistent=0
+;--- dizzy
+[state 0] ;[.06d]
+	type=selfstate
+	trigger1=hitover && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000
+	value=195201 ;; (goto-dizzy:190116)
+;---
+[state 0] ;[.07]
+	type=changestate
+	trigger1=hitover
+	value=0
+	ctrl=1
+
+;------------------------
+;------------------------
+; Hit Shake C
+[statedef 5010]
+type=c
+movetype=h
+physics=n
+velset=0,0
+
+;;--- <<IKEMEN‚É‚Í–³—p>>
+;--- helper for chasing target after Reflecsion ; ”ò‚Ñ“¹‹ï”½ËŒã’ÇÕ—pƒwƒ‹ƒp[
+[state 0] ;[.00]
+	type=helper
+	trigger1=ishelper
+	trigger1=(var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	id=91050
+	stateno=91050
+	ownpal=1
+	size.height=gethitvar(fall.envshake.time) ;;<-=ID
+	ignorehitpause=1
+	persistent=0
+
+;--- clean helpers ; ƒwƒ‹ƒp[‘|œ
+[state 0] ;[.01]
+	type=selfstate
+	trigger1=ishelper(99997) && (var(57)=11111) && (var(58)=22222) && (var(59)=33333)
+	trigger2=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	trigger3=ishelper(90900)
+	value=159990
+	ignorehitpause=1
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time && gethitvar(fall.envshake.time)>0 && gethitvar(fall.envshake.ampl)=0 && playeridexist(gethitvar(fall.envshake.time))
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; crouching_hit_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(fall.envshake.time)),const(size.yscale)+playerid(gethitvar(fall.envshake.time)),pos y-pos y)
+	size.height=  playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	facing=ifelse(playerid(gethitvar(fall.envshake.time)),facing=facing,-1,1)
+	ignorehitpause=1
+	persistent=0
+
+;---
+[state 0] ;[.03] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+;---
+; anim for hit_light to hit_hard
+[state 0] ;[.10]
+	type=changeanim
+	trigger1=!time && (gethitvar(animtype)!=[3,5])
+	value=5020+gethitvar(animtype)
+
+; anim for hit_back
+[state 0] ;[.11]
+	type=changeanim
+	trigger1=!time && (gethitvar(animtype)=[3,5])
+	value=5030
+
+; anim for hit_up/hit_diagup (only if it exists)
+[state 0] ;[.12]
+	type=changeanim
+	trigger1=(!time || hitshakeover) && (gethitvar(animtype)=[4,5]) && (selfanimexist(5047+gethitvar(animtype)))
+	value=5047 + gethitvar(animtype)
+
+; freeze anim
+[state 0] ;[.15]
+	type=changeanim
+	trigger1=time>0
+	value=anim
+
+; state type gets set to aerial if getting hit up
+[state 0] ;[.16]
+	type=statetypeset
+	trigger1=!time && ((gethitvar(yvel)!=0) || (gethitvar(fall)))
+	trigger2=pos y<0
+	statetype=a
+
+;--- added***
+[state 0] ;[.20]
+	type=changeanim
+	trigger1=!time && gethitvar(fall) && selfanimexist(195200)
+	value=5017
+
+;---
+[state 0] ;[.30]
+	type=changestate
+	trigger1=hitshakeover && gethitvar(yvel)=0 && !gethitvar(fall)
+	value=5011 ;;<-hitc_slide
+
+[state 0] ;[.31]
+	type=changestate
+	trigger1=hitshakeover
+	value=5030
+	anim=ifelse((anim=[5015,5017]),5030,anim)
+
+;------------------------
+;------------------------
+; Hit Slide C
+[statedef 5011]
+type=c
+movetype=h
+physics=c
+
+[state 0] ;[.00]
+	type=hitvelset
+	trigger1=!time
+	x=1
+
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=animtime=0
+	value=5025 + gethitvar(animtype)
+
+[state 0] ;[.02] ; stop sliding back
+	type=velmul
+	trigger1=time>=gethitvar(slidetime)
+	x=0.6
+
+[state 0] ;[.03]
+	type=velset
+	trigger1=hitover
+	x=0
+
+;---
+; dizzy bg
+[state 0] ;[.04]
+	type=helper
+	trigger1=gethitvar(hittime)=0 && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000 && !numhelper(88892) && !numhelper(403000)
+	id=88892
+	stateno=88892
+	ownpal=1
+	persistent=0
+; dizzy birds
+[state 0] ;[.05]
+	type=helper
+	trigger1=gethitvar(hittime)=0 && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000 && !numhelper(403000)
+	id=403000
+	stateno=190140
+	ownpal=1
+	size.height=ifelse(life<200,3,(random%3))
+	persistent=0
+;--- dizzy
+[state 0] ;[.06d]
+	type=selfstate
+	trigger1=hitover && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000
+	value=195201 ;; (goto-dizzy:190116)
+;---
+[state 0] ;[.07]
+	type=changestate
+	trigger1=hitover
+	value=11
+	ctrl=1
+
+;------------------------
+; Hit Shake Air
+;------------------------
+[statedef 5020]
+type=a
+movetype=h
+physics=n
+velset=0,0
+
+;;--- <<IKEMEN‚É‚Í–³—p>>
+;--- helper for chasing target after Reflecsion ; ”ò‚Ñ“¹‹ï”½ËŒã’ÇÕ—pƒwƒ‹ƒp[
+[state 0] ;[.00]
+	type=helper
+	trigger1=ishelper
+	trigger1=(var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	id=91050
+	stateno=91050
+	ownpal=1
+	size.height=gethitvar(fall.envshake.time) ;;<-=ID
+	ignorehitpause=1
+	persistent=0
+
+;--- clean helpers ; ƒwƒ‹ƒp[‘|œ
+[state 0] ;[.01]
+	type=selfstate
+	trigger1=ishelper(99997) && (var(57)=11111) && (var(58)=22222) && (var(59)=33333)
+	trigger2=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	trigger3=ishelper(90900)
+	value=159990
+	ignorehitpause=1
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time && gethitvar(fall.envshake.time)>0 && gethitvar(fall.envshake.ampl)=0 && playeridexist(gethitvar(fall.envshake.time))
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; air_hit_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(fall.envshake.time)),const(size.yscale)+playerid(gethitvar(fall.envshake.time)),pos y-pos y)
+	size.height=  playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	facing=ifelse(playerid(gethitvar(fall.envshake.time)),facing=facing,-1,1)
+	ignorehitpause=1
+	persistent=0
+
+;---
+[state 0] ;[.03] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+;---
+; anim for hit_light to hit_hard
+[state 0] ;[.10]
+	type=changeanim
+	trigger1=!time && (gethitvar(animtype)!=[3,5])
+	value=ifelse((gethitvar(airtype)=1),5000,5010)+gethitvar(animtype)
+
+; anim for hit_back
+[state 0] ;[.11]
+	type=changeanim
+	trigger1=!time && (gethitvar(animtype)=[3,5])
+	value=5030 ;;<-air hit back
+
+; anim for hit_up/hit_diagup (only if it exists)
+[state 0] ;[.12]
+	type=changeanim
+	trigger1=(!time || hitshakeover) && (gethitvar(animtype)=[4,5]) && (selfanimexist(5047+gethitvar(animtype)))
+	value=5047+gethitvar(animtype)
+
+; freeze anim
+[state 0] ;[.15]
+	type=changeanim
+	trigger1=time>0
+	value=anim
+
+;;--- added***
+[state 0] ;[.20]
+	type=changeanim
+	trigger1=!time && selfanimexist(195200)
+	value=ifelse( gethitvar(fall)||gethitvar(groundtype)=2||gethitvar(airtype)=2, 5017, 5030)
+
+;---
+[state 0] ;[.31]
+	type=changestate
+	trigger1=hitshakeover
+	value=5030
+	anim=ifelse((anim=[5015,5017]),5030,anim)
+
+;------------------------
+;------------------------
+; Hit Up Air (initial going up)
+[statedef 5030]
+type=a
+movetype=h
+physics=n
+ctrl=0
+
+;;--- <<IKEMEN‚É‚Í–³—p>>
+;--- helper for chasing target after Reflecsion ; ”ò‚Ñ“¹‹ï”½ËŒã’ÇÕ—pƒwƒ‹ƒp[
+[state 0] ;[.00]
+	type=helper
+	trigger1=ishelper
+	trigger1=(var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	id=91050
+	stateno=91050
+	ownpal=1
+	size.height=gethitvar(fall.envshake.time) ;;<-=ID
+	ignorehitpause=1
+	persistent=0
+
+;--- clean helpers ; ƒwƒ‹ƒp[‘|œ
+[state 0] ;[.01]
+	type=selfstate
+	trigger1=ishelper(99997) && (var(57)=11111) && (var(58)=22222) && (var(59)=33333)
+	trigger2=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	trigger3=ishelper(90900)
+	value=159990
+	ignorehitpause=1
+
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=selfanimexist(5030)
+	trigger1=(anim!=[5000,5199])
+	value=5030
+
+[state 0] ;[.03]
+	type=veladd
+	trigger1=1
+	y=gethitvar(yaccel)
+[state 0] ;[.04]
+	type=hitvelset
+	trigger1=!time
+	x=1
+	y=1
+
+;;;--- dizzy
+[state 0] ;[.06d]
+	type=selfstate
+	trigger1=hitshakeover && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000
+	value=195050
+
+;---
+[state 0] ;[.07]
+	type=changestate
+	trigger1=(!hitfall)
+	trigger1=hitover || ((vel y>0) && (pos y+vel y>=0))
+	value=5040 ;; hita_recov
+[state 0] ;[.08]
+	type=changestate
+	trigger1=(hitfall)
+	trigger1=hitover || ((vel y>0) && (pos y+vel y>=0))
+	value=5050 ;; hita_fall
+;---
+[state 0] ;[.09]
+	type=changestate
+	trigger1=(animtime=0)
+	value=5035 ;; hita_up (transition)
+
+;------------------------
+;------------------------
+; Hit Up A (Transition)
+[statedef 5035]
+type=a
+movetype=h
+physics=n
+
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=!time && selfanimexist(5035)
+	trigger1=(anim!=[5051,5059]) ;; not if in hit up anim
+	trigger1=(anim!=5090) ;; not if hit off ground anim
+	value=5035
+[state 0] ;[.01]
+	type=veladd
+	trigger1=1
+	y=gethitvar(yaccel)
+
+; recovering in air(not-falling)
+[state 0] ;[.02]
+	type=changestate
+	triggerall=!hitfall
+	trigger1=hitover
+	trigger2=(animtime=0)
+	trigger3=(vel y>0) && (pos y>=0) ;;v1.0; ;const(movement.air.gethit.groundlevel)
+	trigger4=!time && anim!=5035
+	value=5040
+
+; air get-hit(falling)
+[state 0] ;[.03]
+	type=changestate
+	triggerall=hitfall
+	trigger1=hitover
+	trigger2=(animtime=0)
+	trigger3=(vel y>0) && (pos y>=0) ;;v1.0; ;const(movement.air.gethit.groundlevel)
+	trigger4=!time && anim!=5035
+	value=5050
+
+;------------------------
+;------------------------
+; Hit A Recov (Recovering in air, not falling) 
+; ‹ó’†‘Ì¨‰ñ•œŒã>—‰º’† (–³“G+‘€ì•s‰Â)
+[statedef 5040]
+type=a
+movetype=h
+physics=n
+
+[state 0] ;[.00]
+	type=changestate
+	trigger1=!alive
+	value=5050
+	ctrl=0
+[state 0] ;[.01]
+	type=changeanim
+	trigger1=(animtime=0) && anim!=5040
+	trigger2=!time && anim!=5035
+	value=5040
+
+;---edit-----------
+;or;[state 0] ;[.02]
+;or;	type=ctrlset
+;or;	trigger1=hitover
+;or;	value=1
+
+[state 0] ;[.03] ; edited
+	type=ctrlset
+	trigger1=1
+	value=0
+[state 0] ;[.04]
+	type=nothitby
+	trigger1=hitover
+	value=sca
+	time=3
+;---edit------------
+
+[state 0] ;[.05]
+	type=statetypeset
+	trigger1=hitover
+	movetype=i
+[state 0] ;[.06]
+	type=veladd
+	trigger1=1
+	y=gethitvar(yaccel)
+[state 0] ;[.07]
+	type=changestate
+	trigger1=(vel y>0) && (pos y+vel y>=0)
+	value=52 ;;<-jump_land
+
+;------------------------
+;------------------------
+; Hit Fall A (Knocked up, Falling)
+[statedef 5050]
+type=a
+movetype=h
+physics=n
+
+; change anim when done with transition
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=anim=5035 && (animtime=0)
+	trigger2=!time && anim!=5035 ;;<-if no transition anim
+	trigger2=(anim!=[5051,5059]) && (anim!=[5061,5069])
+	trigger2=anim!=5090 ;;<-not if hit off ground anim
+	value=5050
+
+; coming down anim
+[state 0] ;[.01]
+	type=changeanim
+	triggerall=(anim=[5050,5059]) && selfanimexist(anim+10)
+	trigger1=anim=5050 && vel y>=-1
+	trigger2=anim=5051 && vel y>=0
+	trigger3=anim=[5052,5059]
+	trigger3=vel y>=0 ;v1.0; ;ifelse(anim=5050,const720p(4),const720p(-8))
+	trigger3=animtime=0 || time>12
+	value=anim+10
+	persistent=0
+
+[state 0] ;[.02] ; gravity
+	type=veladd
+	trigger1=1
+	y=gethitvar(yaccel)
+
+;; edited
+;[state 0] ;[.03]
+;	type=velset
+;	trigger1=!time && !alive && roundstate=2
+;	x=vel x*0.5
+
+;; recover near ground
+[state 0] ;[.04]
+	type=changestate
+	trigger1=(vel y>0) && (pos y>=const(movement.air.gethit.groundrecover.ground.threshold))
+	trigger1=alive && canrecover && (command="recovery" || command="holdback")
+	value=5200 ;;< air get-hit (fall recovery on ground)
+;; recover in mid air
+[state 0] ;[.04a]
+	type=changestate
+	trigger1=(vel y>const(movement.air.gethit.airrecover.threshold))
+	trigger1=alive && canrecover && (command="recovery") && !selfanimexist(195200)
+	value=5210 ;;< air get-hit (fall recovery in air)
+; downed get-hit (hit ground from fall)
+[state 0] ;[.05]
+	type=changestate
+	trigger1=(vel y>0) && (pos y>=ifelse((anim=[5051,5059])||(anim=[5061,5069]), 0, const(movement.air.gethit.groundlevel)))
+	value=5100 ;;< down get-hit (hit ground from fall)
+
+;------------------------
+;------------------------
+; Hit Trip (Shaking)
+[statedef 5070]
+type=a
+movetype=h
+physics=n
+velset=0,0
+
+;--- clean helpers ; ƒwƒ‹ƒp[‘|œ
+[state 0] ;[.01]
+	type=selfstate
+	trigger1=ishelper(99997) && (var(57)=11111) && (var(58)=22222) && (var(59)=33333)
+	trigger2=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	trigger3=ishelper(90900)
+	value=159990
+	ignorehitpause=1
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time && gethitvar(fall.envshake.time)>0 && gethitvar(fall.envshake.ampl)=0 && playeridexist(gethitvar(fall.envshake.time))
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; trip_hit_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(fall.envshake.time)),const(size.yscale)+playerid(gethitvar(fall.envshake.time)),pos y-pos y)
+	size.height=  playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	facing=ifelse(playerid(gethitvar(fall.envshake.time)),facing=facing,-1,1)
+	ignorehitpause=1
+	persistent=0
+
+;---
+[state 0] ;[.03] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+[state 0] ;[.04]
+	type=changeanim
+	trigger1=1
+	value=5070
+[state 0] ;[.05]
+	type=changestate
+	trigger1=hitshakeover
+	value=5071
+
+;------------------------
+;------------------------
+; Hit Trip 2 (Fall through air)
+[statedef 5071]
+type=a
+movetype=h
+physics=n
+
+[state 0] ;[.00]
+	type=hitvelset
+	trigger1=!time
+	x=1
+	y=1
+
+; acceleration
+[state 0] ;[.01]
+	type=veladd
+	trigger1=1
+	y=gethitvar(yaccel)
+
+; edited
+[state 0] ;[.02]
+	type=velset
+	trigger1=!time && !alive
+	x=vel x*0.5
+
+;;--- dizzy
+[state 0] ;[.06d]
+	type=selfstate
+	trigger1=hitshakeover && roundstate=2 && !ishelper && alive && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000
+	value=195050
+
+;---
+[state 0] ;[.05]
+	type=varset
+	trigger1=!time
+	sysvar(1)=0
+[state 0] ;[.06]
+	type=varset
+	triggerall=time && alive && roundstate=2
+	trigger1=command="x"||command="y"||command="a"||command="b"||command="holdback"||command="holddown"
+;v1.0;	trigger2=ailevel>0
+	trigger2=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+	trigger2=(playerid(floor(sysfvar(0))),var(0)=90900) && (playerid(floor(sysfvar(0))),var(51)>0)
+	trigger2=random<90
+	sysvar(1)=10
+;---
+[state 0] ;[.07]
+	type=changestate
+	trigger1=time && roundstate=2 && sysvar(1)=10
+	trigger1=(vel y>0) && (pos y+vel y>=0)
+	value=5201
+;---
+; hit ground ;/ edited
+[state 0] ;[.08]
+	type=changestate
+	trigger1=(vel y>0) && (pos y>=const(movement.air.gethit.trip.groundlevel))
+	;---
+	trigger2=(const(movement.air.gethit.trip.groundlevel)=0) ;;[ def=0 ?? ]
+	trigger2=(vel y>0) && (pos y+vel y>=0)
+	value=5100 ;;<-5101
+
+;------------------------
+;------------------------
+; Hit Shake L
+[statedef 5080]
+type=l
+movetype=h
+physics=n
+velset=0,0
+
+;--- clean helpers ; ƒwƒ‹ƒp[‘|œ
+[state 0] ;[.01]
+	type=selfstate
+	trigger1=ishelper(99997) && (var(57)=11111) && (var(58)=22222) && (var(59)=33333)
+	trigger2=ishelper && (var(15)=10311) && (var(16)=10212) && (var(17)=10113) && (var(18)=30636)
+	trigger3=ishelper(90900)
+	value=159990
+	ignorehitpause=1
+
+;--- ---
+; sysvar(0): player_spark_xy
+[state 0] ;[.07p1]
+	type=varset
+	trigger1=!time
+	sysvar(0)=0
+	ignorehitpause=1
+	persistent=0
+[state 0] ;[.07p2]
+	type=varset
+	trigger1=!time && gethitvar(fall.envshake.time)>0 && gethitvar(fall.envshake.ampl)=0 && playeridexist(gethitvar(fall.envshake.time))
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.sparkno)=[8800,8859]       ;;<-var(#1)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)>=0      ;;<-spark_no
+	trigger1= playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)=[8800,8859] ;;<-var(#2)
+	trigger1= playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)>0 ;;<-spark_xy
+	sysvar(0)=playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.guard.sparkno)-8800)
+	ignorehitpause=1
+	persistent=0
+; liedown_hit_spark
+[state 0] ;[.07]
+	type=helper
+	trigger1=!time && sysvar(0)>0
+	id=152100
+	stateno=152100
+	helpertype=normal
+	ownpal=1
+	keyctrl=0
+	postype=p1
+	pos=(((sysvar(0)/1000)%1000)-500),ceil((500-(sysvar(0)%1000))*playerid(gethitvar(fall.envshake.time)),const(size.yscale)+playerid(gethitvar(fall.envshake.time)),pos y-pos y)
+	size.height=  playerid(gethitvar(fall.envshake.time)),var(playerid(gethitvar(fall.envshake.time)),const(data.sparkno)-8800)%10 ;;<-hit_spark
+	facing=ifelse(playerid(gethitvar(fall.envshake.time)),facing=facing,-1,1)
+	ignorehitpause=1
+	persistent=0
+
+;---
+[state 0] ;[.03] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+; set default anim
+[state 0] ;[.04]
+	type=varset
+	trigger1=!time
+	sysvar(2)=ifelse(gethitvar(yvel)=0,5080,5090)
+
+[state 0] ;[.05]
+	type=varadd
+	trigger1=!time
+	trigger1=(anim=[5081,5089])||(anim=[5111,5119])
+	trigger1=selfanimexist(sysvar(2)+(anim%10))
+	sysvar(2)=(anim%10)
+
+; if 5090 doesn't exist
+[state 0] ;[.06]
+	type=varset
+	trigger1=!time && sysvar(2)=5090 && !selfanimexist(5090)
+	sysvar(2)=5030
+
+[state 0] ;[.07] ; freeze
+	type=changeanim
+	trigger1=1
+	value=sysvar(2)
+
+[state 0] ;[.08]
+	type=changestate
+	trigger1=hitshakeover && gethitvar(yvel)=0
+	value=5081 ;;<-hitl_slide
+[state 0] ;[.09]
+	type=changestate
+	trigger1=hitshakeover && gethitvar(yvel)!=0
+	value=5030 ;;<-hita_up
+
+;------------------------
+;------------------------
+; Hit Slide L
+[statedef 5081]
+type=l
+movetype=h
+physics=c
+
+[state 0] ;[.00]
+	type=hitvelset
+	trigger1=!time
+	x=1
+[state 0] ;[.01]
+	type=velset
+	trigger1=hitover
+	x=0
+
+;; don't show hit ground frame
+[state 0] ;[.02]
+	type=varset
+	trigger1=!time
+	sysvar(0)=1
+[state 0] ;[.03]
+	type=changestate
+	trigger1=hitover
+	value=5110 ;;<-hit_liedown
+
+;------------------------
+;------------------------
+; Hit Bounce (Hit Ground)
+[statedef 5100]
+type=l
+movetype=h
+physics=n
+
+[state 0] ;[.00] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+[state 0] ;[.01]
+	type=fallenvshake
+	trigger1=!time
+
+[state 0] ;[.02] ;; save fall velocity
+	type=varset
+	trigger1=!time
+	sysvar(1)=floor(vel y)
+[state 0] ;[.03]
+	type=changeanim
+	triggerall=!time
+	trigger1=(anim!=[5051,5059])&&(anim!=[5061,5069])
+	trigger2=!selfanimexist(5100+(anim%10))
+	value=5100
+[state 0] ;[.04]
+	type=changeanim
+	trigger1=!time
+	trigger1=(anim=[5051,5059])||(anim=[5061,5069])
+	trigger1=selfanimexist(5100+(anim%10))
+	value=5100+(anim%10)
+[state 0] ;[.05]
+	type=posset
+	trigger1=!time
+	y=0
+[state 0] ;[.06]
+	type=velset
+	trigger1=!time
+	y=0
+[state 0] ;[.07]
+	type=velmul
+	trigger1=!time
+	x=0.75
+
+[state 0] ;[.08]
+	type=changestate
+	trigger1=!time && (gethitvar(fall.yvel)=0)
+	value=5110 ;; downed get-hit (lying down)
+[state 0] ;[.09]
+	type=hitfalldamage
+	trigger1=time=3
+
+[state 0] ;[.10]
+	type=posfreeze
+	trigger1=1
+[state 0] ;[.11]
+	type=changestate
+	trigger1=animtime=0
+	value=5101
+
+;------------------------
+;------------------------
+; Hit Bounce (Bounce into air)
+[statedef 5101]
+type=l
+movetype=h
+physics=n
+
+[state 0] ;[.00]
+	type=changeanim
+	triggerall=!time
+	trigger1=(anim!=[5101,5109])
+	trigger2=!selfanimexist(5160+(anim%10))
+	value=5160
+[state 0] ;[.01]
+	type=changeanim
+	triggerall=!time
+	trigger1=(anim=[5101,5109])
+	trigger1=selfanimexist(5160+(anim%10))
+	value=5160+(anim%10)
+
+[state 0] ;[.02]
+	type=hitfallvel
+	trigger1=!time
+
+; edited
+[state 0] ;[.03]
+	type=posset
+	trigger1=!time
+;;@	y=0 ;;<-edited
+	y=const(movement.down.bounce.offset.y) ;;[ def=0 ?? ]
+
+[state 0] ;[.04] ; *new v1.1
+	type=posadd
+	trigger1=!time
+	x=const(movement.down.bounce.offset.x) ;;[ def=0 ?? ]
+;; added
+	y=ifelse(const(movement.down.bounce.offset.y)>-5, -5, const(movement.down.bounce.offset.y)) ;; added
+
+;; acceleration
+[state 0] ;[.05]
+	type=veladd
+	trigger1=1
+;;@	y=const(movement.yaccel)*1.28 ;;<-edited
+	y=const(movement.down.bounce.yaccel) ; v1.0
+
+;; acceleration (edited)
+[state 0] ;[.06]
+	type=veladd
+	trigger1=const(movement.down.bounce.yaccel)<const(movement.yaccel)*1.28
+	y=0.2; 0.1
+
+;---
+;; hit ground (edited)
+[state 0] ;[.07]
+	type=changestate
+	trigger1=pos y>=const(movement.down.bounce.groundlevel) && vel y>0
+;; * "down.bounce.groundlevel=##"
+	;---
+;; added
+;;old; trigger2=(vel y>0) && (pos y+vel y>=0)
+	trigger2=(const(movement.down.bounce.groundlevel)=0) ;;[ def=0 ?? ]
+	trigger2=(vel y>0) && (pos y>=10) ;; (pos y+vel y>=10) ;;## ="down.bounce.groundlevel"
+	;---
+	value=ifelse(selfanimexist(195200),5111,5110) ;;<-5110;;<-(def)
+
+;------------------------
+;------------------------
+; Hit Liedown
+[statedef 5110]
+type=l
+movetype=h
+physics=n
+
+[state 0] ;[.00] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+[state 0] ;[.01]
+	type=fallenvshake
+	trigger1=!time
+
+[state 0] ;[.01a1] ;; goto-dizzy_fd
+	type=selfstate
+	trigger1=alive && !ishelper && roundstate=2 && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000
+	value=195110
+
+;; for hit up/up-diag type (from state 5081)
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=selfanimexist(5110+(anim%10))
+	trigger1=(anim=[5081,5089])
+	value=5110+(anim%10)
+	persistent=0
+
+;; hit ground anim (normal)
+[state 0] ;[.03]
+	type=changeanim
+	triggerall=!time
+	triggerall=(anim!=[5110,5119]) ;;<-not already changed anim
+	trigger1=(anim!=[5161,5169])
+	trigger2=!selfanimexist(5170+(anim%10))
+	value=5170
+
+;; hit ground anim (for hit up)
+[state 0] ;[.04]
+	type=changeanim
+	triggerall=!time
+	triggerall=(anim!=[5110,5119]) ;;<-not already changed anim
+	trigger1=(anim=[5161,5169])
+	trigger1=selfanimexist(5170+(anim%10))
+	value=5170+(anim%10)
+
+[state 0] ;[.05]
+	type=hitfalldamage
+	trigger1=!time
+[state 0] ;[.06]
+	type=posset
+	trigger1=!time
+	y=0
+;---
+[state 0] ;[.07] ;; *new v11 Get fall velocity
+	type=varset
+	trigger1=!time && gethitvar(fall.yvel)!=0
+	sysvar(1)=floor(vel y)
+;---
+[state 0] ;[.08]
+	type=velset
+	trigger1=!time
+	y=0
+
+;; for hit up type
+[state 0] ;[.09]
+	type=changeanim
+	triggerall=anim=[5171,5179]
+	triggerall=selfanimexist(5110+(anim%10))
+	trigger1=animtime=0
+	trigger2=sysvar(0) ;;<-sysvar(0)=1 ;;avoids hit ground anim
+	value=5110+(anim%10)
+	persistent=0
+
+;; for normal
+[state 0] ;[.10]
+	type=changeanim
+	triggerall=anim!=[5111,5119]
+	trigger1=animtime=0
+	trigger2=sysvar(0) ;;<-sysvar(0)=1 ;;avoids hit ground frame
+	value=5110
+	persistent=0
+
+;; if just died
+[state 0] ;[.11]
+	type=changestate
+;;old;	triggerall=!alive
+	triggerall=!alive && time>0
+	trigger1=animtime=0
+	trigger2=sysvar(0) ;;<-sysvar(0)=1 ;;avoids hit ground frame
+	trigger3=anim=[5110,5119]
+	value=5150
+
+[state 0] ;[.12]
+	type=varset
+;;old;	trigger1=!time && sysvar(0)
+	trigger1=time>0 && sysvar(0)
+	sysvar(0)=0
+
+;; friction
+[state 0] ;[.13]
+	type=velmul
+	trigger1=1
+	x=0.85
+
+;; friction
+[state 0] ;[.14]
+	type=velset
+	trigger1=time>abs(vel x)<const(movement.down.friction.threshold)
+;;@	trigger1=time>3
+	persistent=0
+	x=0
+
+;------------------------
+;------------------------
+; Hit LieDown custom*
+[statedef 5111]
+type=l
+movetype=h
+physics=n
+velset=0,0
+ctrl=0
+
+[state 0] ;[.00] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+[state 0] ;[.01]
+	type=fallenvshake
+	trigger1=!time
+
+[state 0] ;[.01a1] ;; goto-dizzy_fd
+	type=selfstate
+	trigger1=alive && !ishelper && roundstate=2 && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(50)>=1000
+	value=195110
+
+;; for hit up/up-diag type (from state 5081)
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=(anim=[5081,5089]) && selfanimexist(5110+(anim%10))
+	value=5110+(anim%10)
+	persistent=0
+
+;; hit ground anim (normal)
+[state 0] ;[.03]
+	type=changeanim
+	triggerall=!time && (anim!=[5110,5119]) ;;<-not already changed anim
+	trigger1=(anim!=[5161,5169])
+	trigger2=!selfanimexist(5170+(anim%10))
+	value=5170
+
+;; hit ground anim (for hit up)
+[state 0] ;[.04]
+	type=changeanim
+	triggerall=!time && (anim!=[5110,5119]) ;;<-not already changed anim
+	trigger1=(anim=[5161,5169])
+	trigger1=selfanimexist(5170+(anim%10))
+	value=5170+(anim%10)
+
+[state 0] ;[.05]
+	type=hitfalldamage
+	trigger1=!time
+[state 0] ;[.06]
+	type=posset
+	trigger1=!time
+	y=0
+;---
+;; for hit up type
+[state 0] ;[.07]
+	type=changeanim
+	triggerall=(anim=[5171,5179]) && selfanimexist(5110+(anim%10))
+	trigger1=animtime=0
+	trigger2=sysvar(0) ;;<-sysvar(0)=1 ;;avoids hit ground anim
+	value=5110+(anim%10)
+	persistent=0
+; for normal
+[state 0] ;[.08]
+	type=changeanim
+	triggerall=(anim!=[5111,5119])
+	trigger1=animtime=0
+	trigger2=sysvar(0) ;;<-sysvar(0)=1 ;;avoids hit ground frame
+	value=5110
+	persistent=0
+
+;; if just died
+[state 0] ;[.09]
+	type=changestate
+;;old;	triggerall=!alive
+	triggerall=!alive && time>0
+	trigger1=animtime=0
+	trigger2=(anim=[5110,5119])
+	trigger3=sysvar(0) ;;<-sysvar(0)=1 ;;avoids hit ground frame
+	value=5150
+
+[state 0] ;[.10]
+	type=varset
+;old;	trigger1=!time && sysvar(0)
+	trigger1=time>0 && sysvar(0)
+	sysvar(0)=0
+
+;; friction
+[state 0] ;[.11]
+	type=velmul
+	trigger1=1
+	x=0.85
+
+;; friction
+[state 0] ;[.12]
+	type=velset
+;;v1.0;	trigger1=time>abs(vel x)<const(movement.down.friction.threshold)
+	trigger1=time>3
+	persistent=0
+	x=0
+;---
+;; edited
+[state 0] ;[.13]
+	type=changestate
+	trigger1=alive && (time=[2,3])
+	trigger1=(command="holdup")||(command="holdback")||(command="holdfwd")
+	value=5112 ;; quick standing
+[state 0] ;[.14]
+	type=changestate
+	trigger1=time>28 ;; normal standing
+	trigger1=(command!="holddown")
+	trigger2=time>68 ;; delay standing
+	value=5120
+
+;------------------------
+;------------------------
+[statedef 5112]
+type=l
+movetype=h
+physics=n
+velset=0,0
+ctrl=0
+
+[state 0] ;[.00]
+	type=nothitby
+	trigger1=1
+	value=sca
+[state 0] ;[.01]
+	type=changestate
+	trigger1=1
+	value=5120 ;;<-getup state
+
+;------------------------
+;------------------------
+; Hit GetUp
+[statedef 5120]
+type=l
+movetype=i
+physics=n
+ctrl=0
+
+;; get up anim (normal)
+[state 0] ;[.00]
+	type=changeanim
+	triggerall=!time
+	trigger1=anim!=[5111,5119]
+	trigger2=!selfanimexist(5120+(anim%10))
+	value=5120
+
+;; get up anim (for hit up/diag-up)
+[state 0] ;[.01]
+	type=changeanim
+	triggerall=!time
+	trigger1=anim=[5111,5119]
+	trigger1=selfanimexist(5120+(anim%10))
+	value=5120+(anim%10)
+[state 0] ;[.02]
+	type=velset
+	trigger1=!time
+	x=0
+[state 0] ;[.03]
+	type=nothitby
+	trigger1=1
+	value=sca
+	time=1
+[state 0] ;[.04]
+	type=hitfallset
+	trigger1=animtime=0
+	value=1
+[state 0] ;[.06]
+	type=changestate
+	trigger1=animtime=0
+	value=0
+	ctrl=1
+
+;------------------------
+;------------------------
+; Hit LieDead
+[statedef 5150]
+type=l
+movetype=h
+physics=n
+sprpriority=-3
+
+[state 0] ;[.00] ; remove afterimages
+	type=afterimagetime
+	trigger1=!time
+	time=0
+
+;; normal anim
+[state 0] ;[.01]
+	type=changeanim
+	triggerall=!time
+	triggerall=selfanimexist(5140)
+	trigger1=(anim!=[5111,5119])&&(anim!=[5171,5179])
+	trigger2=!selfanimexist(5140+(anim%10))
+	value=5140
+
+; hit up type anim
+[state 0] ;[.02]
+	type=changeanim
+	trigger1=!time
+	trigger1=(anim=[5111,5119])||(anim=[5171,5179])
+	trigger1=selfanimexist(5140+(anim%10))
+	value=5140+(anim%10)
+
+;; match over anim
+[state 0] ;[.03]
+	type=changeanim
+;;??;	trigger1=!time
+	trigger1=matchover=1
+	trigger1=anim=[5140,5149]
+	trigger1=selfanimexist(anim+10)
+	value=anim+10
+	persistent=0
+
+;; switch to 5110 if liedead anim does not exist
+[state 0] ;[.04]
+	type=changeanim
+	trigger1=!time && (anim!=[5140,5159]) && (anim!=[5110,5119])
+	value=5110
+
+;; friction
+[state 0] ;[.05]
+	type=velmul
+	trigger1=1
+	x=0.85
+;; friction
+[state 0] ;[.06]
+	type=velset
+	trigger1=vel x<0.05
+	x=0
+	persistent=0
+[state 0] ;[.07]
+	type=nothitby
+	trigger1=1
+	value=sca
+	time=1
+	ignorehitpause=1
+;---
+[state 0] ;[.08]
+	type=varset
+	trigger1=time=1 && alive=0 && !ishelper && numpartner
+	sysvar(1)=(roundstate<=2)
+[state 0] ;[.09]
+	type=assertspecial
+	trigger1=alive=0 && !ishelper && numpartner && sysvar(1) && (((time=[80,150]) && time%10<5) || time>150)
+	flag=invisible
+	flag2=noshadow
+;[state 0] ;[.10]
+;	type=posset
+;	trigger1=time>=80 && alive=0 && !ishelper && numpartner && sysvar(1)
+;	y=800 *(((time=[80,150]) && time%10<5) || time>150)
+
+
+;------------------------
+;------------------------
+; Hit FallRecover (still falling)
+[statedef 5200]
+type=a
+movetype=h
+physics=n
+
+;; change anim if done with transition
+[state 0] ;[.00]
+	type=changeanim
+	trigger1=(anim=5035) && (animtime=0)
+	value=5050
+
+[state 0] ;[.01]
+	type=veladd
+	trigger1=1
+	y=gethitvar(yaccel)
+
+;; edited
+[state 0] ;[.02]
+	type=selfstate
+;;v1.0;	trigger1=pos y>=const(movement.air.gethit.groundrecover.groundlevel)
+	trigger1=(vel y>0) && (pos y+vel y>=0)
+	value=5201
+
+;------------------------
+;------------------------
+; Hit FallRecover (on the ground)
+[statedef 5201]
+type=a
+movetype=h
+physics=a
+anim=5200
+velset=-8*const(movement.yaccel),-8*const(movement.yaccel)
+ctrl=0
+
+[state 0] ;[.00]
+	type=turn
+	trigger1=!time && (p2dist x<5) ;;v1.0; ;const720p(-20)
+
+[state 0] ;[.01]
+	type=velset
+	trigger1=!time
+	x=const(velocity.air.gethit.groundrecover.x)
+	y=const(velocity.air.gethit.groundrecover.y)
+
+[state 0] ;[.02]
+	type=posset
+	trigger1=!time
+	y=0
+[state 0] ;[.03]
+	type=nothitby
+	trigger1=1
+	value=sca
+	time=1
+[state 0] ;[.04]
+	type=palfx
+	trigger1=!time
+	time=2
+	add=128,128,128
+
+
+;------------------------
+;------------------------
+; Air Get Hit (fall recovery in air)
+[statedef 5210]
+type=a
+movetype=i
+physics=n
+anim=5210
+ctrl=0
+
+;; blink white
+[state 0] ;[.00]
+	type=palfx
+	trigger1=!time
+	time=2
+	add=128,128,128
+
+[state 0] ;[.01]
+	type=posfreeze
+	trigger1=time<4
+
+;; turn if not facing opponent
+[state 0] ;[.02]
+	type=turn
+	trigger1=!time && (p2dist x<const720p(-80))
+
+[state 0] ;[.03]
+	type=velmul
+	trigger1=time=4
+	x=const(velocity.air.gethit.airrecover.mul.x)
+	y=const(velocity.air.gethit.airrecover.mul.y)
+
+[state 0] ;[.04]
+	type=veladd
+	trigger1=time=4
+	x=const(velocity.air.gethit.airrecover.add.x)
+	y=const(velocity.air.gethit.airrecover.add.y)
+
+;---
+; go up
+[state 0] ;[.05]
+	type=veladd
+	trigger1=time=4 && (command="holdup")
+;vWin;	y=-2
+	y=const(velocity.air.gethit.airrecover.up)
+; go down
+[state 0] ;[.06]
+	type=veladd
+	trigger1=time=4 && (command="holddown")
+;vWin;	y=1.5
+	y=const(velocity.air.gethit.airrecover.down)
+; go fwd
+[state 0] ;[.07]
+	type=veladd
+	trigger1=time=4 && (command="holdfwd")
+;vWin;	x=1
+	x=const(velocity.air.gethit.airrecover.fwd)
+; go back
+[state 0] ;[.08]
+	type=veladd
+	trigger1=time=4 && (command="holdback")
+;vWin;	x=-1
+	x=const(velocity.air.gethit.airrecover.back)
+
+[state 0] ;[.09]
+	type=nothitby
+	trigger1=!time
+	value=sca
+	time=15
+[state 0] ;[.10]
+	type=ctrlset
+	trigger1=time=20
+	value=1
+[state 0] ;[.11]
+	type=veladd
+	trigger1=time>=4
+;vWin;	y=const(movement.yaccel)
+	y=const(movement.air.gethit.airrecover.yaccel)
+
+; land on ground
+[state 0] ;[.12]
+	type=changestate
+	trigger1=(vel y>0) && (pos y+vel y>=0)
+	value=52
+	ctrl=1
+
+;---------------------------------------------------------------------------
+; Continue screen animation
+[Statedef 5500]
+type = S
+ctrl = 0
+anim = 5300
+velset = 0,0
+
+[State 5500, 1] ;Use continue animation if available
+type = ChangeAnim
+trigger1 = time = 0
+trigger1 = SelfAnimExist(5500)
+value = 5500
+;
+;;------------------------
+;
+;;------------------------
+;; Continue
+;[statedef 5500]
+;type=s
+;anim=0
+;velset=0,0
+;ctrl=0
+;
+;;; use stun animation
+;[state 0] ;[.00]
+;	type=changeanim
+;	trigger1=!time && selfanimexist(5300)
+;	value=5300
+;;; use continue animation if available
+;[state 0] ;[.01]
+;	type=changeanim
+;	trigger1=!time && selfanimexist(5500)
+;	value=5500
+;;---
+;; for_arcade_mode
+;;---
+;[state 0] ;[.12]
+;	type=assertspecial
+;	trigger1=1
+;	flag=nobg
+;	flag2=nofg
+;[state 0] ;[.15]
+;	type=assertspecial
+;	trigger1=1
+;	flag=invisible
+;[state 0] ;[.20c] ; cls
+;	type=removeexplod
+;	trigger1=!time
+;[state 0] ;[.20] ; bg
+;	type=explod
+;	trigger1=!numpartner
+;	trigger2=numpartner
+;	trigger2=id<partner,id
+;	anim=f3530
+;	ontop=0
+;	sprpriority=100
+;	space=screen
+;	postype=left
+;	pos=-((matchno-1)%10)*3000,0 ;;<-color=x_scale*3
+;	scale=1000,20 +cos(time*0.005)*5
+;	ownpal=1
+;	bindtime=-1
+;	removetime=1
+;	trans=none
+;[state 0] ;[.21] ; shadow_light
+;	type=explod
+;	trigger1=1
+;	anim=f151
+;	space=screen
+;	postype=left
+;	ontop=0
+;	sprpriority=102
+;	ownpal=1
+;	pos=floor(const240p(ifelse(id%2,60,260))),floor(const240p(176))
+;	scale=5,0.75
+;	removetime=1
+;	trans=add
+;	alpha=256,256
+;[state 0] ;[.22] ; char_img_shadow
+;	type=explod
+;	trigger1=!time
+;	anim=anim
+;	space=screen
+;	postype=left
+;	ontop=0
+;	sprpriority=101
+;	facing=ifelse(id%2,1,-1)
+;	pos=floor(const240p(ifelse(id%2,60,260))),floor(const240p(168))
+;	scale=const(size.xscale),const(size.yscale)
+;	ownpal=1
+;	bindtime=-1
+;	removetime=-1
+;	trans=add
+;	alpha=0,128
+;[state 0] ;[.22] ; char_img
+;	type=explod
+;	trigger1=!time
+;	anim=anim
+;	space=screen
+;	postype=left
+;	ontop=0
+;	sprpriority=103
+;	facing=ifelse(id%2,1,-1)
+;	pos=floor(const240p(ifelse(id%2,50,270))),floor(const240p(168))
+;	scale=const(size.xscale),const(size.yscale)
+;	ownpal=1
+;	bindtime=-1
+;	removetime=-1
+
+;------------------------
+;------------------------
+; Default Init ; ƒfƒtƒHƒ‹ƒgEŠJnƒXƒe[ƒg
+[statedef 5900]
+type=s
+;;---
+;;--- int variables
+;[state 0] ;[.00]
+;	type=varrangeset
+;	trigger1=roundno=1
+;	last=51
+;	value=0
+;[state 0] ;[.01]
+;	type=varrangeset
+;	trigger1=roundno=1
+;	fvalue=0
+;;---
+;;--- <<IKEMEN‚É‚Í–³—p>>
+;;--- change palette (v1)
+[state 0] ;[.02]
+	type=remappal
+	trigger1=!time
+	source=1,1
+	dest=1,palno
+;;---
+;;--- intro-pos-reset
+;;sys::-2::st5900-f
+[state 0]
+	type=turn
+	trigger1=!ishelper && numpartner>1 && facing=ifelse(teamside=1,-1,1)
+;sys::-2::st5900-pp3
+[state 0]
+	type=posset
+	trigger1=!ishelper && numpartner>1 && playeridexist(id-2)
+	trigger1=playerid(id-2),ishelper=0 && playerid(id-2),teamside=teamside
+	x=const240p(120)*ifelse(teamside=1,-1,1)
+;sys::-2::st5900-pp4
+[state 0]
+	type=posset
+	trigger1=!ishelper && numpartner>2 && playeridexist(id-3)
+	trigger1=playerid(id-3),ishelper=0 && playerid(id-3),teamside=teamside
+	x=const240p(145)*ifelse(teamside=1,-1,1)
+;---
+; goto init2
+[state 0] ;[.03]
+	type=changestate
+	trigger1=1
+	value=195900
+
+;==========================
+; * Additions
+;==========================
+;==========================
+; Init2 / Partner Assist-Stateno Registration ; ƒp[ƒgƒi[x‰‡ƒXƒe[ƒg“o˜^
+; * override this statedef to regist partner-assist-stateno
+;==========================
+[statedef 195900]
+type=s
+
+;;>>@Config.Tag_Assist_StateNo>>
+[state 0] ;[.00]
+	type=varset
+	trigger1=1
+	sysvar(0)=1000 ;;<-def * set to 1000 (temp)
+
+; goto preintro
+[state 0] ;[.01]
+	type=changestate
+	trigger1=1
+	value=190000
+
+;------------------------
+; default assist-action ; (‹¦—Í‹Z‰Šúİ’è)
+[statedef 1000]
+type=s
+physics=s
+movetype=i
+anim=ifelse(selfanimexist(195),195,0)
+sprpriority=-2
+velset=0,0
+ctrl=0
+[state 0] ;[.00]
+	type=posset
+	trigger1=!time
+	y=0
+[state 0] ;[.01]
+	type=poweradd
+	trigger1=(anim=195) && (animtime=0)
+	value=1000
+[state 0] ;[.02]
+	type=changestate
+	trigger1=(anim!=195) && (time>16)
+	trigger2=(anim=195) && (animtime=0)
+	value=0
+	ctrl=1
+
+;==========================
+; preintro ; —\”õƒCƒ“ƒgƒ
+;==========================
+[statedef 190000]
+ctrl=0
+;---
+; sys::goto_cotinue_screen
+[state 0]
+	type=changestate
+	triggerall=!ishelper
+	trigger1=numpartner
+	trigger1=partner,stateno=5500 ;;Continue
+	trigger2=numenemy
+	trigger2=enemy,stateno=5500 ;;Continue
+	value=0
+;---
+; intro for round 1 / turns mode
+[state 0] ;[.00]
+	type=changestate
+	trigger1=roundno=1
+	trigger2=roundno>1 && numenemy
+	trigger2=(teammode=turns)||(enemy,teammode=turns)
+	value=190
+
+; all other rounds
+[state 0] ;[.01]
+	type=changestate
+	trigger1=1
+	value=0
+
+
+
+;==========================
+;==========================
+; Partner Action in TagMode ; (ƒ^ƒbƒOƒ‚[ƒhƒp[ƒgƒi[ˆ—)
+; [190190-190196]
+;==========================
+; out screen ; (‰æ–ÊŠO‚Ö)
+;[statedef 190190]
+;type=a
+;movetype=i
+;physics=n
+;anim=120
+;sprpriority=-2
+;velset=0,0
+;ctrl=0
+;facep2=1
+;;---
+;;sys::partner_life-recover1
+;[state 0]
+;	type=lifeadd
+;	trigger1=!time && life<1
+;	value=1
+;;---
+;[state 0]
+;	type=posset
+;	trigger1=!time
+;	y=0
+;[state 0]
+;	type=afterimagetime
+;	trigger1=!time
+;	time=0
+;;---
+;;sys::partner_jump-init1
+;[state 0]
+;	type=nothitby
+;	trigger1=1
+;	value=sca
+;[state 0]
+;	type=screenbound
+;	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(28)<200
+;	value=0
+;	movecamera=0,0
+;[state 0]
+;	type=playerpush
+;	trigger1=1
+;	value=0
+;[state 0]
+;	type=assertspecial
+;	trigger1=(pos y!=0)
+;	flag=noshadow
+;;---
+;;sys::player_palfx_darken
+;[state 0]
+;	type=palfx
+;	trigger1=time>0
+;	time=1
+;	add=-ifelse(time>20,100,time*5),-ifelse(time>20,100,time*5),-ifelse(time>20,100,time*5)
+;;---
+;;---to-form_guard
+;[state 0]
+;	type=changeanim
+;	trigger1=(animtime=0) || (time=6)
+;	value=150
+;	persistent=0
+;;---to-walk_back
+;[state 0]
+;	type=changeanim
+;	trigger1=(anim=150) && (animtime=0 || animelemtime(1)=6)
+;	value=21
+;	persistent=0
+;[state 0]
+;	type=velset
+;	trigger1=(anim=[20,21])
+;	x=-6*const(movement.yaccel)
+;	y=0
+;;---to-jump-start
+;[state 0]
+;	type=changeanim
+;	trigger1=(time>=120)
+;	value=40
+;	persistent=0
+;[state 0]
+;	type=velset
+;	trigger1=(anim=40)
+;	x=0
+;	y=0
+;;---to-jump-up
+;[state 0]
+;	type=changeanim
+;	trigger1=(animtime=0) && (anim=40)
+;	value=ifelse(selfanimexist(43),43,41)
+;	persistent=0
+;[state 0]
+;	type=velset
+;	trigger1=(anim=[41,46])
+;	x=-15*const(movement.yaccel)
+;	y=-15*const(movement.yaccel)
+;	persistent=0
+;;---
+;;---
+;;sys::player_type_change1
+;[state 0]
+;	type=varset
+;	trigger1=1
+;	sysfvar(4)=1 ;; (0:main / 1:assist)
+;;---
+;;sys::face_d_clear
+;[state 0]
+;	type=removeexplod
+;	trigger1=!time
+;	id=490600
+;;---
+;;sys::player_pos_y_outscreen1
+;[state 0]
+;	type=posset
+;	trigger1=backedgedist<-const240p(160) || frontedgedist<-const240p(160)
+;	y=0
+;[state 0]
+;	type=velset
+;	trigger1=backedgedist<-const240p(160) || frontedgedist<-const240p(160)
+;	x=0
+;	y=0
+;;---
+;;sys::partner_goto-standby1
+;[state 0]
+;	type=changestate
+;	triggerall=time>59 ;;<<- (60F) interval ; ŠÔŠu
+;	triggerall=backedgedist<-const240p(100) || frontedgedist<-const240p(100) || pos y>100 || time>218
+;	trigger1=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(28)>200
+;	trigger2=roundstate>2
+;	value=190191
+;	ctrl=0
+;
+;;------------------------
+;; Stand-By1 (Change OK) ; ‘Ò‹@’†1(Œğ‘Ö‰Â)
+;;------------------------
+;[statedef 190191]
+;type=a
+;movetype=i
+;physics=n
+;anim=909601 ;; empty
+;velset=0,0
+;ctrl=0
+;;---
+;[state 0]
+;	type=screenbound
+;	trigger1=1
+;	value=0
+;	movecamera=0,0
+;[state 0]
+;	type=assertspecial
+;	trigger1=1
+;	flag=noshadow
+;;---
+;;sys::partner-standby_id_input2
+;[state 0]
+;	type=varset
+;	trigger1=!time
+;	sysvar(0)=0
+;[state 0]
+;	type=varset
+;	trigger1=!ishelper && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(15)!=id
+;	sysvar(0)=playerid(floor(sysfvar(0))),var(15)
+;;---
+;;sys::partner-standby-set3
+;[state 0]
+;	type=turn
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	trigger1=facing!=playerid(sysvar(0)),facing
+;[state 0]
+;	type=posset
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	x=playerid(sysvar(0)),pos x -8*playerid(sysvar(0)),facing
+;	y=playerid(sysvar(0)),pos y-playerid(sysvar(0)),screenpos y
+;;---
+;;sys::partner-standby-out1 ; o‚é
+;[state 0]
+;	type=varset
+;	trigger1=!ishelper && roundstate=2 && numpartner && sysvar(0)>0 && playeridexist(sysvar(0)) && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=(playerid(sysvar(0)),alive=0 && playerid(sysvar(0)),stateno=5150) || (playerid(sysvar(0)),sysfvar(4)>0)
+;	trigger1=id=playerid(floor(sysfvar(0))),var(49)
+;	sysfvar(4)=0 ;; (0:main / 1:assist)
+;;---
+;;sys::partner-standby-out2
+;[state 0]
+;	type=changestate
+;	;;---// normal
+;	trigger1=time>0 && sysfvar(4)<1
+;	;;---// round-over
+;	trigger2=(roundstate>2)
+;	value=190193
+;	ctrl=0
+;;---
+;;sys::partner_goto-standby2
+;[state 0]
+;	type=changestate
+;	trigger1=time>=158 ;;<<- (158F) interval / charge-time ; ŠÔŠu/’~ÏŠúŠÔ
+;	value=190192
+;
+;;------------------------
+;; Stand-By2 (Change / Partner-Assist-OK, Life-Recover) ; ‘Ò‹@’†2(Œğ‘Ö/x‰‡‰Â,‘Ì—Í‰ñ•œ)
+;;------------------------
+;[statedef 190192]
+;type=u
+;movetype=u
+;physics=n
+;velset=0,0
+;ctrl=0
+;;---
+;[state 0]
+;	type=screenbound
+;	trigger1=1
+;	value=0
+;	movecamera=0,0
+;[state 0]
+;	type=assertspecial
+;	trigger1=1
+;	flag=noshadow
+;;---
+;;sys::partner_life-recover3
+;[state 0]
+;	type=lifeadd
+;	trigger1=(time%20=19) && (life<lifemax-1)
+;	value=1
+;;---
+;;sys::partner-standby_id_input3
+;[state 0]
+;	type=varset
+;	trigger1=!ishelper && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=playerid(floor(sysfvar(0))),var(0)=90900
+;	sysvar(0)=playerid(floor(sysfvar(0))),var(15)
+;;---
+;;sys::partner-standby-set5
+;[state 0]
+;	type=turn
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	trigger1=facing!=playerid(sysvar(0)),facing
+;[state 0]
+;	type=posset
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	x=playerid(sysvar(0)),pos x -8*playerid(sysvar(0)),facing
+;	y=playerid(sysvar(0)),pos y-playerid(sysvar(0)),screenpos y
+;;---
+;;sys::partner-standby-out3 ; o‚é
+;[state 0]
+;	type=varset
+;	trigger1=!ishelper && roundstate=2 && numpartner && sysvar(0)>0 && playeridexist(sysvar(0)) && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=(playerid(sysvar(0)),alive=0 && playerid(sysvar(0)),stateno=5150) || (playerid(sysvar(0)),sysfvar(4)>0)
+;	trigger1=id=playerid(floor(sysfvar(0))),var(49)
+;	sysfvar(4)=0 ;; to main-player
+;;---
+;;sys::partner_goto-out1
+;[state 0]
+;	type=changestate
+;	;;---// normal
+;	trigger1=time>1 && sysfvar(4)<1
+;	;;---// round-over
+;	trigger2=roundstate>2
+;	;;---// striker-call / summon ; (ƒXƒgƒ‰ƒCƒJ[ŒÄo)
+;	trigger3=sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger3=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(48)=12 && id=playerid(floor(sysfvar(0))),var(49)
+;	value=190193
+;	ctrl=0
+;
+;;------------------------
+;; in (190193-190195) ; “oê
+;;------------------------
+;[statedef 190193]
+;type=u
+;movetype=u
+;physics=n
+;sprpriority=-2
+;velset=0,0
+;ctrl=0
+;;---
+;;sys::partner-out-set1
+;[state 0]
+;	type=nothitby
+;	trigger1=1
+;	value=sca
+;[state 0]
+;	type=screenbound
+;	trigger1=1
+;	value=0
+;	movecamera=0,0
+;[state 0]
+;	type=playerpush
+;	trigger1=1
+;	value=0
+;[state 0]
+;	type=assertspecial
+;	trigger1=1
+;	flag=invisible
+;;---
+;;sys::face_d_clear
+;[state 0]
+;	type=removeexplod
+;	trigger1=!time
+;	id=490600
+;;---
+;;sys::init_assist_no
+;[state 0]
+;	type=varset
+;	trigger1=!time
+;	sysvar(1)=-1
+;;---
+;;sys::partner-out-set2
+;[state 0]
+;	type=turn
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	trigger1=facing!=playerid(sysvar(0)),facing
+;;sys::partner-out-pos2
+;[state 0]
+;	type=posset
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	x= (playerid(sysvar(0)),pos x)-(playerid(sysvar(0)),backedgebodydist+const240p(90))*facing
+;	y=-const240p(180)
+;;---
+;;sys::partner-landing-pos2
+;[state 0]
+;	type=helper
+;	trigger1=!time && !ishelper && roundstate=2 && sysfvar(4)=0 && !numhelper(909606) && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=(playerid(floor(sysfvar(0))),var(0)=90900) && !(playerid(floor(sysfvar(0))),var(7)&65536)
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	pos=floor(playerid(sysvar(0)),pos x-pos x)*facing, floor(playerid(sysvar(0)),pos y-pos y)
+;	id=909606
+;	stateno=190202
+;;---
+;;sys::partner-out-vel2
+;[state 0]
+;	type=velset
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0))
+;	x=abs(pos x-playerid(sysvar(0)),pos x)*0.05
+;	y=abs(pos y)*0.05
+;;sys::partner-out-vel3
+;[state 0]
+;	type=velset
+;	trigger1=sysvar(0)>0 && playeridexist(sysvar(0)) && (roundstate>2)
+;	x=abs(pos x-playerid(sysvar(0)),pos x +const240p(28)*(id-sysvar(0))*facing )*0.035
+;	y=abs(pos y)*0.035
+;;---
+;;sys::partner_goto-out2
+;[state 0]
+;	type=changestate
+;	trigger1=time>ifelse(roundstate<=2, 1, ifelse(win,100,160)+(id-sysvar(0))*8 )
+;	value=ifelse((sysfvar(4)<1), 190194, 190196)
+;	ctrl=0
+;
+;;------------------------
+;; Empty States for override ; ƒXƒgƒ‰ƒCƒJ[oŒ» ã‘‚«—p’†ŠÔƒXƒe[ƒg
+;;------------------------
+;[statedef 190196]
+;type=u
+;movetype=u
+;ctrl=0
+;;---
+;;sys::partner_goto-out3
+;[state 0]
+;	type=changestate
+;	trigger1=!time
+;	value=190194
+;	ctrl=0
+;
+;;------------------------
+;; Striker-Call / Summon ; ƒXƒgƒ‰ƒCƒJ[¢Š«
+;;------------------------
+;[statedef 190194]
+;type=a
+;movetype=u
+;physics=n
+;anim=ifelse(selfanimexist(44),44,41)
+;sprpriority=-2
+;ctrl=0
+;;---
+;;sys::partner_assist-mark1
+;[state 0] ;; Mark: "p-1" / "p-2" / "cpu"
+;	type=explod
+;	trigger1=!time && roundstate=2 && !numexplod(296000) && numpartner
+;	id=296000
+;	anim=f296000+(matchno<2||ishometeam=0)*teamside
+;	postype=p1
+;	pos=0,floor( (const(size.head.pos.y)-const(size.ground.front)/2-const(size.ground.back)/2) )
+;	facing=ifelse(facing=1,1,-1)
+;	scale=0.25,0.25
+;	sprpriority=5
+;	ownpal=1
+;	bindtime=-1
+;	supermovetime=-1
+;	pausemovetime=-1
+;	ignorehitpause=1
+;	persistent=0
+;;---
+;;sys::partner-out-set4
+;[state 0]
+;	type=nothitby
+;	trigger1=!time && sysvar(0)>0 && playeridexist(sysvar(0))
+;	value=sca
+;	time=ifelse(playerid(sysvar(0)),alive=0,25,10)
+;;---
+;[state 0]
+;	type=assertspecial
+;	trigger1=(pos y<0)
+;	flag=noshadow
+;[state 0]
+;	type=screenbound
+;	trigger1=1
+;	value=0
+;	movecamera=0,0
+;[state 0]
+;	type=playerpush
+;	trigger1=1
+;	value=0
+;;---
+;;sys::partner_goto-assist1
+;[state 0]
+;	type=changestate
+;	trigger1=(anim=[41,46])
+;	trigger1=(pos y>=0) || ((pos y+vel y>=0)&&(vel y>0))
+;	value=190195 ;; land
+;	ctrl=0
+;;---
+;[state 0]
+;	type=palfx
+;	trigger1=!time && sysfvar(4)=0 && sysvar(0)>0 && playeridexist(sysvar(0))
+;	trigger1=playerid(sysvar(0)),sysfvar(4)=2 ;; "switch-canneling"
+;	time=20
+;	add=-256,0,256
+;;---
+;;sys::player_cost_sc0 ;; ƒpƒ[Á”ï—Ê
+;[state 0]
+;	type=poweradd
+;	trigger1=!time && sysfvar(4)=0 && sysvar(0)>0 && playeridexist(sysvar(0))
+;	trigger1=playerid(sysvar(0)),sysfvar(4)=2 ;; "switch-canneling"
+;	value=-500
+;	persistent=0
+;;---
+;;sys::partner_run-anim2
+;[state 0]
+;	type=changeanim
+;	triggerall=!time && roundstate=2 && selfanimexist(100)
+;	trigger1=sysfvar(4)>0
+;	trigger2=sysfvar(4)=0 && sysvar(0)>0 && playeridexist(sysvar(0))
+;	trigger2=playerid(sysvar(0)),sysfvar(4)=2
+;	value=100
+;	persistent=0
+;[state 0]
+;	type=velset
+;	trigger1=(anim=100)
+;	y=0
+;[state 0]
+;	type=posset
+;	trigger1=(anim=100)
+;	y=0
+;;sys::partner_goto-assist1
+;[state 0]
+;	type=changestate
+;	trigger1=(anim=100) && (time>=20)
+;	value=190195 ;; stop
+;	ctrl=0
+;
+;;------------------------
+;; Land > RoundOver ; ’…’n>ƒ‰ƒEƒ“ƒhI—¹
+;;------------------------
+;[statedef 190195]
+;type=s
+;movetype=i
+;physics=s
+;anim=47
+;sprpriority=-2
+;velset=0,0
+;ctrl=0
+;;---
+;;sys::partner_anim_change5
+;[state 0]
+;	type=changeanim
+;	triggerall=!time
+;	trigger1=(animtime>0) ;;loop-type
+;	trigger2=(animtime<-5) ;;too-long
+;	value=40 ;;start_jump
+;;---
+;;sys::partner-out-set5
+;[state 0]
+;	type=posset
+;	trigger1=!time
+;	y=0
+;;---
+;;sys::partner_goto-assist2
+;[state 0]
+;	type=changestate
+;	trigger1=animtime=0 && roundstate=2 && sysfvar(4)>0 && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=playerid(floor(sysfvar(0))),var(0)=90900
+;	value=playerid(floor(sysfvar(0))),var(53+id-playerid(floor(sysfvar(0))),sysvar(0))
+;	ctrl=0
+;;---
+;;sys::partner_ex-change_safety
+;[state 0]
+;	type=changestate
+;	trigger1=animtime=0
+;	trigger2=(animtime>0) && (time>5)
+;	value=0
+;	ctrl=1
+;
+;
+;;==========================
+;;==========================
+;; Static Pos [helper] ; À•WŒÅ’è
+;[statedef 190202]
+;type=s
+;movetype=i
+;physics=n
+;anim=909601 ;; empty
+;velset=0,0
+;ctrl=0
+;[state 0]
+;	type=screenbound
+;	trigger1=1
+;	value=1
+;	movecamera=1,1
+;[state 0]
+;	type=destroyself
+;	trigger1=(parent,stateno!=[190190,190196]) || (roundstate!=2) || time>56 ;;20
+
+
+
+;==========================
+;==========================
+; Addon Main [Helper] ; ƒAƒhƒIƒ“’†S
+;==========================
+; sv00:		root id
+; sv01-03:	xxx partner index/id
+; --- ---
+; v00:		helper id # const=90900
+; v01-02:	xxx
+; v03-04:	gamewidth/gameheight
+; v05-06:	xxx
+; v07:		<<bit flag>> system_switch
+; v08:		<<bit flag>>
+;	01:	---modify life
+;	02:	---modify power
+;	03:	---modify guard point
+;	04:	---modify_score_redraw
+;	05-06:	---modify pos y>=0 p1,p2
+;	07:	xxx
+;	08-11:	---alive flag
+;	12:	---screenbound switch
+;	13:	xxx
+;	14-25:	---key pressed switch
+; v09:		<<bit flag>>
+;	01:	---getting nums of combo
+;	02:	x--timer check
+;	03:	---draw lifebar
+;	04:	---draw power
+;	05:	---getting damage
+;	06-07:	---first attack
+;	08:	x--hyper combo finish
+;	09:	x--speci combo finish
+;	10:	---round over
+;	11:	x--(perfect) not used
+;	12:	---bonus statge / no result / no combo
+;	13:	---red 1/3 life
+;	14-15:	---counter hit
+;	16:	---options-noko
+;	17-18:	---options-mod-life
+;	19:	---options-mod-face
+;	20-24:	xxx
+;	25:	---finest_ko_flag
+; v10:		xxx
+; v11-13:	combo / real combo / counter pos / hits type
+; v14:		temp
+; v15-16:	current player/enemy ID //ƒvƒŒ[ƒ„[/‘Šè¯•Ê”Ô†
+; v17:		against_throw //“Š‚°ŠO‚µ
+; v18-19:	ReAction ID Ref.(for a.i.) / s“®‘ÎˆQÆ—p(å‚ÉAI‚É’ñ‹Ÿ)
+; v20-21:	power0/power_view
+; v22:		players type
+; v23:		life-mod (recover-damage...)
+; v24:		stages type (1:water...)
+; v25:		pow-max mode timer
+; v26-27:	player time
+; v28:		roundstate_time
+; v29:		--- power_bar_coloring_counter
+; v30:		xxx
+; v31-32:	lifebar draw x/y
+; v33-34:	powerbar draw x/y
+; v35-37:	guard crush
+; v38-39:	message type / pos(index)
+; v40:		life0/players life (!=root,life)
+; v41:		options_life-mod
+; v42:		damage_real
+; v43:		life_view
+; v44:		jump counter
+; v45:		xxx
+; v46:		draw depth //•`‰æ[“x
+; v47:		debug_key_input
+; v48:		switch_tag_mode_change_call_striker
+; v49:		partner_id in tag-mode
+; v50:		dizzy
+; v51:		ai(def:/player:-1/cpu:1-8)
+; v52:		xxx dizzy recover counter
+; v53-56:	striker stateno (p1-p4)
+; v57-58:	score
+; v59:		xxx
+; --- ---
+; f00:		zoom / local / scale 1/2/3 [const240/480/720p]
+; f01-02:	xxx
+; --- ---	[ranking]
+; f03:		maxhitcombo
+; f04:		xxx
+; f05:		rank counter hits
+; f06:		rank bk/jd
+; f07:		rank defence
+; f08:		rank attack
+; --- ---
+; f09:		- zoom
+; --- ---	
+; f10-19:	[main/partner_name_info]
+; --- ---
+; f20-36:	[main/partner_face_info]
+; f37-39:	xxx
+
+;==========================
+; starter [helper for init]
+; ‰Šú‰»—p
+;==========================
+[statedef 90909]
+type=s
+movetype=i
+physics=n
+anim=909601 ;; empty
+velset=0,0
+ctrl=0
+
+;---
+;>>sys::root_id
+[state 0]
+	type=varset
+	trigger1=!time
+	sysvar(0)=var(15):=(root,id)
+;>>sys::partner_id_search_init
+[state 0]
+	type=varset
+	trigger1=!time
+	var(49)=var(15)+(numpartner>0)
+;>>sys::enemy_id
+[state 0]
+	type=varset
+	trigger1=!time && numenemy
+	var(16)=var(15)
+;>>sys::addon_id
+[state 0]
+	type=varset
+	trigger1=!time
+	var(0)=90900
+
+;---
+[state 0]
+	type=posset
+	trigger1=!time
+	y=0
+;---
+;---
+;>>sys::init::system_switch_plus
+;;>>@Config.System_Switch>>
+;; ƒVƒXƒeƒ€İ’è
+; v07: bit flag
+[state 0] ;[.01]
+	type=null
+	trigger1=!time
+	trigger1=1 || var(7):= 1073741823 ;;2147483647 ;; ;; default (enable all) (‰Šú’l‘S—LŒø)
+;; uncomment to disable (ƒRƒƒ“ƒg‚ğŠO‚·‚Æ–³Œø‚É‚Å‚«‚Ü‚·)
+;	trigger1=1||var(7):=(var(7)^1024)     ;;11th - tag system
+;	trigger1=1||var(7):=(var(7)^2048)     ;;12th - tag_assist
+	trigger1=1||var(7):=(var(7)^65536)    ;;17th - slow camera (warning: this may break your characters)
+;	trigger1=1||var(7):=(var(7)^131072)   ;;18th - tag_special_partners
+;    trigger1=1||var(7):=(var(7)^262144)   ;;19th - ai action switch
+;@@Debug@@;
+
+
+
+
+;>>sys::init_mode_tag
+[state 0] ;[.05c]
+	type=varset
+	trigger1=!time && (root,teammode=tag || root,numpartner) && (var(7)&1024) ;; system_switch
+	var(22)= 4
+  
+;---
+;---
+[state 0] ;[.08]
+	type=null
+	trigger1=!time
+
+;---
+;;>>@Config.LifeBar>>
+;; lifebar init ; ƒ‰ƒCƒtƒo[ ‰Šú’l
+;sys::init_lifebar
+;	trigger1=1|| var(31):=floor(ifelse(teamside=1,-18,18)*fvar(0)+var(3)*0.5) ;;<- lifebar_pos_x ;(XÀ•W)
+;	trigger1=1|| var(32):=floor(16*fvar(0)) ;;<- lifebar_pos_y ;(YÀ•W)
+;
+;---
+;;>>@Config.PowerBar>>
+;; powerbar init ; ƒpƒ[ƒo[ ‰Šú’l
+;sys::init_powerbar
+;	trigger1=1|| var(33):=floor(ifelse(teamside=1,110*fvar(0),var(3)-110*fvar(0))) ;;<- PowerBar_Pos_X ;(XÀ•W)
+;	trigger1=1|| var(34):=var(4) -floor(9*fvar(0)) ;;<- powerbar_pos_y ;(YÀ•W)
+;	trigger1=1|| var(46):=-5200 ;;<- draw_depth ;(•`‰æ[“x)
+;	trigger1=1|| var(57):=ifelse((root,sysvar(4)),(root,var(58)),0) ;;<- get root scores ;(e‚Ì“_”æ“¾)
+;
+;---
+;;>>@Config.Name_Info>>
+;---name draw info ; –¼‘O•`‰æî•ñ
+;; fv10-19
+;; player-main:     f10,f12: pos_x/y,  f14,f16: scale_x/y,  f18: alpha_SSS/DDD
+;; player-partners: fv+1
+;	;;--- player-main
+;	trigger1=1|| fvar(10):=var(31)/fvar(0) + 102 *ifelse(teamside=1,-1,1) ;;Pos_X
+;	trigger1=1|| fvar(12):=var(32)/fvar(0) + 7 ;;Pos_Y
+;	trigger1=1|| fvar(14):=1 || fvar(16):=1 ;;Sacle_X/Y
+;	trigger1=1|| fvar(18):=256000 ;;Alpha_SSS/DDD
+;	;;--- partners
+;	trigger1=1|| fvar(11):=var(31)/fvar(0) + 140 *ifelse(teamside=1,-1,1) ;;Pos_X
+;	trigger1=1|| fvar(13):=var(32)/fvar(0) + 28 ;;Pos_Y
+;	trigger1=1|| fvar(15):=0.25 || fvar(17):=0.5 ;;Sacle_X/Y
+;	trigger1=1|| fvar(19):=128128 ;;Alpha_SSS/DDD
+;
+;---
+;;>>@Config.Face_Info>>
+;---face draw info ; Šç•`‰æî•ñ
+;; fv20-36
+;; player-main:     f20,f22: pos_x/y,  f24,f26: scale_x/y,  f28: alpha_SSS/DDD,  f32: spr-priority
+;; player-partners: fv+1, f34-35: offset_x/y, f36: offset_scale_x&y
+;	;;--- player-main
+;	trigger1=1|| fvar(20):=var(31)/fvar(0) + 142 *ifelse(teamside=1,-1,1) ;;Pos_X
+;	trigger1=1|| fvar(22):=var(32)/fvar(0) ;;Pos_Y
+;	trigger1=1|| fvar(24):=1.0 || fvar(26):=fvar(24) ;;Sacle_X/Y
+;	trigger1=1|| fvar(28):=256000 ;;Alpha_SSS/DDD
+;	trigger1=1|| fvar(32):=var(46)+1 ;;Spr-Priority
+;	;;--- partners
+;	trigger1=1|| fvar(21):=var(31)/fvar(0) + 140 *ifelse(teamside=1,-1,1) ;;Pos_X
+;	trigger1=1|| fvar(23):=var(32)/fvar(0) + 17 ;;Pos_Y
+;	trigger1=1|| fvar(25):=0.5 || fvar(27):=fvar(25) ;;Sacle_X/Y
+;	trigger1=1|| fvar(29):=256000 ;;Alpha_SSS/DDD
+;	trigger1=1|| fvar(33):=var(46)+5 ;;Spr-Priority
+;	;---
+;	trigger1=1|| fvar(34):=ifelse(teamside=1,18,-18) || fvar(35):=0 ;;OffSet_X/Y
+;	trigger1=1|| fvar(36):=0 ;;OffSet_Scale_X&Y
+;	;---
+;
+;;---
+; Get Tag-Team assist-stateno (v53-56)
+; ƒ^ƒbƒOx‰‡ƒXƒe[ƒg”Ô†æ“¾
+;sys::tag_assist_stno-1
+[state 0] ;[.20]
+	type=varset
+	trigger1=numpartner
+	var(53)=ifelse((root,sysvar(0)>159), (root,sysvar(0)), 1000)
+;sys::tag_assist_stno-2
+[state 0] ;[.21]
+	type=varset
+	trigger1=numpartner && playeridexist(root,id+1)
+	var(54)=ifelse((playerid(root,id+1),sysvar(0)>159), (playerid(root,id+1),sysvar(0)), 1000)
+;--- plus
+;sys::tag_assist_stno-3
+[state 0] ;[.22]
+	type=varset
+	trigger1=numpartner>1 && playeridexist(root,id+2)
+	var(55)=ifelse((playerid(root,id+2),sysvar(0)>159), (playerid(root,id+2),sysvar(0)), 1000)
+;sys::tag_assist_stno-4
+[state 0] ;[.23]
+	type=varset
+	trigger1=numpartner>2 && playeridexist(root,id+3)
+	var(56)=ifelse((playerid(root,id+3),sysvar(0)>159), (playerid(root,id+3),sysvar(0)), 1000)
+
+
+
+;---
+;;sys::over
+[state 0] ;[.end]
+	type=selfstate
+	trigger1=time>=numpartner
+	value=90900
+;==========================
+; main-loop
+
+;==========================
+
+[statedef 90900]
+    type=s
+    movetype=i
+    physics=n
+    anim=909601 ;; empty
+    poweradd=0
+    velset=0,0
+    ctrl=0
+;---
+
+[state 0]
+    type=assertspecial
+    trigger1=(roundstate!=2) || (var(9)&4096) || (win) || (lose)
+    flag=nobardisplay
+;---
+;>>sys::starter
+
+[state 0]
+    type=changestate
+    trigger1=!var(0)
+    value=90909
+    persistent=0
+;---
+;>>sys::ai_switch
+;;>>@Config.AI>>
+;; ai”»’è  v51 [def:0 / ai:1-8 / hum:-1]
+
+[state 0]
+    type=varset
+    trigger1=1
+;;--- vWin
+    var(51)=root,ailevel
+
+;==========================
+
+;==========================
+; current player ID / player change
+; Œ»İƒvƒŒ[ƒ„[¯•Ê”Ô† / ØŠ·
+
+;------------------------
+;>>sys::mod-face-flag
+
+[state 0]
+    type=varset
+    trigger1=(var(9)&262144)
+    var(9)=var(9)^262144
+;>>sys::partner_id_get1
+
+[state 0] ;;+1
+    type=varset
+    trigger1=numpartner && roundstate=2 && playeridexist(root,id+1)
+    trigger1=(var(7)&1024) ;; system_switch - tag system
+    trigger1=playerid(root,id+1),ishelper=0 && playerid(root,id+1),alive && playerid(root,id+1),teamside=teamside && playerid(root,id+1),sysfvar(4)<1
+    trigger1=var(15)!=root,id+1
+    var(15)=root,id+1  +(var(9):=(var(9)|262144))*0
+
+[state 0] ;;+2
+    type=varset
+    trigger1=numpartner>1 && roundstate=2 && playeridexist(root,id+2)
+    trigger1=(var(7)&1024) ;; system_switch - tag system
+    trigger1=playerid(root,id+2),ishelper=0 && playerid(root,id+2),alive && playerid(root,id+2),teamside=teamside && playerid(root,id+2),sysfvar(4)<1
+    trigger1=var(15)!=root,id+2
+    var(15)=root,id+2  +(var(9):=(var(9)|262144))*0
+
+[state 0] ;;+3
+    type=varset
+    trigger1=numpartner>2 && roundstate=2 && playeridexist(root,id+3)
+    trigger1=(var(7)&1024) ;; system_switch - tag system
+    trigger1=playerid(root,id+3),ishelper=0 && playerid(root,id+3),alive && playerid(root,id+3),teamside=teamside && playerid(root,id+3),sysfvar(4)<1
+    trigger1=var(15)!=root,id+3
+    var(15)=root,id+3  +(var(9):=(var(9)|262144))*0
+;---
+;>>sys::partner_id_get2
+
+[state 0]
+    type=varset
+    trigger1=var(15)!=root,id
+    trigger1=root,alive && roundstate=2 && root,sysfvar(4)<1
+    var(15)=(root,id)  +(var(9):=(var(9)|262144))*0 ;; redraw_lifebars
+;---
+;>>sys::partner_id_get3
+
+[state 0]
+    type=removeexplod
+    id=490000 ;; draw_lifebar_flag = lifebar_shadow
+    triggerall=!(var(7)&1024) ;; system_switch - tag system
+    triggerall=numpartner && roundstate=2 && playerid(var(15)),alive=0
+    triggerall=1|| (var(9):=(var(9)|262144))*0 ;; redraw_lifebars
+    trigger1=                (var(14):=(((var(15)-sysvar(0)+1)%(numpartner+1))+sysvar(0))) && playeridexist(var(14))
+    trigger1=playerid(var(14)),alive && playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside
+    trigger1=var(15):=var(14) +(var(9):=(var(9)|262144))*0 ;; redraw_lifebars
+    trigger2=numpartner>1 && (var(14):=(((var(15)-sysvar(0)+2)%(numpartner+1))+sysvar(0))) && playeridexist(var(14))
+    trigger2=playerid(var(14)),alive && playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside
+    trigger2=var(15):=var(14) +(var(9):=(var(9)|262144))*0 ;; redraw_lifebars
+    trigger3=numpartner>2 && (var(14):=(((var(15)-sysvar(0)+3)%(numpartner+1))+sysvar(0))) && playeridexist(var(14))
+    trigger3=playerid(var(14)),alive && playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside
+    trigger3=var(15):=var(14) +(var(9):=(var(9)|262144))*0 ;; redraw_lifebars
+    ignorehitpause=1
+    supermovetime=-1
+    pausemovetime=-1
+;;---
+;;>>@Config.Tag_FirstPlayer_Select>>
+;>>sys::first_player_select
+;; æ”­ƒLƒƒƒ‰‘I‘ğ
+
+[state 0]
+    type=explod
+    trigger1=numpartner && roundstate<2 && var(22)=4 && root,stateno!=5500
+    trigger1=(root,command="holdfwd" || root,command="holdback") && (var(7)&1024) ;; system_switch
+    trigger1=1|| var(15):=(root,id)+(root,command="holdback")
+    postype=p1
+    facing=root,facing
+    anim=f296000+teamside
+    pos= floor(playerid(var(15)),pos x-pos x)*facing , floor(playerid(var(15)),pos y-pos y +playerid(var(15)),const(size.head.pos.y)-12*fvar(0))
+    scale=0.25,0.25
+    sprpriority=6
+    ownpal=1
+    bindtime=-1
+    removetime=1
+;---
+
+[state 0] ;;<-for safety
+    type=varset
+    trigger1=!playeridexist(var(15))
+    var(15)=root,id
+;---
+;>>sys::oppenent_id_get1
+; current enemy/oppenents ID ; ‘Šè¯•Ê”Ô†
+
+[state 0]
+    type=varset
+    trigger1=numenemy
+    trigger1=enemy,sysfvar(0)>0 && playeridexist(floor(enemy,sysfvar(0)))
+    trigger1=var(16)!=playerid(floor(enemy,sysfvar(0))),var(15) && playerid(floor(enemy,sysfvar(0))),var(0)=90900
+    var(16)=playerid(floor(enemy,sysfvar(0))),var(15)
+
+;===========================================================================
+; >> sys::tag_mode_Assist/Change_Interval
+; ??/?? ??
+
+;===========================================================================
+
+[State -2, Reset Assist Interval 15]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 15
+    map = "i_Assist_Interval"
+    value = 60
+    ignorehitpause = 1
+
+[State -2, Reset Supertimer 15]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 15
+    map = "supertimer"
+    value = 180
+    ignorehitpause = 1
+
+[State -2, Reset Assist Interval 11]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 11
+    map = "i_Assist_Interval"
+    value = 60
+    ignorehitpause = 1
+
+[State -2, Set Timers 11]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 11
+    map = "time"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Set UnsetTimer 11]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 11
+    map = "unsettimer"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Set Standby 11]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 11
+    map = "standby"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Reset Assist Interval 21]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 21
+    map = "i_Assist_Interval"
+    value = 60
+    ignorehitpause = 1
+
+[State -2, Set CancelExit 21]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 21
+    map = "cancelexit"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Set Standby 21]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 21
+    map = "standby"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Add CancelAmountTag 21]
+    type = MapAdd
+    trigger1 = !HitPauseTime && var(48) = 21
+    map = "cancelamounttag"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Reset Assist Interval 12]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 12
+    map = "i_Assist_Interval"
+    value = 60
+    ignorehitpause = 1
+
+[State -2, Set Standby 12]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 12
+    map = "standby"
+    value = 1
+    ignorehitpause = 1
+;--- Countdown Timers ---
+
+[State -2, Countdown Assist Interval Case A]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(pausetagin) = 0 && map(i_Assist_Interval) > 0 && map(partnerexit) = 1
+    trigger1 = (playerid(var(15)),stateno != [Const(superAttacksStartStateno),Const(superAttacksEndStateno)])
+    map = "i_Assist_Interval"
+    value = map(i_Assist_Interval) - 1
+    ignorehitpause = 1
+
+[State -2, Countdown Assist Interval Case B]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(i_Assist_Interval) > 0
+    trigger1 = (playerid(var(15)),stateno = [Const(superAttacksStartStateno),Const(superAttacksEndStateno)])
+    map = "i_Assist_Interval"
+    value = map(i_Assist_Interval) - 1
+    ignorehitpause = 1
+
+[State -2, Clear Interval Conditions]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(i_Assist_Interval) = 0
+    map = "time"
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Clear PartnerExit Conditions]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(i_Assist_Interval) = 0
+    map = "partnerexit"
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Clear UnsetTimer Conditions]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(i_Assist_Interval) = 0
+    map = "unsettimer"
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Reset Interval on Hit/Grab]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(time) = 1
+    trigger1 = (playerid(var(15)),target,incustomstate = 1) || (playerid(var(15)),target,gethitvar(isBound) = 1) || (playerid(var(15)),hitdefattr = SCA, NT)
+    map = "i_Assist_Interval"
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Increment CancelExit]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(pausetagin) = 0 && map(cancelexit) > 0
+    map = "cancelexit"
+    value = map(cancelexit) + 1
+    ignorehitpause = 1
+
+[State -2, Decrement Supertimer]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(pausetagin) = 0 && map(supertimer) > 0
+    map = "supertimer"
+    value = map(supertimer) - 1
+    ignorehitpause = 1
+
+[State -2, Increment UnsetTimer]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(pausetagin) = 0 && map(unsettimer) > 0
+    map = "unsettimer"
+    value = map(unsettimer) + 1
+    ignorehitpause = 1
+
+[State -2, Absolute Reset on Long Unset]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(i_Assist_Interval) = 60 && map(time) = 1 && map(unsettimer) > 3
+    map = "i_Assist_Interval"
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Absolute Reset time on Long Unset]
+    type = MapSet
+    trigger1 = !HitPauseTime && map(i_Assist_Interval) = 60 && map(time) = 1 && map(unsettimer) > 3
+    map = "time"
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Clipboard Display]
+    type = DisplayToClipboard
+    trigger1 = 1
+    text = "interval%d, time%d, cancelexit%d, partnerexit%d, supertimer%d, var(48)%d, standby%d, elapsed%d, DHCchain%d"
+    params = map(i_Assist_Interval), map(time), map(cancelexit), map(partnerexit), map(supertimer), var(48), map(standby), (root,map(timeelapsed)), map(dhc_chain_count)
+
+;===========================================================================
+; >> @Config.Tag_Command >>
+
+;===========================================================================
+
+[State -2, Reset Tag Register]
+    type = VarSet
+    trigger1 = !HitPauseTime && var(48) != 0
+    v = 48
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Reset Combo Cancel Amount]
+    type = MapSet
+    trigger1 = playerid(var(16)),movetype != H
+    map = "cancelamounttag"
+    value = 0
+
+[State -2, 3rd Partner Bug-fix Monitor]
+    type = VarSet
+    trigger1 = map(thirdguy) > 0 && map(thirdguycounter) < 2
+    v = 49
+    value = map(thirdguy)
+
+[State -2, Increment 3rd Partner Counter]
+    type = MapAdd
+    trigger1 = map(thirdguy) > 0 && map(thirdguycounter) < 2
+    map = "thirdguycounter"
+    value = 1
+
+;===========================================================================
+; >> sys::tag_mode_cmd_change (Raw Tag-In v48 = 11)
+
+;===========================================================================
+
+[State -2, Raw Tag Trigger]
+    type = VarSet
+    v = 48
+    value = 11
+    ignorehitpause = 1
+; Flying Character Rule Base
+    trigger1 = !HitPauseTime && map(pausetagin) = 0 && map(i_Assist_Interval) = 0 && map(supertimer) = 0 && map(time) = 0 && map(cancelexit) = 0
+    trigger1 = (playerid(var(15)),name = "Gotengo" || playerid(var(15)),name = "mothra_A" || playerid(var(15)),name = "battra_adult" || playerid(var(15)),name = "SUPER X-2" || playerid(var(15)),name = "MotherUFO")
+    trigger1 = roundstate = 2 && Numpartner && var(22) = 4 && !var(48) && map(i_Assist_Interval) = 0 && map(supertimer) = 0 && map(time) = 0 && map(cancelexit) = 0
+    trigger1 = playerid(var(15)),movetype = I && (playerid(var(15)),stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)])
+    trigger1 = var(15) != var(49) && playeridexist(var(49))
+    trigger1 = playerid(var(49)),stateno = 190192 && playeridexist(var(15)) && (playerid(var(15)),stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)])
+    trigger1 = (root,name != "BAGAN" && ((root,command = "shift_fwd") || (root,command = "shift_back")) && var(51) < 1 && var(28) > 200 && (var(7) & 1024)) || (var(51) > 0 && var(28) > 200 && (var(7) & 1024) && playerid(var(15)),sysfvar(4) < 1 && (random % 150 = 0) && playerid(var(15)),life < playerid(var(49)),life)
+; Ground/Standard Character Rule Base
+    trigger2 = !HitPauseTime && map(pausetagin) = 0 && map(i_Assist_Interval) = 0 && map(supertimer) = 0 && map(time) = 0 && map(cancelexit) = 0
+    trigger2 = (playerid(var(15)),name != "Gotengo" && playerid(var(15)),name != "mothra_A" && playerid(var(15)),name != "battra_adult" && playerid(var(15)),name != "SUPER X-2" && playerid(var(15)),name != "MotherUFO")
+    trigger2 = roundstate = 2 && Numpartner && var(22) = 4 && !var(48) && map(i_Assist_Interval) = 0 && map(supertimer) = 0 && map(time) = 0 && map(cancelexit) = 0
+    trigger2 = playerid(var(15)),statetype != A && (playerid(var(15)),stateno != [45,51] || playerid(var(15)),movecontact != 0)
+    trigger2 = playerid(var(15)),movetype = I && playerid(var(15)),ctrl = 1 && playerid(var(15)),statetype != A && playerid(var(15)),movetype != A && playerid(var(15)),movetype != H
+    trigger2 = var(15) != var(49) && playeridexist(var(49))
+    trigger2 = playerid(var(49)),stateno = 190192 && playeridexist(var(15)) && (playerid(var(15)),stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)])
+    trigger2 = (root,name != "BAGAN" && ((root,command = "shift_fwd") || (root,command = "shift_back")) && var(51) < 1 && var(28) > 200 && (var(7) & 1024)) || (var(51) > 0 && var(28) > 200 && (var(7) & 1024) && playerid(var(15)),sysfvar(4) < 1 && (random % 150 = 0) && playerid(var(15)),life < playerid(var(49)),life)
+    trigger3 = !HitPauseTime && map(pausetagin) = 0 && map(i_Assist_Interval) = 0 && map(supertimer) = 0 && map(time) = 0 && map(cancelexit) = 0
+    trigger3 = roundstate = 2 && Numpartner && var(22) = 4 && !var(48)
+    trigger3 = var(15) != var(49) && playeridexist(var(15)) && playeridexist(var(49))
+    trigger3 = playerid(var(49)),stateno = 190192 && playerid(var(49)),alive
+    trigger3 = (playerid(var(15)),alive = 0 && playerid(var(15)),stateno = 5150) || (playerid(var(15)),stateno = [190191,190192])
+
+;===========================================================================
+; >> sys::tag_mode_cmd_change_interrupted (Switch-Canceling v48 = 21)
+
+;===========================================================================
+
+[State -2, Switch-Cancel Trigger]
+    type = VarSet
+    v = 48
+    value = 21
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(doswitch) > 0 && map(switch_chain_count) > 0)
+    trigger1 = !HitPauseTime && map(supertimer) = 0 && map(time) = 0 && map(cancelexit) = 0&& map(cancelamounttag) < 3
+    trigger1 = playerid(var(49)),stateno = 190192 && power >= 500
+    trigger1 = (map(i_Assist_Interval) = 0) || (numpartner > 1 && playeridexist(var(15)) && playerid(var(15)),map(doswitch) > 0 && map(switch_chain_count) = 0 && var(15) != var(49) && playeridexist(var(49)))
+    trigger1 = playerid(var(15)),sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)])
+    trigger1 = playerid(var(15)),movetype = A && playerid(var(15)),gethitvar(isbound) = 0
+    trigger1 = (playerid(var(15)),movecontact && playerid(var(15)),target,movetype = H) || (playerid(var(15)),movecontact) || (playerid(var(15)),numtarget > 0 && playerid(var(15)),target,incustomstate = 0 && (playerid(var(15)),Target,StateNo != [5110,5955]) && playerid(var(15)),target,movetype = H)
+    trigger1 = ((root,name != "BAGAN" && ((root,command = "shift_fwd") || (root,command = "shift_back"))) && var(51) < 1 && var(28) > 200 && (var(7) & 1024)) || (var(51) > 0 && var(28) > 200 && (var(7) & 1024) && playerid(var(15)),sysfvar(4) < 1 && (random % 150 = 0) && playerid(var(15)),life < playerid(var(49)),life)
+;===========================================================================
+; >> Team Hyper-Cancels (v48 = 15)
+
+;===========================================================================
+
+[State -2, Hyper-Cancel Team 1 (Tag/Turns/Simul)]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    trigger1 = !HitPauseTime && power >= 1000 && teamside = 1 && player(1),Alive && player(2),Alive && player(3),Alive
+    trigger1 = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+    trigger1 = playerid(var(15)),sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+    trigger1 = ((root,name != "BAGAN" && ((root,command = "superassist_fwd") || (root,command = "superassist_back"))) && var(51) < 1 && (var(7) & 1024))
+
+[State -2, Hyper-Cancel Team 2 Tag/Turns]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    trigger1 = !HitPauseTime && power >= 1000 && teamside = 2 && (enemy,teammode = tag || enemy,teammode = turns) && player(4),Alive && player(5),Alive && player(6),Alive
+    trigger1 = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+    trigger1 = playerid(var(15)),sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+    trigger1 = ((root,name != "BAGAN" && ((root,command = "superassist_fwd") || (root,command = "superassist_back"))) && var(51) < 1 && (var(7) & 1024))
+
+[State -2, Hyper-Cancel Team 2 Simul]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    trigger1 = !HitPauseTime && power >= 1000 && teamside = 2 && enemy,teammode = simul && player(3),Alive && player(4),Alive && player(5),Alive
+    trigger1 = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+    trigger1 = playerid(var(15)),sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+    trigger1 = ((root,name != "BAGAN" && ((root,command = "superassist_fwd") || (root,command = "superassist_back"))) && var(51) < 1 && (var(7) & 1024))
+
+[State -2, Hyper-Cancel Team 2 Single]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    trigger1 = !HitPauseTime && power >= 1000 && teamside = 2 && enemy,teammode = single && player(2),Alive && player(3),Alive && player(4),Alive
+    trigger1 = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+    trigger1 = playerid(var(15)),sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+    trigger1 = ((root,name != "BAGAN" && ((root,command = "superassist_fwd") || (root,command = "superassist_back"))) && var(51) < 1 && (var(7) & 1024))
+
+[State -2, Hyper-Cancel Generic Catch-all]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    trigger1 = !HitPauseTime && power >= 1000
+    trigger1 = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && var(15) != var(49) && playeridexist(var(49))
+    trigger1 = playerid(var(49)),stateno = 190192 && map(standby) = 0
+    trigger1 = playerid(var(15)),sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+    trigger1 = ((root,name != "BAGAN" && ((root,command = "superassist_fwd") || (root,command = "superassist_back"))) && var(51) < 1 && (var(7) & 1024))
+
+;===========================================================================
+; >> Team Hyper-Cancels AI(v48 = 15)
+
+;===========================================================================
+
+[State -2, Hyper-Cancel Team 1 (Tag/Turns/Simul)]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    triggerall = !HitPauseTime && power >= 1000 && teamside = 1 && player(1),Alive && player(2),Alive && player(3),Alive
+
+;===============================================================================
+; Common conditions
+
+;===============================================================================
+triggerall = var(51) > 0
+triggerall = (var(7) & 1024)
+triggerall = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+triggerall = playerid(var(15)), sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+triggerall = playerid(var(15)), life < playerid(var(49)), life
+
+;===============================================================================
+; Branch 1
+
+;===============================================================================
+trigger1 = Time > 35 && playerid(var(15)), MoveContact
+trigger1 = Random < (30 + ((playerid(var(15)), MoveHit) * 10) + ((playerid(var(15)), UniqHitCount) * 3))
+trigger1 = playerid(var(15)), Time > 50
+
+;===============================================================================
+; Branch 2
+
+;===============================================================================
+trigger2 = playerid(var(15)), Time > 30
+trigger2 = (playerid(var(15)), HitCount) >= 6
+trigger2 = Random < (11 * (playerid(var(15)), UniqHitCount) * ifelse((playerid(var(15)), HitCount) > 9, 2, 1))
+
+;===========================================================================
+; >> Team Hyper-Cancels AI(v48 = 15)
+
+;===========================================================================
+
+[State -2, Hyper-Cancel Team 2 Tag/Turns]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    triggerall = !HitPauseTime && power >= 1000 && teamside = 2 && (enemy,teammode = tag || enemy,teammode = turns) && player(4),Alive && player(5),Alive && player(6),Alive
+
+;===============================================================================
+; Common conditions
+
+;===============================================================================
+triggerall = var(51) > 0
+triggerall = (var(7) & 1024)
+triggerall = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+triggerall = playerid(var(15)), sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+triggerall = playerid(var(15)), life < playerid(var(49)), life
+
+;===============================================================================
+; Branch 1
+
+;===============================================================================
+trigger1 = Time > 35 && playerid(var(15)), MoveContact
+trigger1 = Random < (30 + ((playerid(var(15)), MoveHit) * 10) + ((playerid(var(15)), UniqHitCount) * 3))
+trigger1 = playerid(var(15)), Time > 50
+
+;===============================================================================
+; Branch 2
+
+;===============================================================================
+trigger2 = playerid(var(15)), Time > 30
+trigger2 = (playerid(var(15)), HitCount) >= 6
+trigger2 = Random < (11 * (playerid(var(15)), UniqHitCount) * ifelse((playerid(var(15)), HitCount) > 9, 2, 1))
+
+;===========================================================================
+; >> Team Hyper-Cancels AI(v48 = 15)
+
+;===========================================================================
+
+[State -2, Hyper-Cancel Team 2 Simul]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    triggerall = !HitPauseTime && power >= 1000 && teamside = 2 && enemy,teammode = simul && player(3),Alive && player(4),Alive && player(5),Alive
+
+;===============================================================================
+; Common conditions
+
+;===============================================================================
+triggerall = var(51) > 0
+triggerall = (var(7) & 1024)
+triggerall = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+triggerall = playerid(var(15)), sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+triggerall = playerid(var(15)), life < playerid(var(49)), life
+
+;===============================================================================
+; Branch 1
+
+;===============================================================================
+trigger1 = Time > 35 && playerid(var(15)), MoveContact
+trigger1 = Random < (30 + ((playerid(var(15)), MoveHit) * 10) + ((playerid(var(15)), UniqHitCount) * 3))
+trigger1 = playerid(var(15)), Time > 50
+
+;===============================================================================
+; Branch 2
+
+;===============================================================================
+trigger2 = playerid(var(15)), Time > 30
+trigger2 = (playerid(var(15)), HitCount) >= 6
+trigger2 = Random < (11 * (playerid(var(15)), UniqHitCount) * ifelse((playerid(var(15)), HitCount) > 9, 2, 1))
+
+;===========================================================================
+; >> Team Hyper-Cancels AI(v48 = 15)
+
+;===========================================================================
+
+[State -2, Hyper-Cancel Team 2 Single]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    triggerall = !HitPauseTime && power >= 1000 && teamside = 2 && enemy,teammode = single && player(2),Alive && player(3),Alive && player(4),Alive
+
+;===============================================================================
+; Common conditions
+
+;===============================================================================
+triggerall = var(51) > 0
+triggerall = (var(7) & 1024)
+triggerall = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+triggerall = playerid(var(15)), sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+triggerall = playerid(var(15)), life < playerid(var(49)), life
+
+;===============================================================================
+; Branch 1
+
+;===============================================================================
+trigger1 = Time > 35 && playerid(var(15)), MoveContact
+trigger1 = Random < (30 + ((playerid(var(15)), MoveHit) * 10) + ((playerid(var(15)), UniqHitCount) * 3))
+trigger1 = playerid(var(15)), Time > 50
+
+;===============================================================================
+; Branch 2
+
+;===============================================================================
+trigger2 = playerid(var(15)), Time > 30
+trigger2 = (playerid(var(15)), HitCount) >= 6
+trigger2 = Random < (11 * (playerid(var(15)), UniqHitCount) * ifelse((playerid(var(15)), HitCount) > 9, 2, 1))
+
+[State -2, Hyper-Cancel Generic Catch-all]
+    type = VarSet
+    v = 48
+    value = 15
+    ignorehitpause = 1
+    triggerall = !(playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) > 0)
+    triggerall = !HitPauseTime && power >= 1000
+
+;===============================================================================
+; Common conditions
+
+;===============================================================================
+triggerall = var(51) > 0
+triggerall = (var(7) & 1024)
+triggerall = (map(i_Assist_Interval) = 0 || (numpartner > 1 && playerid(var(15)),map(dohyper) > 0 && map(dhc_chain_count) = 0 && playeridexist(var(49)) && playerid(var(49)),alive && playerid(var(49)),stateno = 190192)) && map(standby) = 0 && var(15) != var(49) && playeridexist(var(49))
+triggerall = playerid(var(49)),stateno = 190192
+triggerall = playerid(var(15)), sysfvar(4) < 1 && playerid(var(15)),alive && (playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype = A
+triggerall = playerid(var(15)), life < playerid(var(49)), life
+
+;===============================================================================
+; Branch 1
+
+;===============================================================================
+trigger1 = Time > 35 && playerid(var(15)), MoveContact
+trigger1 = Random < (30 + ((playerid(var(15)), MoveHit) * 10) + ((playerid(var(15)), UniqHitCount) * 3))
+trigger1 = playerid(var(15)), Time > 50
+
+;===============================================================================
+; Branch 2
+
+;===============================================================================
+trigger2 = playerid(var(15)), Time > 30
+trigger2 = (playerid(var(15)), HitCount) >= 6
+trigger2 = Random < (11 * (playerid(var(15)), UniqHitCount) * ifelse((playerid(var(15)), HitCount) > 9, 2, 1))
+
+;===========================================================================
+[State -2, Reset Switch Chain Count on Normal Super]
+    type = MapSet
+    trigger1 = !HitPauseTime && roundstate = 2 && playeridexist(var(15))
+    trigger1 = playerid(var(15)),stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)] && playerid(var(15)),map(doswitch) = 0
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Mark Third-Partner DHC Used]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 21 && numpartner > 1 && map(switch_chain_count) = 0
+    trigger1 = playeridexist(var(15)) && playerid(var(15)),map(doswitch) > 0
+    map = "switch_chain_count"
+    value = 1
+    ignorehitpause = 1
+; >> Boss Lockout Logic & Striker Calls
+;===========================================================================
+; >> DHC third-partner cooldown exception
+
+;===========================================================================
+; A normal super starts a fresh DHC chain. The first DHC transition does not
+; consume the third-partner allowance; a DHC request during a DHC continuation
+; consumes it, allowing one extra switch in a three-member team.
+
+[State -2, Reset DHC Chain Count on Normal Super]
+    type = MapSet
+    trigger1 = !HitPauseTime && roundstate = 2 && playeridexist(var(15))
+    trigger1 = playerid(var(15)),stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)] && playerid(var(15)),map(dohyper) = 0
+    map = "dhc_chain_count"
+    value = 0
+    ignorehitpause = 1
+
+[State -2, Mark Third-Partner DHC Used]
+    type = MapSet
+    trigger1 = !HitPauseTime && var(48) = 15 && numpartner > 1 && map(dhc_chain_count) = 0
+    trigger1 = playeridexist(var(15)) && playerid(var(15)),map(dohyper) > 0
+    map = "dhc_chain_count"
+    value = 1
+    ignorehitpause = 1
+; >> Boss Lockout Logic & Striker Calls
+
+;===========================================================================
+
+[State -2, Biollante Lockout Enforcer]
+    type = MapSet
+    trigger1 = !HitPauseTime && enemy,name = "BiollanteRose" && enemy,stateno = 20000 && enemy,anim = 369369
+    map = "pausetagin"
+    value = 1
+
+[State -2, Biollante Lockout Release]
+    type = MapSet
+    trigger1 = !HitPauseTime && enemy,name = "BiollanteRose" && enemy,anim != 369369
+    map = "pausetagin"
+    value = 0
+
+[State -2, Striker Call Call Trigger (v48 = 12)]
+    type = VarSet
+    v = 48
+    value = 12
+    ignorehitpause = 1
+    trigger1 = !HitPauseTime && map(pausetagin) = 0 && (root,map(timeelapsed) > 324) && roundstate = 2 && Numpartner && var(22) = 4 && !var(48) && const(Default.Enable.SW.TagAssist) && map(i_Assist_Interval) = 0 && map(supertimer) = 0 && map(time) = 0 && map(cancelexit) = 0
+    trigger1 = playerid(var(15)),sysfvar(4) < 1 && (playerid(var(15)),stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)]) && playerid(var(15)),movetype != H && playerid(var(15)),gethitvar(isbound) = 0 && (playerid(var(15)),stateno != [190190,190199]) && (playerid(var(49)),stateno = [190191,190192])
+    trigger1 = (((root,command = "assist_fwd") || (root,command = "assist_back")) && (root,command != "shift_back")) && (root,command != "shift_back") && var(51) < 1 && (var(7) & 1024) || (var(51) > 0 && (var(7) & 1024) && playerid(var(15)),sysfvar(4) < 1 && (random % 150 = 0) && playerid(var(15)),life < playerid(var(49)),life)
+;;--- search partner for change or strike
+; v14: temp v49: partners id
+;; ƒƒ‚F
+;;   ƒp[ƒgƒi[ŒŸõˆ—‚Å‚·A
+;;   ‚à‚Á‚Æ?Œ‚?•t‚¯‚ÄA•K—v‚É‰z‚¶‚ÄZÀs‚³‚¹‚é‚Æ—Ç‚¢‚Ì‚Å‚·‚ªA ƒIƒCƒ‰‚ÌƒXƒLƒ‹‚ÌŒÀŠE‚Å‚·(- -;
+;;   —á(ex)‚É‚æ‚Á‚ÄAƒp[ƒgƒi[‚Ì‘”‚?–³ŒÀ‚É‘‚â‚¹‚Ü‚·B‚²Z©•ª‚Å‰ü—Ç‚È‚èAH•v‚È‚è‚µ‚ÄZg‚Á‚Ä‚­‚¾‚³‚¢B
+;>>sys::partner_id_search_def
+
+[state 0]
+    type=null
+    triggerall=numpartner && var(22)=4 && (var(48)=12 || var(15)=var(49) || (playerid(var(15)),alive=0 && playerid(var(15)),stateno=5150 && playerid(var(15)),time=1))
+;;--- 1-partner
+    trigger1=var(14):= var(15) -(var(15)-(root,id)>=numpartner  )*(numpartner+1) +1
+    trigger1=playeridexist(var(14))
+    trigger1=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+    trigger1=var(49):=var(14)
+;;--- 2-partner
+    trigger2=var(14):= var(15) -(var(15)-(root,id)>=numpartner-1)*(numpartner+1) +2
+    trigger2=numpartner>1 && playeridexist(var(14))
+    trigger2=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+    trigger2=var(49):=var(14)
+;;--- 3-partner
+    trigger3=var(14):= var(15) -(var(15)-(root,id)>=numpartner-2)*(numpartner+1) +3
+    trigger3=numpartner>2 && playeridexist(var(14))
+    trigger3=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+    trigger3=var(49):=var(14)
+;;--- #-partner
+;ex;	trigger#=var(14):= var(15) -(var(15)-(root,id)>=numpartner-(#-1))*(numpartner+1) +#
+;ex;	trigger#=numpartner>(#-1) && playeridexist(var(14))
+;ex;	trigger#=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+;ex;	trigger#=var(49):=var(14)
+;>>sys::partner_id_search_fwd
+
+[state 0]
+    type=null
+    triggerall=numpartner && var(22)=4 && (var(48)=12 || var(15)=var(49) || (playerid(var(15)),alive=0 && playerid(var(15)),stateno=5150 && playerid(var(15)),time=1))
+    triggerall=(root,command="shift_fwd")||(root,command="assist_fwd")
+;;--- 1-partner
+    trigger1=var(14):= var(15) +(var(15)-(root,id)<1)*(numpartner+1) -1
+    trigger1=playeridexist(var(14))
+    trigger1=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+    trigger1=var(49):=var(14)
+;;--- 2-partner
+    trigger2=var(14):= var(15) +(var(15)-(root,id)<2)*(numpartner+1) -2
+    trigger2=numpartner>1 && playeridexist(var(14))
+    trigger2=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+    trigger2=var(49):=var(14)
+;;--- 3-partner
+    trigger3=var(14):= var(15) +(var(15)-(root,id)<3)*(numpartner+1) -3
+    trigger3=numpartner>2 && playeridexist(var(14))
+    trigger3=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+    trigger3=var(49):=var(14)
+;;--- #-partner
+;ex;	trigger#=var(14):= var(15) -(var(15)-(root,id)<#)*(numpartner+1) -#
+;ex;	trigger#=numpartner>(#-1) && playeridexist(var(14))
+;ex;	trigger#=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+;ex;	trigger#=var(49):=var(14)
+;>>sys::partner_id_search_change1 ;; shift_fwd (default)
+
+[state 0]
+    type=null
+    triggerall=(var(48)=11 || var(48)=21)
+;;--- 1-partner
+    trigger1=var(14):= var(15) +(var(15)-(root,id)<1)*(numpartner+1) -1
+    trigger1=playeridexist(var(14))
+    trigger1=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger1=var(49):=var(14)
+;;--- 2-partner
+    trigger2=var(14):= var(15) +(var(15)-(root,id)<2)*(numpartner+1) -2
+    trigger2=numpartner>1 && playeridexist(var(14))
+    trigger2=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger2=var(49):=var(14)
+;;--- 3-partner
+    trigger3=var(14):= var(15) +(var(15)-(root,id)<3)*(numpartner+1) -3
+    trigger3=numpartner>2 && playeridexist(var(14))
+    trigger3=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger3=var(49):=var(14)
+;;--- #-partner
+;ex;	trigger#=var(14):= var(15) -(var(15)-(root,id)<#)*(numpartner+1) -#
+;ex;	trigger#=numpartner>(#-1) && playeridexist(var(14))
+;ex;	trigger#=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+;ex;	trigger#=var(49):=var(14)
+;;>>sys::partner_id_search_change2 ;; shift_back
+
+[state 0]
+    type=null
+    triggerall=(var(48)=11 || var(48)=21 || var(48)=15 ) && ((root,command="shift_back")||(root,command="assist_back")||(root,command="superassist_back"))
+;;--- 1-partner
+    trigger1=var(14):= var(15) -(var(15)-(root,id)>=numpartner  )*(numpartner+1) +1
+    trigger1=playeridexist(var(14))
+    trigger1=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger1=var(49):=var(14)
+;;--- 2-partner
+    trigger2=var(14):= var(15) -(var(15)-(root,id)>=numpartner-1)*(numpartner+1) +2
+    trigger2=numpartner>1 && playeridexist(var(14))
+    trigger2=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger2=var(49):=var(14)
+;;--- 3-partner
+    trigger3=var(14):= var(15) -(var(15)-(root,id)>=numpartner-2)*(numpartner+1) +3
+    trigger3=numpartner>2 && playeridexist(var(14))
+    trigger3=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger3=var(49):=var(14)
+;;--- #-partner
+;ex;	trigger#=var(14):= var(15) -(var(15)-(root,id)>=numpartner-(#-1))*(numpartner+1) +#
+;ex;	trigger#=numpartner>(#-1) && playeridexist(var(14))
+;ex;	trigger#=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+;ex;	trigger#=var(49):=var(14)
+;>>sys::partner_id_search_change1 ;; shift_fwd (default)
+
+[state 0]
+    type=null
+    triggerall=(var(48)=15)
+;;--- 1-partner
+    trigger1=var(14):= var(15) +(var(15)-(root,id)<1)*(numpartner+1) -1
+    trigger1=playeridexist(var(14))
+    trigger1=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger1=var(49):=var(14)
+;;--- 2-partner
+    trigger2=var(14):= var(15) +(var(15)-(root,id)<2)*(numpartner+1) -2
+    trigger2=numpartner>1 && playeridexist(var(14))
+    trigger2=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger2=var(49):=var(14)
+;;--- 3-partner
+    trigger3=var(14):= var(15) +(var(15)-(root,id)<3)*(numpartner+1) -3
+    trigger3=numpartner>2 && playeridexist(var(14))
+    trigger3=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && (playerid(var(14)),stateno=[190191,190192])
+    trigger3=var(49):=var(14)
+;;--- #-partner
+;ex;	trigger#=var(14):= var(15) -(var(15)-(root,id)<#)*(numpartner+1) -#
+;ex;	trigger#=numpartner>(#-1) && playeridexist(var(14))
+;ex;	trigger#=playerid(var(14)),ishelper=0 && playerid(var(14)),teamside=teamside && playerid(var(14)),alive
+;ex;	trigger#=var(49):=var(14)
+;;>>sys::partner_id_search_change2 ;; shift_back
+ 
+; Get Tag-Team assist-stateno (v53-56)
+; ƒ^ƒbƒOx‰‡ƒXƒe[ƒg”Ô†æ“¾
+;sys::tag_assist_stno-1
+
+[state 0]
+    type=varset
+    trigger1=(playerid(var(49)),stateno=190193) && (playerid(var(49)),sysvar(1)>0)
+    var(53-sysvar(0)+var(49))=playerid(var(49)),sysvar(1)
+
+ 
+ 
+;==========================
+; Message / ”­M v09,38-39,53
+;==========================
+; No	Color	Message
+; --	---	---
+; 01	Yellow	First Attack	(æ§UŒ‚)
+; 02	Yellow	Counter Hit.	(Œã”­UŒ‚)
+; 03	Blue..	Technical...	(‹ZI)
+; 04	White.	Blocking....	(ƒuƒ[ƒLƒ“ƒO)
+; 05	Red...	Just Defenced	(ƒWƒƒƒXƒgƒfƒBƒtƒFƒ“ƒX)
+; 06	Green.	Reversal....	(•œ‹A)
+; 07	Red...	Danger......	(ŠëŒ¯)
+; 08	Red...	Stun........	(á¿ò)
+; 10	Green.	Good........	(˜A‘±ƒqƒbƒg•]‰¿ 1/6)
+; 11	Blue..	Great.......	(2/6)
+; 12	Yellow	Beautiful...	(3/6)
+; 13	Red...	Fantastic...	(4/6)
+; 14	White.	Marvelous...	(5/6)
+; 15	Color.	M.U.G.E.N...	(6/6 ÅãˆÊ)
+; 20	Blue..	Partner Assist	(—»‹@x‰‡/ƒXƒgƒ‰ƒCƒJ[”­“®)
+; 21	Green.	Change.....	(Œğ‘Ö)
+; 22	Red...	Down.......	(“|‚ê)
+; 23	White.	P-Asisst OK	(—»‹@x‰‡€”õ‚æ‚µ/ƒXƒgƒ‰ƒCƒJ[‘Ò‹@)
+
+;--- msg type set
+;---
+;sys::msg_counter_hit
+;[state 0]
+;	type=varset
+;	triggerall=var(38)<99999999
+;	trigger1=(var(9)&49152)=49152
+;	var(38)=var(38)*100+2
+;---
+;sys::msg_first_attack
+;[state 0]
+;	type=varset
+;	triggerall=var(38)<99999999 && roundstate=2
+;__;	trigger1=!(var(9)&32)&&(var(9)&64)
+;	trigger1=(var(9)&96)=64
+;	var(38)=var(38)*100+1
+;---
+;sys::msg_technical
+;[state 0]
+;	type=varset
+;	triggerall=var(38)<99999999 && roundstate=2
+;	triggerall=(playerid(var(15)),time=2) && (var(26)!=playerid(var(15)),time)
+;	trigger1=(playerid(var(15)),stateno=5201) || (playerid(var(15)),stateno=5210) ;;<-recovery
+;	trigger2=(playerid(var(15)),stateno=115) && (playerid(var(15)),prevstateno=5201)
+;	trigger3=(playerid(var(15)),prevstateno=5112) ;;<-quick up
+;	trigger4=(playerid(var(15)),stateno=190130) && (playerid(var(15)),numtarget=0) ;;<-against throw
+;	trigger5=(playerid(var(15)),stateno=110 || playerid(var(15)),stateno=115) && (playerid(var(15)),prevstateno=[150,152]) ;;<-guard cancel
+;	var(38)=var(38)*100+3
+;---
+;sys::msg_change 21
+;[state 0]
+;	type=varset
+;	trigger1=var(38)<99999999 && roundstate=2 && numpartner
+;	trigger1=playerid(var(15)),stateno=190193 && playerid(var(15)),time=2 && var(26)!=playerid(var(15)),time
+;	var(38)=var(38)*100+21
+;sys::msg_p-assist_ok 23
+;sys::msg_partner_assist 20
+;[state 0]
+;	type=varset
+;	trigger1=var(38)<99999999 && roundstate=2 && numpartner
+;	trigger1=var(15)!=var(49) && (playerid(var(49)),stateno=[190192,190193]) && playerid(var(49)),time=2 && var(27)!=playerid(var(49)),time
+;	var(38)=var(38)*100+20 +(playerid(var(49)),stateno=190192)*3
+; --- Partner Change Message ---
+[State ]
+type = lifebarAction
+trigger1 = roundstate = 2 && numpartner
+trigger1 = playerid(var(15)),stateno = 190193
+trigger1 = playerid(var(49)),sysfvar(4)<1
+trigger1 = playerid(var(15)),time = 2
+trigger1 = var(26) != playerid(var(15)),time
+spr = const(MsgPartnerChange), 0
+top = 1
+
+
+
+; --- Active Switch Message ---
+[State ]
+type = lifebarAction
+trigger1 = roundstate = 2 && numpartner
+trigger1 = var(15) != var(49)
+trigger1 = playerid(var(15)),stateno = 190193
+trigger1 = playerid(var(49)),sysfvar(4)=2
+trigger1 = playerid(var(15)),time = 2
+trigger1 = var(26) != playerid(var(15)),time
+spr = const(MsgActiveSwitch), 0
+top = 1
+ 
+
+; --- Partner Assist Message ---
+[State ]
+type = lifebarAction
+trigger1 = roundstate = 2 && numpartner
+trigger1 = var(15) != var(49)
+trigger1 = playerid(var(49)),stateno = 190192
+trigger1 = playerid(var(49)),time = 2
+trigger1 = var(27) != playerid(var(49)),time
+spr = const(MsgPartnerAssistOK)  
+top = 1
+snd=T10200,5
+ 
+; --- Partner Assist Message ---
+[State ]
+type = lifebarAction
+trigger1 = roundstate = 2 && numpartner
+trigger1 = var(15) != var(49)
+trigger1 = playerid(var(49)),sysfvar(4)=1
+trigger1 = playerid(var(49)),stateno = 190193
+trigger1 = playerid(var(49)),time = 2
+trigger1 = var(27) != playerid(var(49)),time
+spr = const(MsgPartnerAssist)  
+top = 1
+ 
+
+; player_alive_flag (8-11th bit) ; ƒvƒŒ[ƒ„[¶‘¶Šm”F
+;sys::flag_player_alive
+[state 0] ; on/reset/alive
+	type=varset
+	trigger1=numpartner && roundstate=2
+	trigger1=(var(8)&(256*(2**( var(14):=time%(numpartner+1) )))) && playerid(sysvar(0)+var(14)),alive
+	var(8)=var(8)^(2**(8+var(14)))
+;sys::helper::down
+[state 0]
+	type=lifebaraction
+	trigger1=numpartner && roundstate=2   
+	trigger1=time=1
+     trigger1=!(var(8)&(256*(2**( var(14):=time%(numpartner+1) )))) && playerid(sysvar(0)+var(14)),alive=0
+	trigger1=playerid(sysvar(0)),alive || playerid(sysvar(0)+1),alive || playerid(sysvar(0)+2*(numpartner>1) ),alive || playerid(sysvar(0)+3*(numpartner>2) ),alive
+     spr = const(MsgPartnerDown)  
+     top = 1
+; 	;sys::helper::down
+;[state 0]
+;	type=helper
+;	trigger1=numpartner && roundstate=2 && !numhelper(180020) && var(38)<99999999
+;	trigger1=!(var(8)&(256*(2**( var(14):=time%(numpartner+1) )))) && playerid(sysvar(0)+var(14)),alive=0
+;	trigger1=playerid(sysvar(0)),alive || playerid(sysvar(0)+1),alive || playerid(sysvar(0)+2*(numpartner>1) ),alive || playerid(sysvar(0)+3*(numpartner>2) ),alive
+;	id=180020
+;	stateno=180020  +(var(8):=(var(8)|(256*(2**var(14)))))*0  +(var(9):=(var(9)|262144))*0  +(var(38):=var(38)*100+22)*0
+;	;--- dead / redraw_lifebars / msg_down
+;	ownpal=1
+;	supermovetime=88888
+;	pausemovetime=88888
+;;---
+;sys::msg_bk/jd
+;[state 0]
+;	type=varset
+;	triggerall=var(38)<99999999 && roundstate=2
+;	trigger1=playerid(var(15)),stateno=195500 && playerid(var(15)),time=2 && var(26)!=playerid(var(15)),time
+;	var(38)=var(38)*100+4+(var(22)=3)  +(var(57):=var(57)+100) *0 ;;score/bonus_up
+;;---
+;;sys::msg_danger
+;[state 0]
+;	type=varset
+;	triggerall=var(38)<99999999 && roundstate=2
+;	trigger1=playerid(var(15)),stateno=190010 && playerid(var(15)),time=2 && var(26)!=playerid(var(15)),time ;;<-guard crush
+;	trigger2=var(22)=2 && !(var(9)&8192) && (playerid(var(15)),life)<=(playerid(var(15)),lifemax)/3 ;;<-red life
+;	var(38)=var(38)*100+7
+;;---
+;;sys::msg_stun
+;[state 0]
+;	type=varset
+;	triggerall=var(38)<99999999 && roundstate=2
+;	trigger1=playerid(var(15)),stateno=190116 && playerid(var(15)),time=2 && var(26)!=playerid(var(15)),time ;;<-dizzy state / stun
+;	var(38)=var(38)*100+8
+;;---
+;; warnning sound / announcer.danger! (get danger)
+;;sys::sound_danger
+;[state 0]
+;	type=playsnd
+;	trigger1=(var(38)%100=[7,8]) && (var(7)&64) ;; system_switch
+;	value=f10200,1
+;	channel=0
+;	abspan=ifelse(teamside=1,-1,1)*facing*320
+;;---
+;;sys::msg_reversal
+;[state 0]
+;	type=removeexplod
+;	triggerall=var(38)<99999999 && roundstate=2 && playerid(var(15)),time=2 && (var(26)!=playerid(var(15)),time)
+;	trigger1=playerid(var(15)),stateno=190119 ;;recover
+;	trigger2=numexplod(1856852) && (playerid(var(15)),movetype=a) && (playerid(var(15)),stateno>=1000)
+;	id=1856852  +( var(38):=var(38)*100+6 )*0  +( var(57):=var(57)+500 )*0  ;;score/bonus_up
+;;sys::msg_reversal_checker
+;[state 0]
+;	type=explod
+;	triggerall=!numexplod(1856852)
+;	trigger1=(playerid(var(15)),stateno=151||playerid(var(15)),stateno=153||playerid(var(15)),stateno=5001||playerid(var(15)),stateno=5011) && playerid(var(15)),hitover
+;	trigger2=playerid(var(15)),stateno=5120 && playerid(var(15)),animtime=-1
+;	anim=0
+;	id=1856852
+;	scale=0,0
+;	removetime=5
+;
+;--- allocate pos_y(index) max=5 ; •`‰æ”Ô†(ˆÊ’u)‚ğŠ„‚è“–‚Ä‚é ŒÜŒÂ‚Ü‚Å
+;sys::msg_pos_y
+;[state 0]
+;	type=varset
+;	trigger1=(var(38)%100>0) && (var(7)&8) ;; system_switch
+;	var(39)=ifelse(!numexplod(66001),1,ifelse(!numexplod(66002),2,ifelse(!numexplod(66003),3,ifelse(!numexplod(66004),4,ifelse(!numexplod(66005),5,ifelse(!numexplod(66006),6,0))))))
+ 
+
+
+;==========================
+; life setting ; ƒ‰ƒCƒtİ’è
+;==========================
+; indicate life bar (3rd bit) v10,40-43 ; ƒ‰ƒCƒtƒo[•\¦ƒXƒCƒbƒ`
+;sys::lifebar_display_switch
+[state 0] ; on
+	type=varset
+	trigger1=!(var(9)&4) && roundstate=2
+	var(9)=var(9)|4
+[state 0] ; off
+	type=varset
+	triggerall=(var(9)&4)
+	trigger1=(roundstate!=2) || win || lose || drawgame || (var(9)&4096)
+	trigger2=playerid(var(15)),numexplod(920861) ;; switch id
+	trigger3=numenemy
+	trigger3=enemy,numexplod(920861) ;; switch id
+	var(9)=var(9)^4
+
+
+;------------------------
+; getting damage switch (5th bit) ; ƒ_ƒ[ƒW”»’è
+;sys::lifebar_get_damage_switch
+[state 0] ; off
+	type=varset
+	trigger1=(var(9)&16)
+	var(9)=var(9)^16
+[state 0] ; on
+	type=varset
+	triggerall=!(var(9)&16) && (playerid(var(15)),ctrl=0)
+	trigger1=(playerid(var(15)),movetype=h) || (playerid(var(15)),gethitvar(isbound))
+	trigger2=(playerid(var(15)),stateno=[5000,5120]) || (playerid(var(15)),stateno=[190110,190116]) ; stun/dizzy
+	trigger3=(playerid(var(15)),gethitvar(hittime)>0)
+	var(9)=var(9)|16 ;;<- damage
+
+
+;------------------------
+;------------------------
+;; [OPTIONS]
+;sys::options_noKO-off (16th bit,17th bit)
+[state 0] ; opt-noko-off
+	type=varset
+	trigger1=(var(9)&65536)
+	trigger1=!(var(9)&16) ;;get_damage_flag
+	var(9)=var(9)^65536
+
+;sys::options_mod-life-stop
+[state 0] ; opt-mod-life-off
+	type=varset
+	triggerall=(var(9)&131072) && !(var(9)&65536)
+	trigger1=var(41)<=(playerid(var(15)),life) ;;life-recover/damage
+	trigger2=playerid(var(15)),movetype=h
+	trigger2=playerid(var(15)),stateno!=[120,159] ;;guard
+	trigger2=playerid(var(15)),stateno!=195500 ;;bk/jd
+	var(9)=var(9)^131072
+
+;sys::options_noko_set
+[state 0] ; opt-noko-on / opt-mod-life-on
+	type=varset
+	;;---
+	trigger1=playerid(var(15)),gethitvar(chainid)=8200
+;op;	trigger1=playerid(var(15)),gethitvar(hitshaketime)>0
+	;---
+	trigger2=var(16)>0 && playeridexist(var(16))
+	trigger2=playerid(var(16)),stateno=8200 && playerid(var(16)),movehit=1
+	;---
+	;;---
+;__;	var(9)=var(9)| 65536 ;;<-(1)opt-noko
+;__;	var(9)=var(9)|131072 ;;<-(2)opt-mod-life
+	var(9)=var(9)|196608 ;;(1)+(2)
+
+;sys::options_mod-life v23
+[state 0] ; off
+	type=varset
+	trigger1=var(23)
+	var(23)=0
+[state 0] ; mod-life
+	type=varset
+	triggerall=(var(9)&131072)
+	trigger1=var(41)>playerid(var(15)),life && playerid(var(15)),movetype!=h && (time%3=0)
+	trigger2=playerid(var(15)),life<=0
+	var(23)=1
+
+
+
+;------------------------
+;------------------------
+;sys::roundover-flag ;; (10th bit) ; I—¹”»’è
+[state 0]
+	type=varset
+	trigger1=win && !(var(9)&512)
+	var(9)=var(9)|512
+	ignorehitpause=1
+
+
+ 
+
+;==========================
+; info. update
+;==========================
+;--- Player Time
+;sys::update_player_time
+[state 0]
+	type=varset
+	trigger1=playeridexist(var(15))
+	var(26)=ifelse(var(26)<=(playerid(var(15)),time) , (playerid(var(15)),time) , -1 )
+;sys::update_partner_time
+[state 0]
+	type=varset
+	trigger1=numpartner && var(15)!=var(49) && playeridexist(var(49))
+	var(27)=ifelse(var(27)<=(playerid(var(49)),time) , (playerid(var(49)),time) , -1 )
+
+;--- RoundState Time
+;sys::update_helpers_timer ; “à•”Œo‰ßŠÔ
+[state 0]
+	type=varadd
+	trigger1=1
+	var(28)=1
+;sys::timer-reset_roundstate2 ; roundstate2 Äİ’è
+[state 0]
+	type=varset
+	trigger1=(roundstate=2)
+	var(28)=0
+	persistent=0
+;sys::timer-reset_roundstate3 ; roundstate3 Äİ’è
+[state 0]
+	type=varset
+	trigger1=(roundstate=3)
+	var(28)=0
+	persistent=0
+
+
+ 
+ 
+;==========================
+;==========================
+; DestroySelf State [helper] ; ƒwƒ‹ƒp[—p©ŒÈÁ‹ƒXƒe[ƒg
+;==========================
+[statedef 159990]
+type=s
+anim=909601 ;; empty
+velset=0,0
+ctrl=0
+[state 0]
+	type=destroyself
+	trigger1=ishelper
+	ignorehitpause=1
+
+
+;==========================
+
+;==========================
+
+
+
+;==========================
+[statedef -2]
+;==========================
+;
+;---
+;sys::-2::partners_standby ; ƒp[ƒgƒi[‘Ò‹@
+;[state 0]
+;	type=selfstate
+;	value=190190
+;	ctrl=0
+;	;;---
+;	triggerall=!ishelper && numpartner && roundstate=2 && alive && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	triggerall=(stateno!=[190190,190199]) && playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(22)=4
+;	;;---// switch / change ;(Œğ‘Ö)
+;	trigger1=sysfvar(4)<1 && ( ctrl || (time<2 && stateno<600) ) && playerid(floor(sysfvar(0))),var(48)=11
+;	trigger1=(pos y>=0) && movetype!=h && gethitvar(isbound)=0 && (stateno!=5120) && (stateno!=[5200,5210])
+;	;;---// assist ;(‹¦—Í)
+;	trigger2=sysfvar(4)=1 && ( ctrl || (stateno-playerid(floor(sysfvar(0))),var(53+id-playerid(floor(sysfvar(0))),sysvar(0))!=[0,999]) )
+;	trigger2=(pos y>=0) && movetype!=h && gethitvar(isbound)=0 && (stateno!=5120) && (stateno!=[5200,5210])
+;	;;---// switch-canceling ;(Š„‚è‚İŒğ‘Ö)
+;	trigger3=sysfvar(4)=2 && ( ctrl || stateno<160 )
+;	trigger3=(pos y>=0) && movetype!=h && gethitvar(isbound)=0 && (stateno!=5120) && (stateno!=[5200,5210])
+;	;;---// player-priority ;(‡ˆÊ)
+;	trigger4=sysfvar(4)<1 && playerid(floor(sysfvar(0))),var(15)!=id
+;	;;---
+;	ignorehitpause=1
+;
+;sys::-2::partners_change_interrupted ; Š„‚è‚İŒğ‘Ö
+;[state 0]
+;	type=varset
+;	trigger1=!ishelper && numpartner && roundstate=2 && alive && sysfvar(0)>0 && playeridexist(floor(sysfvar(0)))
+;	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && playerid(floor(sysfvar(0))),var(48)=21 && sysfvar(4)<1
+;	sysfvar(4)=2 ;; (0:main / 1:assist / 2:switch-canceling)
+
+;sys::-2::helper::bar004 ; ƒ‰ƒCƒtƒo[
+[state 0]
+	type=helper
+	triggerall=!ishelper && !numhelper(90900)
+	trigger1=numpartner
+	trigger1=id<(partner,id) && partner,numhelper(90900)=0
+	trigger2=!numpartner
+	id=90900
+	stateno=90900
+	helpertype=normal
+	ownpal=1
+;op;	size.ground.front=###
+;op;	size.ground.back=###
+	size.air.front=2108130 ;; <<-version
+;op;	size.air.back=###
+	size.height=0 ;; 1;; <<-powerbar off mode
+	ignorehitpause=1
+	supermovetime=88888
+	pausemovetime=88888
+	;---
+;op;	size.xscale=0
+;op;	size.yscale=0
+	;---
+	pos=0,88888
+
+;sys::-2::get_helper::bar004_id ; IDæ“¾
+[state 0]
+	type=varset
+	trigger1=!ishelper && numhelper(90900)
+	trigger1=(helper(90900),var(0)=90900) && (sysfvar(0)!=helper(90900),id)
+	sysfvar(0)=(helper(90900),id)
+;sys::-2::get_players_id2
+[state 0]
+	type=varset
+	trigger1=!ishelper && numpartner
+	trigger1=!numhelper(90900) && (partner,numhelper(90900)) && (sysfvar(0)!=(partner,sysfvar(0)))
+	sysfvar(0)=(partner,sysfvar(0))
+  
+;//==========================
+;;>>@Config.Camera>>
+;sys::-2::camera_nc ; Å“_•ÏX
+[state 0]
+	type=screenbound
+	trigger1=!ishelper && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && numpartner && (sysfvar(4)>0 || stateno=5150)
+	value=0
+	movecamera=0,0
+	ignorehitpause=1
+;sys::-2::camera_np
+[state 0]
+	type=playerpush
+	trigger1=!ishelper && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && numpartner && (sysfvar(4)>0 || stateno=5150)
+	value=0
+	ignorehitpause=1
+;sys::-2::camera_nc2
+[state 0]
+	type=screenbound
+	trigger1=!ishelper && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900 && (playerid(floor(sysfvar(0))),var(7)&65536) ;; system_switch
+	value= ((numpartner && sysfvar(4)<1) || !numpartner) ;; [def=0]
+	movecamera=0,0 ;; [x,y]
+	ignorehitpause=1
+
+;//==========================
+;sys::-2::add.option2-noko
+[state 0] ;; opt-noko
+	type=assertspecial
+	trigger1=!ishelper && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900
+	trigger1=id=playerid(floor(sysfvar(0))),var(15) && (playerid(floor(sysfvar(0))),var(9)&65536) ;; opt-noko
+	flag=noko
+	ignorehitpause=1
+;sys::-2::add.option3-life-mod
+[state 0] ;; opt-life-mod
+	type=lifeadd
+	trigger1=!ishelper && (sysfvar(0)>0) && playeridexist(floor(sysfvar(0)))
+	trigger1=playerid(floor(sysfvar(0))),var(0)=90900
+	trigger1=id=playerid(floor(sysfvar(0))),var(15) && playerid(floor(sysfvar(0))),var(23)!=0 ;; opt-mod-life
+	value=playerid(floor(sysfvar(0))),var(23)
+	kill=0
+	ignorehitpause=1
+
+;;--- fadeout when KOed ; KOŒãÁ‚¦‚é
+;sys::-2::st5150-1
+[state 0]
+	type=varset
+	trigger1=stateno=5150 && time=1 && alive=0 && !ishelper && numpartner
+	sysvar(1)=(roundstate<=2)
+;sys::-2::st5150-2
+[state 0]
+	type=assertspecial
+	trigger1=stateno=5150 && alive=0 && !ishelper && numpartner && sysvar(1) && (((time=[80,150]) && time%10<5) || time>150)
+	flag=invisible
+	flag2=noshadow
+;;--- intro-pos-reset
+;;--- <<IKEMEN‚É‚Í–³—p>>
+;sys::-2::st5900-f
+[state 0]
+	type=turn
+	trigger1=stateno=5900 && time=0
+	trigger1=!ishelper && numpartner>1 && facing=ifelse(teamside=1,-1,1)
+;sys::-2::st5900-pp3
+[state 0]
+	type=posset
+	trigger1=stateno=5900 && time=0
+	trigger1=!ishelper && numpartner>1 && playeridexist(id-2)
+	trigger1=playerid(id-2),ishelper=0 && playerid(id-2),teamside=teamside
+	x=const240p(120)*ifelse(teamside=1,-1,1)
+;sys::-2::st5900-pp4
+[state 0]
+	type=posset
+	trigger1=stateno=5900 && time=0
+	trigger1=!ishelper && numpartner>2 && playeridexist(id-3)
+	trigger1=playerid(id-3),ishelper=0 && playerid(id-3),teamside=teamside
+	x=const240p(145)*ifelse(teamside=1,-1,1)

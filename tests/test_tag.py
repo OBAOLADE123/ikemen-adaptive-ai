@@ -42,11 +42,11 @@ def view(life=1000, mt="I", stype="S", state=0, pn=2, red=None, dizzy=False, x=3
             "guardflag": "MA", "posX": x, "vars": {}, "autoguard": False, "pn": pn, "redLife": red, "dizzy": dizzy}
 
 
-def team(me_life=1000, mates=((4, 1000),), opp_life=1000, me_pn=2, order=None, standby=True):
+def team(me_life=1000, mates=((4, 1000),), opp_life=1000, me_pn=2, order=None, standby=True, sys="ikemen"):
     ms = [{"pn": p, "life": l, "lifeMax": 1000, "standby": standby, "alive": l > 0} for p, l in mates]
     return {"mates": ms, "waiting": sum(1 for m in ms if m["standby"] and m["alive"]), "life": me_life + sum(l for _, l in mates),
             "opp_life": opp_life, "ko": 0, "opp_ko": 0, "order": order or sorted([me_pn] + [p for p, _ in mates]),
-            "self_standby": False}
+            "self_standby": False, "sys": sys}
 
 
 def obs(t, me, op, tm, d=150):
@@ -134,17 +134,60 @@ check(2 <= tags <= 18, "with exploration it still tries the other choice now and
 
 # no tag mode (the button does nothing): gives up after a few tries
 nt = brain("[Tag]\nexplore = 0")
+settle = L.eval("function(b, t, v) b:tag_settle(t, v, 2) end")
 for i in range(6):
-    run(nt, 10000 + i * 200, view(life=200), view(pn=1, x=500), team(me_life=200), frames=120)
-dead = L.eval("function(b) return b.tag_dead == true end")(nt)
+    run(nt, 10000 + i * 1000, view(life=200), view(pn=1, x=500), team(me_life=200), frames=120)
+    settle(nt, 10000 + i * 1000 + 600, L.table_from(team(me_life=200), recursive=True))   # judged: still out
+dead = L.eval("function(b) return b.tag_dead.low == true end")(nt)
 check(dead, "when switching never works (still out after pressing), it stops trying for the match")
 check(L.eval("function(b) return b.p.tg_low_tn or 0 end")(nt) == 0, "and failed switches are not learned as bad switches")
+
+print("== addtag ==")
+BK, DN = 4, 2
+b = brain("[Tag]\nexplore = 0")
+bits = run(b, 1000, view(life=200), view(pn=1, x=500), team(me_life=200, sys="addtag"))
+check(any(x & D and x & BK for x in bits) and not any(x & W for x in bits),
+      "addtag, low life: it holds back and presses d (shift: back + d)")
+b = brain("[Tag]\nexplore = 0")
+hit = view(life=800, mt="A", state=210, ctrl=False)
+hit["moveHit"] = 1
+hit["power"] = 600
+bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=800, sys="addtag"), frames=6)
+check(any(x & D and x & BK for x in bits[:2]), "addtag, a normal hits with half a bar: tag cancel (back + d) into the partner")
+hit["power"] = 300
+b = brain("[Tag]\nexplore = 0")
+L.eval("function(b) b.p.tg_assist_hit_t = -1 end")(b)
+bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=800, sys="addtag"), frames=6)
+check(not any(x & (D | W) for x in bits), "without half a bar (and assists on hits learned as bad): no cancel")
+sup = view(life=800, mt="A", state=3000, ctrl=False)
+sup["moveHit"], sup["power"] = 2, 1500
+b = brain("[Tag]\nexplore = 0")
+bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=800, sys="addtag"), frames=6)
+check(any(x & D and x & DN for x in bits[:2]), "a super that hits, with a bar: hyper cancel (down + d)")
+b = brain("[Tag]\nexplore = 0\nhyper_cancels = off")
+bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=800, sys="addtag"), frames=6)
+check(not any(x & (D | W) for x in bits), "Tag.hyper_cancels = off: not")
+b = brain("[Tag]\nexplore = 0")
+run(b, 0, view(), view(pn=1, x=500), team(sys="addtag"), frames=1)
+early = run(b, 100, view(), view(pn=1, x=500), team(sys="addtag"), frames=20)
+bits = run(b, 400, view(), view(pn=1, x=500), team(sys="addtag"), frames=20)
+check(not any(x & (D | W) for x in early), "no assist in the first seconds of a round (addtag allows them after ~5 s)")
+check(any(x & D and not x & (BK | DN | 8) for x in bits), "then, at mid range in neutral: an assist call (d alone)")
+tm = team(sys="addtag")
+tm["mates"][0]["standby"] = False
+L.eval("function(b, t, v) b:tag_settle(t, v, 2) end")(b, 410, L.table_from(tm, recursive=True))
+ok_n = L.eval("function(b) return b.tag_ok.assist or 0 end")(b)
+check(ok_n == 1, "the partner leaving the bench is taken as the assist having come out")
+b = brain("[Tag]\nexplore = 0")
+hit["power"] = 1500
+bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
+check(not any(x & (D | W) for x in bits), "Ikemen's own tag.zss has no tag cancels or assists: none there")
 
 print("== engine ==")
 from ikemen_stub import Env
 
 
-def match(p2_life, p4_life=1000, extra=""):
+def match(p2_life, p4_life=1000, extra="", key="aai_tw"):
     e = Env(extra)
     e.set_slots([dict(pn=1, name="Rusher", **{"def": "chars/rusher/rusher.def"}, ai=0, posX=100),
                  dict(pn=2, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, posX=600, life=p2_life),
@@ -153,7 +196,7 @@ def match(p2_life, p4_life=1000, extra=""):
     n = 0
     for i in range(240):
         e.step(1)
-        n += 1 if e.maps(2).get("aai_tw") else 0
+        n += 1 if e.maps(2).get(key) and (key == "aai_tw" or e.maps(2).get("aai_bk")) else 0
     return n, e
 
 
@@ -163,6 +206,22 @@ check(n_low >= 2 and n_ok == 0, "in a stub tag match the leader at 20%% life pre
 check(not e.maps(4).get("aai_tw"), "the benched partner presses nothing")
 n_off, _ = match(200, extra="[Tag]\nmode = off")
 check(n_off == 0, "Tag.mode = off in the config: never")
+n_at, _ = match(200, extra="[Tag]\nsystem = addtag", key="aai_td")
+check(n_at >= 2, "Tag.system = addtag: the leader holds back and presses d (%d frames)" % n_at)
+cwd = os.getcwd()
+ik = tempfile.mkdtemp()
+try:
+    os.makedirs(os.path.join(ik, "save"))
+    open(os.path.join(ik, "save", "config.ini"), "w").write(
+        "[Common]\n; States = data/addtag/old.cns\nStates = data/action.zss, data/addtag/Add.cns, data/addtag/Tag.cns\n")
+    os.chdir(ik)
+    n_auto, _ = match(200, key="aai_td")
+    open(os.path.join(ik, "save", "config.ini"), "w").write("[Common]\nStates = data/action.zss\n; data/addtag/Add.cns\n")
+    n_van, _ = match(200)
+finally:
+    os.chdir(cwd)
+    shutil.rmtree(ik, ignore_errors=True)
+check(n_auto >= 2 and n_van >= 2, "Tag.system = auto finds addtag in save/config.ini's States (and Ikemen's own without it)")
 
 print("== installer ==")
 import install
@@ -186,6 +245,30 @@ try:
     check("adaptive_ai_tag.zss" not in open(os.path.join(d, "save", "config.ini")).read(), "--no-tag takes it out again")
     z = open(os.path.join(sim.ROOT, "data", "adaptive_ai_tag.zss")).read()
     check("assertInput{flag: w}" in z and "assertInput{flag: d}" in z and "map(aai_tw)" in z, "the file asserts w / d from the maps")
+    # addtag: install it, the config points at it, the tag buttons file goes in, and it comes out again
+    open(os.path.join(d, "save", "config.ini"), "w").write(
+        "[Common]\nAir = data/common.air\nCmd = data/common.cmd\nConst = data/common.const\n"
+        "States = data/functions.zss, data/action.zss, data/system.zss, data/training.zss, data/attackdata.zss\n"
+        "Fx = data/gofx/gofx.def\n[Options]\nDifficulty = 1\n")
+    os.remove(os.path.join(d, "data", "common.cmd"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        install.install(d, addtag=True)
+    ini = open(os.path.join(d, "save", "config.ini")).read()
+    check("Cmd = data/addtag/common.cmd" in ini and "Air = data/addtag/common.air" in ini and "Const = data/addtag/common.const" in ini,
+          "--addtag points Air / Cmd / Const at data/addtag")
+    check("data/system.zss, data/addtag/Add.cns, data/addtag/Add.zss, data/addtag/Tag.cns, data/training.zss" in ini
+          and "Fx = data/gofx/gofx.def, data/addtag/Tag.def" in ini, "adds its states before training.zss and its Fx")
+    check(os.path.isfile(os.path.join(d, "data", "addtag", "Add.zss")) and "data/adaptive_ai_tag.zss" in ini,
+          "copies the files, and the tag buttons file is registered (addtag's common.cmd has the tag commands)")
+    with contextlib.redirect_stdout(io.StringIO()):
+        install.install(d, addtag=True)
+    ini2 = open(os.path.join(d, "save", "config.ini")).read()
+    check(ini2.count("data/addtag/Add.cns") == 1, "installing twice changes nothing")
+    with contextlib.redirect_stdout(io.StringIO()):
+        install.install(d, addtag=False)
+    ini = open(os.path.join(d, "save", "config.ini")).read()
+    check("Cmd = data/common.cmd" in ini and "addtag" not in ini and "Difficulty = 1" in ini,
+          "--remove-addtag puts the old common files back and leaves the rest alone")
 finally:
     shutil.rmtree(d, ignore_errors=True)
 

@@ -377,6 +377,15 @@ class App(tk.Tk):
         ttk.Button(r, text="Uninstall", command=lambda: self.run_install(True)).pack(side="left", padx=4)
         self.home_info = tk.StringVar(value="")
         ttk.Label(box, textvariable=self.home_info, justify="left").pack(anchor="w", padx=6, pady=(0, 6))
+        tg = ttk.LabelFrame(f, text="Tag team system (optional): BurningSoul's addtag - switches, tag cancels, assists, "
+                                    "dual hypers (non-commercial use)")
+        tg.pack(fill="x", padx=8, pady=4)
+        tr = ttk.Frame(tg)
+        tr.pack(fill="x", padx=6, pady=6)
+        ttk.Button(tr, text="Install addtag", command=lambda: self.run_addtag(True)).pack(side="left")
+        ttk.Button(tr, text="Remove addtag", command=lambda: self.run_addtag(False)).pack(side="left", padx=6)
+        self.addtag_msg = tk.StringVar(value="")
+        ttk.Label(tr, textvariable=self.addtag_msg).pack(side="left", padx=12)
         up = ttk.LabelFrame(f, text="Updates (from GitHub: %s, branch %s)" % (aai_update.REPO, aai_update.BRANCH))
         up.pack(fill="x", padx=8, pady=4)
         ur = ttk.Frame(up)
@@ -541,6 +550,30 @@ class App(tk.Tk):
         messagebox.showinfo("Uninstalled" if remove else "Installed", out.getvalue()[-2500:] or "Done.")
         if not remove:
             self.use_folder(d)
+        self.refresh_home()
+
+    def run_addtag(self, on):
+        """install (on) or remove BurningSoul's addtag tag system: copies data/addtag, edits save/config.ini"""
+        import install
+        d = self.folder()
+        if not os.path.isdir(os.path.join(d, "external")):
+            messagebox.showerror("addtag", "Choose your Ikemen GO folder first.")
+            return
+        q = ("Install BurningSoul's addtag tag system into\n%s ?\n\nIt copies data/addtag and points save/config.ini's "
+             "common files (Air, Cmd, Const, States, Fx) at it; a backup is kept. Do not use it with add004-patched "
+             "characters or add004's common1.cns. Non-commercial use only." % d) if on else \
+            "Switch save/config.ini in\n%s\nback to Ikemen GO's own common files?" % d
+        if not messagebox.askyesno("addtag", q):
+            return
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                install.install(d, addtag=on)
+        except SystemExit as e:
+            messagebox.showerror("addtag", "%s\n\n%s" % (e, out.getvalue()[-1500:]))
+            return
+        self.addtag_msg.set("addtag installed" if on else "addtag removed")
+        messagebox.showinfo("addtag", out.getvalue()[-2500:] or "Done.")
         self.refresh_home()
 
     def scan_new_from_home(self):

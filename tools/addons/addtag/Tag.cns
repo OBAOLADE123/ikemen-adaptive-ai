@@ -1,0 +1,1644 @@
+;===============================================================================
+; Partner Action in TagMode ; ( ^ b O   [ h   p [ g i [    )
+; [190190-190196]
+
+;===============================================================================
+; out screen ; (  ʊO  )
+
+[Statedef 190190]
+    type        = A
+    movetype    = I
+    physics     = N
+    anim        = 40
+    velset      = 0,0
+    ctrl        = 0
+    sprpriority = -2
+    facep2      = 1
+
+[State 190190, Reset Main Player Flags]
+    type = MapSet
+    trigger1 = (teamside=1 && (PlayerNoExist(1)&& player(1),sysfvar(4)!=3 && PlayerNoExist(2) && player(2),sysfvar(4)!=3 && PlayerNoExist(3) && player(3), sysfvar(4)!=3)) || (teamside=2 && (PlayerNoExist(4)&& player(4),sysfvar(4)!=3 && PlayerNoExist(5)&& player(5),sysfvar(4)!=3 && PlayerNoExist(6)&& player(6),sysfvar(4)!=3)) || (teamside=2 && enemy,teammode=single && (PlayerNoExist(2)&& player(2),sysfvar(4)!=3 && PlayerNoExist(3)&& player(3),sysfvar(4)!=3 && PlayerNoExist(4)&& player(4),sysfvar(4)!=3)) || (teamside=2 && enemy,teammode=simul && (PlayerNoExist(3)&& player(3),sysfvar(4)!=3 && PlayerNoExist(4)&& player(4),sysfvar(4)!=3 && PlayerNoExist(5)&& player(5),sysfvar(4)!=3))
+    map = "taunttimer"
+    value = 0
+    RedirectID = (playerid(floor(sysfvar(0))),var(15))
+
+[State 190190, Reset Main Player Flags 2]
+    type = MapSet
+    trigger1 = (teamside=1 && (PlayerNoExist(1)&& player(1),sysfvar(4)!=3 && PlayerNoExist(2) && player(2),sysfvar(4)!=3 && PlayerNoExist(3) && player(3), sysfvar(4)!=3)) || (teamside=2 && (PlayerNoExist(4)&& player(4),sysfvar(4)!=3 && PlayerNoExist(5)&& player(5),sysfvar(4)!=3 && PlayerNoExist(6)&& player(6),sysfvar(4)!=3)) || (teamside=2 && enemy,teammode=single && (PlayerNoExist(2)&& player(2),sysfvar(4)!=3 && PlayerNoExist(3)&& player(3),sysfvar(4)!=3 && PlayerNoExist(4)&& player(4),sysfvar(4)!=3)) || (teamside=2 && enemy,teammode=simul && (PlayerNoExist(3)&& player(3),sysfvar(4)!=3 && PlayerNoExist(4)&& player(4),sysfvar(4)!=3 && PlayerNoExist(5)&& player(5),sysfvar(4)!=3))
+    map = "redirectpause"
+    value = 0
+    RedirectID = (playerid(floor(sysfvar(0))),var(15))
+
+[State 190190, TauntTimer Init]
+    type = MapSet
+    trigger1 = time = 0
+    map = "taunttimer"
+    value = 0
+
+[State 190190, Assert Assist]
+    type = AssertSpecial
+    trigger1 = map(assist) > 0
+    flag = NoTurnTarget
+
+[State 190190, Supertimer Control]
+    type = MapSet
+    trigger1 = playerid(floor(sysfvar(0))),map(supertimer) = [1,179]
+    map = "supertimer"
+    value = 180
+    RedirectID = floor(sysfvar(0))
+
+[State 190190, PartnerExit Flag]
+    type = MapSet
+    trigger1 = 1
+    map = "partnerexit"
+    value = 1
+    RedirectID = floor(sysfvar(0))
+
+[State 190190, CancelExit Flag]
+    type = MapSet
+    trigger1 = 1
+    map = "cancelexit"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+
+[State 190190, Bagan Custom Exit]
+    type = ChangeState
+    trigger1 = name = "BAGAN"
+    value = 0
+
+[State 190190, Biollante Custom Exit]
+    type = ChangeState
+    trigger1 = name = "BiollanteRose"
+    value = 0
+
+[State 190190, Life Recover Face Clear]
+    type = RemoveExplod
+    trigger1 = !time
+    id = 490600
+
+[State 190190, Life Clean]
+    type = AfterImageTime
+    trigger1 = !time
+    time = 0
+
+[State 190190, Life Buffer]
+    type = LifeAdd
+    trigger1 = !time && life < 1
+    value = 1
+
+[State 190190, NotHit]
+    type = NotHitBy
+    trigger1 = 1
+    value = sca
+
+[State 190190, Push Off]
+    type = PlayerPush
+    trigger1 = 1
+    value = 0
+
+[State 190190, ScreenBound Override]
+    type = ScreenBound
+    trigger1 = sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(28) < 200
+    value = 0
+    movecamera = 0,0
+
+[State 190190, NoShadow]
+    type = AssertSpecial
+    trigger1 = pos y != 0
+    flag = noshadow
+
+[State 190190, RunAnim Partner]
+    type = ChangeAnim
+    trigger1 = (anim = 40) && (animtime = 0) && selfanimexist(100)
+    value = 100
+    persistent = 0
+
+[State 190190, RunAnim Mechagodzilla]
+    type = ChangeAnim
+    trigger1 = (anim = 10040) && (animtime = 0) && (name = "super_mechagodzilla") && (var(0)) && selfanimexist(100)
+    value = 10100
+    persistent = 0
+
+[State 190190, Turn Partner]
+    type = Turn
+    trigger1 = (anim = 100)
+    persistent = 0
+
+[State 190190, Turn Mechagodzilla]
+    type = Turn
+    trigger1 = (name = "super_mechagodzilla") && (var(0)) && (anim = 10100)
+    persistent = 0
+
+[State 190190, Run Vel Partner]
+    type = VelSet
+    trigger1 = (anim = 100)
+    x = 9.6
+    y = 0
+
+[State 190190, Run Vel Mechagodzilla]
+    type = VelSet
+    trigger1 = (anim = 10100) && name = "super_mechagodzilla"
+    x = 9.6
+    y = 0
+
+[State 190190, Take Off Anim]
+    type = ChangeAnim
+    trigger1 = (anim = 40) && (animtime = 0)
+    value = 41
+
+[State 190190, Take Off Flow]
+    type = ChangeAnim
+    trigger1 = (anim = [41,43]) && (animtime = 0) && selfanimexist(anim+3)
+    value = anim+3
+
+[State 190190, Jump Vel Logic]
+    type = VelSet
+    trigger1 = (anim = [41,46]) || (anim = 909601)
+    x = -12 * const(movement.yaccel)
+    y = -7 * const(movement.yaccel)
+
+[State 190190, Main Assist Assign]
+    type = VarSet
+    trigger1 = 1
+    sysfvar(4) = 1
+
+[State 190190, Out Screen Realignment]
+    type = PosSet
+    trigger1 = map(timeelapsed) > 319
+    trigger1 = backedgedist < -const240p(190) || frontedgedist < -const240p(190)
+    y = 0
+
+[State 190190, Out Screen Realignment Vel]
+    type = VelSet
+    trigger1 = map(timeelapsed) > 319
+    trigger1 = backedgedist < -const240p(190) || frontedgedist < -const240p(190)
+    x = 0
+    y = 0
+
+[State 190190, Jump To Standby 1]
+    type = ChangeState
+    trigger1 = map(timeelapsed) > 319
+    trigger1 = time > 29
+    trigger1 = backedgedist < -const240p(100) || frontedgedist < -const240p(100) || pos y > 100 || time > 30
+    trigger1 =(sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))) || time > 31
+    trigger1 =  (playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(28) > 200) || time > 32
+    value = 190191
+    ignorehitpause=1
+
+[State 190190, Jump To Standby RoundOver Match]
+    type = ChangeState
+    trigger1 = map(timeelapsed) > 319
+    trigger1 = time > 29
+    trigger1 = backedgedist < -const240p(100) || frontedgedist < -const240p(100) || pos y > 100 || time > 30
+    trigger1 = roundstate > 2
+    value = 190191
+    ignorehitpause=1
+
+[State 190190, Standby Match End Backup Clean]
+    type = ChangeState
+    trigger1 = time > 30 && (frontedgedist < -const240p(100) || backedgedist < -const240p(100)) && roundstate > 2
+    value = 190191
+    ignorehitpause=1
+
+;-------------------------------------------------------------------------------
+; Stand-By1 (Change OK) ;  ҋ@  1(  ։ )
+
+;-------------------------------------------------------------------------------
+
+[Statedef 190191]
+    type        = A
+    movetype    = I
+    physics     = N
+    anim        = 909601
+    velset      = 0,0
+    ctrl        = 0
+
+[State 190191, Map Partner Exit]
+    type = MapSet
+    trigger1 = 1
+    map = "partnerexit"
+    value = 1
+    RedirectID = floor(sysfvar(0))
+
+[State 190191, Map Cancel Exit]
+    type = MapSet
+    trigger1 = 1
+    map = "cancelexit"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+
+[State 190191, Cam Fix]
+    type = ScreenBound
+    trigger1 = 1
+    value = 0
+    movecamera = 0,0
+
+[State 190191, Clear Target Input ID]
+    type = VarSet
+    trigger1 =  !time
+    sysvar(0) = 0
+    ignorehitpause=1
+
+[State 190191, Track Master Identity]
+    type = VarSet
+    trigger1 = !ishelper && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(15) != id
+    sysvar(0) = playerid(floor(sysfvar(0))),var(15)
+    ignorehitpause=1
+
+[State 190191, Flip Standby Direction]
+    type = Turn
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 =facing != playerid(sysvar(0)),facing
+    ignorehitpause=1
+
+[State 190191, Anchor To Target Position]
+    type = PosSet
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    x = playerid(sysvar(0)),pos x - 8 * playerid(sysvar(0)),facing
+    y = playerid(sysvar(0)),pos y - playerid(sysvar(0)),screenpos y
+    ignorehitpause=1
+
+[State 190191, Out Order Tag Trigger]
+    type = VarSet
+    trigger1 = !ishelper && roundstate = 2 && numpartner && sysvar(0) > 0 && playeridexist(sysvar(0)) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (playerid(sysvar(0)),alive = 0 && playerid(sysvar(0)),stateno = 5150) || (playerid(sysvar(0)),sysfvar(4) > 0)
+    trigger1 = id = playerid(floor(sysfvar(0))),var(49) && playerid(floor(sysfvar(0))),map(standby) = 0
+    sysfvar(4) = 0
+    ignorehitpause=1
+
+[State 190191, TagLastID Core Assign]
+    type = MapSet
+    trigger1 =  !ishelper && roundstate = 2 && numpartner && sysvar(0) > 0 && playeridexist(sysvar(0)) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 =  (playerid(sysvar(0)),alive = 0 && playerid(sysvar(0)),stateno = 5150) || (playerid(sysvar(0)),sysfvar(4) > 0)
+    trigger1 =  id = playerid(floor(sysfvar(0))),var(49) && playerid(floor(sysfvar(0))),map(standby) = 0
+    map = "_iksys_tagLastID"
+    value = playerID(TeamLeader),ID
+    ignorehitpause=1
+
+[State 190191, Fire Tag In Callback]
+    type = TagIn
+    trigger1 =  !ishelper && roundstate = 2 && numpartner && sysvar(0) > 0 && playeridexist(sysvar(0)) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (playerid(sysvar(0)),alive = 0 && playerid(sysvar(0)),stateno = 5150) || (playerid(sysvar(0)),sysfvar(4) > 0)
+    trigger1 =  id = playerid(floor(sysfvar(0))),var(49) && playerid(floor(sysfvar(0))),map(standby) = 0
+    leader = PlayerNo
+    ignorehitpause=1
+
+[State 190191, Forward Transition Out]
+    type = ChangeState
+    trigger1 =  (time > 0 && sysfvar(4) < 1 && playerid(floor(sysfvar(0))),map(standby) = 0) || (roundstate > 2)
+    value = 190193
+    ignorehitpause=1
+
+[State 190191, Shift to Standby 2 Human]
+    type = ChangeState
+    trigger1 =  time >= 5 && ailevel = 0
+    value = 190192
+    ignorehitpause=1
+
+[State 190191, Shift to Standby 2 AI]
+    type = ChangeState
+    trigger1 =  time >= 25 && ailevel > 0
+    value = 190192
+    ignorehitpause=1
+
+;-------------------------------------------------------------------------------
+; Stand-By2 (Change / Partner-Assist-OK, Life-Recover) ;  ҋ@  2(   / x    , ̗͉ )
+
+;-------------------------------------------------------------------------------
+
+[Statedef 190192]
+    type        = A
+    movetype    = I
+    physics     = N
+    anim        = 909601
+    velset      = 0,0
+    ctrl        = 0
+
+[State 190192, Reset Assist Flag]
+    type = MapSet
+    trigger1 = Map(assist) = 1 && time = 0
+    map = "assist"
+    value = 0
+
+[State 190192, Clean Main Standby Signal]
+    type = MapSet
+    trigger1 = playerid(floor(sysfvar(0))),map(standby) > 0 && time = 0
+    map = "standby"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+
+[State 190192, Done Flag AI Marker]
+    type = MapSet
+    trigger1 = ailevel > 0 && time = 0
+    map = "done"
+    value = 1
+    RedirectID = floor(sysfvar(0))
+
+[State 190192, Screen Lock Dynamic]
+    type = ScreenBound
+    trigger1 = 1
+    value = 0
+    movecamera = 0,0
+
+[State 190192, Life Recover Standby Processing]
+    type = LifeAdd
+    trigger1 = alive && (time%20 = 19) && (life < lifemax-1)
+    value = 1
+    ignorehitpause=1
+
+[State 190192, Dynamic Target Registration Update]
+    type = VarSet
+    trigger1 = !ishelper && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 =   playerid(floor(sysfvar(0))),var(0) = 90900
+    sysvar(0) = playerid(floor(sysfvar(0))),var(15)
+    ignorehitpause=1
+
+[State 190192, Face Active Leader Tracking]
+    type = Turn
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = facing != playerid(sysvar(0)),facing
+    ignorehitpause=1
+
+[State 190192, Sync Pos Lock coordinates]
+    type = PosSet
+    trigger1 =  sysvar(0) > 0 && playeridexist(sysvar(0))
+    x = playerid(sysvar(0)),pos x - 8 * playerid(sysvar(0)),facing
+    y = playerid(sysvar(0)),pos y - playerid(sysvar(0)),screenpos y
+    ignorehitpause=1
+
+[State 190192, Force Standby Tag Entry System]
+    type = VarSet
+    trigger1 = !ishelper && roundstate = 2 && numpartner && sysvar(0) > 0 && playeridexist(sysvar(0)) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (playerid(sysvar(0)),alive = 0 && playerid(sysvar(0)),stateno = 5150) || (playerid(sysvar(0)),sysfvar(4) > 0)
+    trigger1 =  id = playerid(floor(sysfvar(0))),var(49)
+    sysfvar(4) = 0
+    ignorehitpause=1
+
+[State 190192, Map Last ID Anchor 2]
+    type = MapSet
+    trigger1 =  !ishelper && roundstate = 2 && numpartner && sysvar(0) > 0 && playeridexist(sysvar(0)) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 =  (playerid(sysvar(0)),alive = 0 && playerid(sysvar(0)),stateno = 5150) || (playerid(sysvar(0)),sysfvar(4) > 0)
+    trigger1 =   id = playerid(floor(sysfvar(0))),var(49)
+    map = "_iksys_tagLastID"
+    value = playerID(TeamLeader),ID
+    ignorehitpause=1
+
+[State 190192, Execute Tag In Core]
+    type = TagIn
+    trigger1 = !ishelper && roundstate = 2 && numpartner && sysvar(0) > 0 && playeridexist(sysvar(0)) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (playerid(sysvar(0)),alive = 0 && playerid(sysvar(0)),stateno = 5150) || (playerid(sysvar(0)),sysfvar(4) > 0)
+    trigger1 =  id = playerid(floor(sysfvar(0))),var(49)
+    leader = PlayerNo
+    ignorehitpause=1
+
+[State 190192, Change Out State Checks]
+    type = ChangeState
+    trigger1 =  (time > 1 && sysfvar(4) < 1) || (roundstate > 2)
+    trigger2 = sysfvar(0) > 0 && playeridexist(floor(sysfvar(0))) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(48) = 12 && id = playerid(floor(sysfvar(0))),var(49)
+    value = 190193
+    ignorehitpause=1
+
+;-------------------------------------------------------------------------------
+; in (190193-190195) ;  o
+
+;-------------------------------------------------------------------------------
+
+[Statedef 190193]
+    type        = U
+    movetype    = U
+    physics     = N
+    sprpriority = -2
+    velset      = 0,0
+    ctrl        = 0
+
+[State 190193, Security Invincibility]
+    type = NotHitBy
+    trigger1 = 1
+    value = sca
+
+[State 190193, Camera Free Execution]
+    type = ScreenBound
+    trigger1 = 1
+    value = 0
+    movecamera = 0,0
+
+[State 190193, Disable Clipping Push]
+    type = PlayerPush
+    trigger1 = 1
+    value = 0
+
+[State 190193, Invisible Set flags]
+    type = AssertSpecial
+    trigger1 = 1
+    flag = invisible
+    flag2 = noturntarget
+
+[State 190193, Clear Explod Call]
+    type = RemoveExplod
+    trigger1 = !time
+    id = 490600
+
+[State 190193, Init Assist Array Registry]
+    type = VarSet
+    trigger1 = !time
+    sysvar(1) = -1
+
+[State 190193, Assign Dynamic Assist Stno Maps]
+    type = MapSet
+    trigger1 = (sysvar(1) > 159) && selfstatenoexist(sysvar(1)) && map(a4b_assist1) < 160
+    map = "a4b_assist1"
+    value = sysvar(1)
+
+[State 190193, Adjust Face Dynamic]
+    type = Turn
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = facing = playerid(map(mainIDTriple)),facing
+
+[State 190193, Entry Spawn Coordinates Alignment]
+    type = PosSet
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    x = (playerid(sysvar(0)),pos x) - (playerid(sysvar(0)),backedgebodydist + const240p(90)) * facing
+    y = -const240p(180)
+
+[State 190193, Call Landing Track Helper Low Elapsed]
+    type = Helper
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = map(timeelapsed) <= 329 && !time && !ishelper && roundstate = 2 && sysfvar(4) = 0 && !numhelper(909606) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (playerid(floor(sysfvar(0))),var(0) = 90900) && !(playerid(floor(sysfvar(0))),var(7)&65536)
+    pos = (playerid(floor(sysfvar(0))),pos x - pos x) * facing, 50 + (playerid(floor(sysfvar(0))),pos y - pos y)
+    id = 909606
+    stateno = 190202
+
+[State 190193, Call Landing Track Helper High Elapsed]
+    type = Helper
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = map(timeelapsed) > 329 && !time && !ishelper && roundstate = 2 && sysfvar(4) = 0 && !numhelper(909606) && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (playerid(floor(sysfvar(0))),var(0) = 90900) && !(playerid(floor(sysfvar(0))),var(7)&65536)
+    pos = (playerid(floor(sysfvar(0))),pos x - pos x) * facing, floor(playerid(sysvar(0)),pos y - pos y)
+    id = 909606
+    stateno = 190202
+
+[State 190193, Set Entry Speed System Standard]
+    type = VelSet
+    trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0))
+    x=abs(pos x-playerid(sysvar(0)),pos x)/20.0*(roundstate=2)
+    y=abs(pos y)/20.0;
+;x = const240p(0.80 * const(TagInVelX))
+;;abs(pos x - playerid(floor(sysfvar(0))),pos x)* 0.05
+;y = abs(pos y) * 0.05
+;[State 190193, Set Entry Speed System MatchEnd Overrides]
+;type = VelSet
+;trigger1 = sysvar(0) > 0 && playeridexist(sysvar(0)) && roundstate > 2
+;x = abs(pos x - playerid(sysvar(0)),pos x + const240p(28) * (id - sysvar(0)) * facing) * 0.035
+;y = abs(pos y) * 0.035
+
+[State 190193, Move To Target Action State Forwarding]
+    type = ChangeState
+    trigger1 = time > ifelse(roundstate <= 2, 1, ifelse(win, 100, 160) + (id - sysvar(0)) * 8)
+    value = ifelse((sysfvar(4) < 1), 190194, 190196)
+
+;-------------------------------------------------------------------------------
+; Empty States for override ;  X g   C J [ o    ㏑   p   ԃX e [ g
+
+;-------------------------------------------------------------------------------
+
+[Statedef 190196]
+    type     = U
+    movetype = U
+    ctrl     = 0
+
+[State 190196, Clean Override Bypass]
+    type = ChangeState
+    trigger1 = !time
+    value = 190194
+
+;-------------------------------------------------------------------------------
+; Striker-Call / Summon ;  X g   C J [
+
+;-------------------------------------------------------------------------------
+
+[Statedef 190194]
+    type        = A
+    movetype    = U
+    physics     = N
+    anim        = ifelse(selfanimexist(44), 44, 41)
+    sprpriority = -2
+    ctrl        = 0
+
+[State 190194, UI Indicator Spawn Explod]
+    type = Explod
+    trigger1 = !time && roundstate = 2 && !numexplod(296000) && numpartner
+    id = 296000
+    anim = GO5600 + (matchno < 2 || ishometeam = 0) * teamside
+    postype = p1
+    pos = 0, floor((const(size.head.pos.y) - const(size.ground.front)/2 - const(size.ground.back)/2))
+    facing = ifelse(facing = 1, 1, -1)
+    scale = 0.5,0.5
+    sprpriority = 5
+    ownpal = 1
+    bindtime = -1
+    supermovetime = -1
+    pausemovetime = -1
+    ignorehitpause = 1
+
+[State 190194, Temporary Entry Armor Invul]
+    type = NotHitBy
+    trigger1 = !time && sysvar(0) > 0 && playeridexist(sysvar(0))
+    value = sca
+    time = ifelse(playerid(sysvar(0)),alive = 0, 25, 10)
+
+[State 190194, NoShadow Airborne Check]
+    type = AssertSpecial
+    trigger1 = pos y < 0
+    flag = noshadow
+
+[State 190194, Static Boundary Alignment]
+    type = ScreenBound
+    trigger1 = 1
+    value = 0
+    movecamera = 0,0
+
+[State 190194, Collision Solid Push Activation]
+    type = PlayerPush
+    trigger1 = 1
+    value = 1
+
+[State 190194, Standard Switch Landing Forwarding]
+    type = ChangeState
+    trigger1 = (anim = [41,46])
+    trigger1 = (pos y >= 0) || ((pos y + vel y >= 0) && (vel y > 0))
+    value = 190195
+
+[State 190194, Cancel Switch Super Flash Effects]
+    type = PalFX
+    trigger1 = map(timeelapsed) > 359 && !time && sysfvar(4) = 0 && sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = playerid(sysvar(0)),sysfvar(4) = 2
+    time = 20
+    add = -256,0,256
+
+[State 190194, Cancel Switch Cost Power Allocation]
+    type = PowerAdd
+    trigger1 = map(timeelapsed) > 359 && !time && sysfvar(4) = 0 && sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = playerid(sysvar(0)),sysfvar(4) = 2
+    value = -500
+
+[State 190194, Cancel Switch Freeze Execution]
+    type = SuperPause
+    trigger1 = map(timeelapsed) > 359 && !time && sysfvar(4) = 0 && sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = playerid(sysvar(0)),sysfvar(4) = 2
+    time = 20
+    movetime = 20
+    pausebg = 1
+    darken = 0
+
+[State 190194, Persistent Canneling PalFX]
+    type = PalFX
+    trigger1 = map(timeelapsed) = [0,359] && playerid(floor(sysfvar(0))),map(cancelexit) > 0
+    time = 20
+    add = -256,0,256
+    persistent = 0
+
+[State 190194, Persistent Canneling Power Deduct]
+    type = PowerAdd
+    trigger1 = map(timeelapsed) = [0,359] && playerid(floor(sysfvar(0))),map(cancelexit) > 0
+    value = -500
+    persistent = 0
+
+[State 190194, Persistent Canneling SuperPause Execution]
+    type = SuperPause
+    trigger1 = map(timeelapsed) = [0,359] && playerid(floor(sysfvar(0))),map(cancelexit) > 0
+    time = 20
+    movetime = 20
+    pausebg = 1
+    darken = 0
+    persistent = 0
+
+[State 190194, Team Hyper Spark Call PalFX]
+    type = PalFX
+    trigger1 = power >= 1000 && !time && sysfvar(4) = 0 && sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = map(dohyper) > 0
+    time = 20
+    add = 256,0,-256
+
+[State 190194, Team Hyper Spark Call SuperPause Scaling]
+    type = SuperPause
+    trigger1 = power >= 1000 && !time && sysfvar(4) = 0 && sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = map(dohyper) > 0
+    time = 50
+    movetime = 50
+    pausebg = 1
+    darken = 0
+    p2defmul = map(_Addtag_cfg_scaling)
+
+[State 190194, Dynamic Entry Ground Run Anim]
+    type = ChangeAnim
+    trigger1 = !time && roundstate = 2 && selfanimexist(100)
+    value = 100
+    ignorehitpause=1
+
+[State 190194, Dynamic Entry Ground Run Anim Mechagodzilla]
+    type = ChangeAnim
+    trigger1 = !time && roundstate = 2 && selfanimexist(100) && name = "super_mechagodzilla" && var(0)
+    value = 10100
+
+[State 190194, Run Vel Anchor Alignment]
+    type = VelSet
+    trigger1 = (anim = 100)
+    y = 0
+
+[State 190194, Run Pos Anchor Alignment]
+    type = PosSet
+    trigger1 = (anim = 100)
+    y = 0
+
+[State 190194, Run Vel Anchor Alignment MechaG]
+    type = VelSet
+    trigger1 = name = "super_mechagodzilla" && (anim = 10100)
+    y = 0
+
+[State 190194, Run Pos Anchor Alignment MechaG]
+    type = PosSet
+    trigger1 = name = "super_mechagodzilla" && (anim = 10100)
+    y = 0
+
+[State 190194, Transition Forward Out Ground Run]
+    type = ChangeState
+    trigger1 = name != "super_mechagodzilla" && ((anim = 100) && (time >= 20))
+    trigger2 = name = "super_mechagodzilla" && ((anim = 10100) && (time >= 20) && var(0))
+    trigger3 = name = "super_mechagodzilla" && ((anim = 100) && (time >= 20) && !var(0))
+    trigger4 = name = "super_mechagodzilla" && ((anim = 10040) && (time >= 20) && var(0) && roundstate = 3)
+    trigger5 = name = "super_mechagodzilla" && ((anim = 40) && (time >= 20) && !var(0) && roundstate = 3)
+    trigger6 = name = "super_mechagodzilla" && ((anim = 10041) && (time >= 20) && var(0) && roundstate = 3)
+    trigger7 = name = "super_mechagodzilla" && ((anim = 41) && (time >= 20) && !var(0) && roundstate = 3)
+    trigger8 = name = "super_mechagodzilla" && ((anim = 10044) && (time >= 20) && var(0) && roundstate = 3)
+    trigger9 = name = "super_mechagodzilla" && ((anim = 44) && (time >= 20) && !var(0) && roundstate = 3)
+    value = 190195
+    ignorehitpause=1
+
+;-------------------------------------------------------------------------------
+; Land > RoundOver ;    n>   E   h I
+
+;-------------------------------------------------------------------------------
+
+[Statedef 190195]
+    type        = S
+    movetype    = I
+    physics     = S
+    anim        = 47
+    sprpriority = -2
+    velset      = 0,0
+    ctrl        = 0
+
+[State 190195, Base Recovery Anim Correction]
+    type = ChangeAnim
+    trigger1 = name != "super_mechagodzilla" && !time && ((animtime > 0) || (animtime < -5))
+    value = 40
+
+[State 190195, Base Pos Safe Placement]
+    type = PosSet
+    trigger1 = name != "super_mechagodzilla" && !time
+    y = 0
+
+[State 190195, MechaG Active Mode Anim Correction]
+    type = ChangeAnim
+    trigger1 = name = "super_mechagodzilla" && !time && var(0) && ((animtime > 0) || (animtime < -5))
+    value = 10040
+
+[State 190195, MechaG Active Mode Pos Placement]
+    type = PosSet
+    trigger1 = name = "super_mechagodzilla" && !time && var(0)
+    y = 0
+
+[State 190195, MechaG Standard Mode Anim Correction]
+    type = ChangeAnim
+    trigger1 = name = "super_mechagodzilla" && !time && !var(0) && ((animtime > 0) || (animtime < -5))
+    value = 40
+
+[State 190195, MechaG Standard Mode Pos Placement]
+    type = PosSet
+    trigger1 = name = "super_mechagodzilla" && !time && !var(0)
+    y = 0
+
+[State 190195, Flush Out Cancel Signal]
+    type = MapSet
+    trigger1 = playerid(floor(sysfvar(0))),map(cancelexit) > 0
+    map = "cancelexit"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause=1
+
+[State 190195, Set Assist Output Signal Active]
+    type = MapSet
+    trigger1 = (time >= 0) && roundstate = 2 && sysfvar(4) > 0 && Map(assist) = 0
+    map = "assist"
+    value = 1
+
+[State 190195, Unset Assist Output Signal Inactive]
+    type = MapSet
+    trigger1 = (time = 0) && roundstate = 2 && sysfvar(4) = 0 && Map(assist) = 1
+    map = "assist"
+    value = 0
+
+[State 190195, Forward Active Assist Action]
+    type = ChangeState
+    trigger1 = (animtime = 0) && roundstate = 2 && sysfvar(4) > 0 && sysfvar(0) > 0
+    value = Const(StateTagAssist)
+    ctrl = 0
+
+[State 190195, Safety Recovery Return To Core]
+    type = ChangeState
+    trigger1 = (animtime = 0)
+    value = 0
+    ctrl = 1
+
+[State 190195, Team Hyper Cancel Forward Action]
+    type = ChangeState
+    trigger1 = !time && sysfvar(4) = 0 && sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = map(dohyper) > 0
+    value = Const(StateTagSuperAssist)
+    ctrl = 1
+
+;-------------------------------------------------------------------------------
+; Static Pos [helper] ;    W Œ
+
+;-------------------------------------------------------------------------------
+
+[Statedef 190202]
+    type     = S
+    movetype = I
+    physics  = N
+    anim     = 909601
+    velset   = 0,0
+    ctrl     = 0
+
+[State 190202, Fixed Screen Position Bound]
+    type = ScreenBound
+    trigger1 = 1
+    value = 1
+    movecamera = 1,1
+
+[State 190202, Dynamic Lifespan Destroyself]
+    type = DestroySelf
+    trigger1 = (parent,stateno != [190190,190198]) || (roundstate != 2) || time > 56
+
+;===============================================================================
+; Global System Monitoring State -2
+
+;===============================================================================
+
+[Statedef -2]
+
+[State 0, AssertSpecial]
+    type = AssertSpecial
+    trigger1 = !time && sysfvar(4) = 0 && sysvar(0) > 0 && playeridexist(sysvar(0))
+    trigger1 = playerid(sysvar(0)),sysfvar(4) = 2
+    flag = nojugglecheck
+    ignorehitpause = 1
+; This is just a timer that redirects to the main player that they cant do any team related functions for 3 seconds after a super has happened
+
+[State -2, Super Timer Reset Redirect]
+    type = MapSet
+    trigger1 =  stateno = [3000,3999]
+    map = "supertimer"
+    value = 180
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+
+[State -2, Clipboard Tag Mode]
+    type = DisplayToClipboard
+    trigger1 = teammode = tag
+    text = "IDMain%d, IDSecondary%d, sysfvar4%d, sysvar4%d, taunt%d, redirectPause%d, hurt%d, moved%d, turn%d"
+    params = (playerid(floor(sysfvar(0))),var(15)), (playerid(floor(sysfvar(0))),var(49)), sysfvar(4), sysvar(4), map(taunttimer), map(redirectpause), map(hurtpause), map(alreadymoved), map(flag)
+    ignorehitpause = 1
+
+[State -2, Clipboard Simul Mode]
+    type = DisplayToClipboard
+    trigger1 =  teammode = simul
+    text = "MainDuo%d, EnemyDuo%d, sysfvar4%d, sysvar4%d, taunt%d, redirectPause%d, hurt%d, moved%d"
+    params = map(mainID), map(mainIDDuo), sysfvar(4), sysvar(4), map(taunttimer), map(redirectpause), map(hurtpause), map(alreadymoved)
+    ignorehitpause = 1
+; if you are dead, no control
+
+[State -2, Death Control Safe lock]
+    type = CtrlSet
+    trigger1 = !alive
+    value = 0
+; if you are assisting, no control
+
+[State -2, Assist Control Safe lock]
+    type = CtrlSet
+    trigger1 = sysfvar(4) = 2
+    value = 0
+; Force partners to exit when doing tag cancel (Ground)
+
+[State -2, Tag Cancel Forced Exit Ground]
+    type = ChangeState
+    trigger1 =   playerid(floor(sysfvar(0))),map(cancelexit) > 5 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y >= 0
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel Flush Map Ground]
+    type = MapSet
+    trigger1 =  playerid(floor(sysfvar(0))),map(cancelexit) > 5 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y >= 0
+    map = "cancelexit"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+; Force partners to exit when doing tag cancel (Airborne)
+
+[State -2, Tag Cancel Forced Exit Air]
+    type = ChangeState
+    trigger1 =  sysfvar(4) = 2 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y < 0
+    value = 50
+    ctrl = 0
+    ignorehitpause = 1
+
+[State -2, Tag Cancel Flush Velocity Air]
+    type = VelSet
+    trigger1 =  sysvar(4) = 2 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y < 0
+    x = 0
+    ignorehitpause = 1
+
+[State -2, Tag Cancel Flush Map Air]
+    type = MapSet
+    trigger1 =  sysfvar(4) = 2 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y < 0
+    map = "cancelexit"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+; Detects if is assist partner
+
+[State -2, Detect Assist Partner Air]
+    type = MapSet
+    trigger1 = roundstate = 2 && playerid(floor(sysfvar(0))),var(48) = 21 && statetype = A && stateno != [190190,190198] && prevstateno != [190195,190198]
+    map = "assist"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Detect Assist Partner Ground/Crouch]
+    type = MapSet
+    trigger1 =   roundstate = 2 && playerid(floor(sysfvar(0))),var(48) = 21 && (statetype = S || statetype = C) && stateno != [190190,190198] && prevstateno != [190195,190198]
+    map = "assist"
+    value = 1
+    ignorehitpause = 1
+
+[State -2, Global Turning Lock for Assistants]
+    type = AssertSpecial
+    trigger1 = !ishelper && (stateno = 190191 || stateno = [190193,190194] || stateno = 190198 || (stateno = 190195 && map(assist) = 1) || (prevstateno = 190195 && map(assist) = 1) || map(assist) = 1)
+    flag = NoTurnTarget
+    ignorehitpause = 1
+
+;-------------------------------------------------------------------------------
+; Main Master Tag Change Loop Block Setup
+
+;-------------------------------------------------------------------------------
+
+[State -2, Master Standby Loop: Switch Change Action]
+    type = SelfState
+    trigger1 =   name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = name != "BAGAN" && sysfvar(4) < 1 && (ctrl || (time < 2 && stateno < 160) || !ctrl && (name = "SUPER X-2" && stateno = 10000 || name = "battra_adult" && stateno = 10000 || name = "mothra_A" && stateno = 1900 || name = "Gotengo" && stateno = 1900)) && playerid(floor(sysfvar(0))),var(48) = 11
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Master Standby Loop: Assist Processing Exit]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 1) && (ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATES (P1 / Team Tag Mode Layout Matrix)
+
+[State -2, Tag Cancel P1 Both 3 Team P1No1]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(1) && (Player(2),prevstateno = 190194 || Player(3),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P1 Both 3 Team P1No2]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(2) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P1 Both 3 Team P1No3]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(3) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATES (P1 / Regular Fallback Matrix Layout)
+
+[State -2, Tag Cancel P1 Regular Standard P1No1]
+    type = SelfState
+    trigger1 =   name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(1) && (Player(2),prevstateno = 190194 || Player(3),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P1 Regular Standard P1No2]
+    type = SelfState
+    trigger1 =   name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(2) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P1 Regular Standard P1No3]
+    type = SelfState
+    trigger1 =   name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(3) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATES (P2 / Both 3 Team Setup Matrix Layout)
+
+[State -2, Tag Cancel P2 Both 3 Team P2No4]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(4) && (Player(5),prevstateno = 190194 || Player(6),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P2 Both 3 Team P2No5]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(5) && (Player(4),prevstateno = 190194 || Player(6),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P2 Both 3 Team P2No6]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(6) && (Player(4),prevstateno = 190194 || Player(5),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATES (P2 if P1 Enemy configuration is Single Mode)
+
+[State -2, Tag Cancel P2 Single Target Opponent P2No1]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = single && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(1) && (Player(3),prevstateno = 190194 || Player(4),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P2 Single Target Opponent P2No2]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = single && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(2) && (Player(2),prevstateno = 190194 || Player(4),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P2 Single Target Opponent P2No3]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = single && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(3) && (Player(2),prevstateno = 190194 || Player(3),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATES (P2 if Opponent is running Team Simul Mode)
+
+[State -2, Tag Cancel P2 Simul Target Opponent P2No3]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = simul && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(3) && (Player(4),prevstateno = 190194 || Player(5),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P2 Simul Target Opponent P2No4]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = simul && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(4) && (Player(3),prevstateno = 190194 || Player(5),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -2, Tag Cancel P2 Simul Target Opponent P2No5]
+    type = SelfState
+    trigger1 =  name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = simul && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(5) && (Player(3),prevstateno = 190194 || Player(4),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; HYPER CANCEL STATE FORWARD TRACKING
+
+[State -2, Hyper Cancel Active Processing Monitor]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != H && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 3) && (ctrl || stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)])
+    value = 190190
+    ignorehitpause = 1
+; Player Priority Execution Filter Setup
+
+[State -2, Core Master Player Priority Check Exit]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = sysfvar(4) < 1 && playerid(floor(sysfvar(0))),var(15) != id
+    value = 190190
+    ignorehitpause = 1
+; Partners Change Interrupted Callback Variable Trigger Array
+
+[State -2, Set Interrupted Change Dynamic Flags]
+    type = VarSet
+    trigger1 =  teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(48) = 21 && sysfvar(4) < 1
+    sysfvar(4) = 2
+    ignorehitpause = 1
+; Hyper Cancel Allocation Trigger Mode Flag Setup
+
+[State -2, Hyper Cancel Active Mode Allocation]
+    type = VarSet
+    trigger1 = teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(48) = 15 && sysfvar(4) < 1
+    sysfvar(4) = 3
+    ignorehitpause = 1
+
+[State -2, Lock Native Hardcoded Input Actions]
+    type = AssertSpecial
+    trigger1 =  sysfvar(4) = [1,3]
+    flag = NoHardcodedKeys
+    ignorehitpause = 1
+
+[State -2, Break Active Guard Interrupt Control]
+    type = AssertSpecial
+    trigger1 = sysfvar(4) = [1,3] && stateno = [130,153]
+    flag = NoHardcodedKeys
+    ignorehitpause = 1
+
+[State -2, Break Active Guard Interrupt Redirect]
+    type = SelfState
+    trigger1 =  sysfvar(4) = [1,3] && stateno = [130,153]
+    value = 190190
+    ignorehitpause = 1
+
+;===============================================================================
+
+[Statedef -4]
+; prevent enemy input assist button when you are superpaused
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = pausetime > 0
+    map = "pausetagin"
+    value = 1
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+; prevent enemy input assist button when you are superpaused
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = pausetime = 0
+    map = "pausetagin"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+; reset timer and flags if assist partner dies while in assist if you have another partner in standby
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = sysfvar(4) > 0 && !alive && ID = (playerid(floor(sysfvar(0))),var(49)) && time = [0,1]
+    map = "i_Assist_Interval"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = sysfvar(4) > 0 && !alive && ID = (playerid(floor(sysfvar(0))),var(49)) && time = [0,1]
+    map = "standby"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = sysfvar(4) > 0 && !alive && ID = (playerid(floor(sysfvar(0))),var(49)) && time = [0,1]
+    map = "partnerok"
+    value = 1
+    ignorehitpause = 1
+; Map of player2, whoever gets called to assist
+
+[State -4, TeamMapSet]
+    type = TeamMapSet
+    trigger1 = 1
+    map = "partnerfortynine"
+    value = PlayerID(floor(sysfvar(0))),var(49)
+; get the ID of 3rd teammate in standby, var49 and var15 only count 2 people
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = sysfvar(4) > 0 && alive && ID != (playerid(floor(sysfvar(0))),var(49)) && ID != (playerid(floor(sysfvar(0))),var(15)) && PlayerID(map(partnerfortynine)),alive = 0
+    map = "thirdguy"
+    value = ID
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+; 100
+; When in team hyper, character who will exit in sysfvar(4)=3 Redirects flag to incoming partner doing
+; team hyper that they must go to hyper state after entering (after state 190195), in the past
+; it would actually come in like a super but if timed correctly and partner exits right after you
+; get in, you wont initiate super even though your entrance sgnaled you were doing a team hyper,
+; this is to fix that situation and a better way to calculate
+[State -4, MapSet]
+type = MapSet
+trigger1 = sysfvar(4) = 2 && stateno < const(superAttacksStartStateno);,const(superAttacksEndStateno)]
+map = "doswitch"
+value = 1
+RedirectID = (playerid(floor(sysfvar(0))),var(15))
+ignorehitpause = 1
+
+[State -4, MapSet]
+type = MapSet
+trigger1 = stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)] && stateno != [190193,190196]
+map = "doswitch"
+value = 0
+ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = sysfvar(4) = 3 && stateno = [const(superAttacksStartStateno),const(superAttacksEndStateno)]
+    map = "dohyper"
+    value = 1
+    RedirectID = (playerid(floor(sysfvar(0))),var(15))
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)] && stateno != [190193,190196]
+    map = "dohyper"
+    value = 0
+    ignorehitpause = 1
+; get ID of enemy in tag
+
+[State -4, TeamMapSet]
+    type = TeamMapSet
+    trigger1 = 1
+    map = "mainIDTriple"
+    value = PlayerID(floor(sysfvar(0))),var(16)
+; get id of my main player
+
+[State -4, TeamMapSet]
+    type = TeamMapSet
+    trigger1 = 1
+    map = "mymainIDTriple"
+    value = PlayerID(floor(sysfvar(0))),var(15)
+; noturntarget stuff with enemy assists
+
+[State -4, Turn]
+    type = Turn
+    trigger1 = roundstate = 2 && map(alreadyjumping) = 0 && stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)] && map(assist) = 0 && stateno != [190190,190198] && (enemynear,map(assist) > 0 || target,map(assist) > 0)
+    trigger1 = PlayerID(map(mainIDTriple)),facing = -1 && facing = -1 && PlayerID(map(mainIDTriple)),movetype != H
+    trigger1 = pos x < PlayerID(map(mainIDTriple)), pos x && (movetype != A || (movetype = A && time = 0 && (target,gethitvar(isbound) = 0 && target,incustomstate = 0)))
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate = 2 && map(alreadyjumping) = 0 && stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)] && map(assist) = 0 && stateno != [190190,190198] && (enemynear,map(assist) > 0 || target,map(assist) > 0)
+    trigger1 = PlayerID(map(mainIDTriple)),facing = -1 && facing = -1 && PlayerID(map(mainIDTriple)),movetype != H
+    trigger1 = pos x < PlayerID(map(mainIDTriple)), pos x && (movetype != A || (movetype = A && time = 0 && (target,gethitvar(isbound) = 0 && target,incustomstate = 0)))
+    map = "flag"
+    value = map(flag) + 1
+    ignorehitpause = 1
+
+[State -4, Turn]
+    type = Turn
+    trigger1 = roundstate = 2 && map(alreadyjumping) = 0 && stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)] && map(assist) = 0 && stateno != [190190,190198] && (enemynear,map(assist) > 0 || target,map(assist) > 0)
+    trigger1 = PlayerID(map(mainIDTriple)),facing = 1 && facing = 1 && PlayerID(map(mainIDTriple)),movetype != H
+    trigger1 = pos x > PlayerID(map(mainIDTriple)), pos x && (movetype != A || (movetype = A && time = 0 && (target,gethitvar(isbound) = 0 && target,incustomstate = 0)))
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate = 2 && map(alreadyjumping) = 0 && stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)] && map(assist) = 0 && stateno != [190190,190198] && (enemynear,map(assist) > 0 || target,map(assist) > 0)
+    trigger1 = PlayerID(map(mainIDTriple)),facing = 1 && facing = 1 && PlayerID(map(mainIDTriple)),movetype != H
+    trigger1 = pos x > PlayerID(map(mainIDTriple)), pos x && (movetype != A || (movetype = A && time = 0 && (target,gethitvar(isbound) = 0 && target,incustomstate = 0)))
+    map = "flag"
+    value = map(flag) + 1 ; nothing functional, just shows in debug mode if it triggered and worked, it is working
+    ignorehitpause = 1
+; Exception continued from above, if already in jumping state when enemy assist is called, don't turn if enemy passes you
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = teammode = tag && stateno = 190193 && time = [0,1] && sysfvar(4) = 1 && PlayerID(map(mainIDTriple)), stateno = [41,51] && facing = PlayerID(map(mainIDTriple)), facing
+    map = "alreadyjumping"
+    value = 1
+    RedirectID = map(mainIDTriple)
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = teammode = simul && stateno = 1251104 && time = [0,1] && sysvar(4) = 8 && PlayerID(map(mainIDDuo)), stateno = [41,51] && facing = PlayerID(map(mainIDDuo)), facing
+    map = "alreadyjumping"
+    value = 1
+    RedirectID = map(mainIDDuo)
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = map(alreadyjumping) > 0 && (pos y >= 0 || stateno != [41,51])
+    map = "alreadyjumping"
+    value = 0
+
+[State -4, PowerAdd]
+    type = PowerAdd
+    trigger1 = sysfvar(4) = 2
+    value = -15
+    ignorehitpause = 1
+; FEEL FREE to delete this juggle if it doesn't affect you, i found I could infinite crouch attack a downed player
+; if you hit-cancel, so this is a custom juggle system when enemy is down and you tag cancel
+; prevent from being hit by continueous ground cancel's if lying down state when opponent switch cancels
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = teammode = tag && (stateno = [5080,5110] || gethitvar(fall) = 1) && PlayerID(gethitvar(ID)),sysfvar(4) = 2 && map(jugglemax) = 0
+    map = "jugglemax"
+    value = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = teammode = simul && (stateno = [5080,5110] || gethitvar(fall) = 1) && PlayerID(gethitvar(ID)),sysvar(4) = 12 && map(jugglemax) = 0
+    map = "jugglemax"
+    value = 1
+
+[State -4, MapAdd]
+    type = MapAdd
+    trigger1 = teammode = tag && map(jugglemax) = [1,2] && ((stateno = 5080 && time = 0) || (PlayerID(gethitvar(ID)),HitDefAttr = C, NA, SA && time = 0))
+    map = "jugglemax"
+    value = 1
+
+[State -4, MapAdd]
+    type = MapAdd
+    trigger1 = teammode = simul && map(jugglemax) = [1,2] && ((stateno = 5080 && time = 0) || (PlayerID(gethitvar(ID)),HitDefAttr = C, NA, SA && time = 0))
+    map = "jugglemax"
+    value = 1
+; if juggle max on floor during cancel, not hit by anything
+
+[State -4, NotHitBy]
+    type = NotHitBy
+    trigger1 = map(jugglemax) > 2 && (stateno = [5080,5110] || (PlayerID(gethitvar(ID)),HitDefAttr = C, NA, SA))
+    value = SCA
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = map(jugglemax) > 0 && (stateno = [0,50] || stateno = 5120)
+    map = "jugglemax"
+    value = 0
+; capture timeelapsed value since timer counts down AFTER roundstate =2, capture result is 329 value of map time elapsed when timelapsed is 210 timer. Not really needed anymore but saved in case timing changed
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate = 2 && timeelapsed = 210
+    map = "capture"
+    value = map(timeelapsed)
+; delete if not needed
+; if start fight but NOT countdown yet, set power to 0
+; if not start fight yet, set timeelapsed map to 0
+; if start fight but NOT countdown yet, set timeelapsed map to 1
+; if start fight but NOT countdown yet OR counting down, add 1 to timeelapsed map, increase 1 each frame
+; if end fight, reset map timeelapsed to 0, repeat
+
+[State -4, PowerSet]
+    type = PowerSet
+    trigger1 = roundstate = 2 && playerid(floor(sysfvar(0))),time = [1,100]
+    value = 0
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate < 2
+    map = "timeelapsed"
+    value = 0
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate = 2 && map(timeelapsed) = 0
+    map = "timeelapsed"
+    value = 1
+    ignorehitpause = 1
+
+[State -4, MapAdd]
+    type = MapAdd
+    trigger1 = roundstate = 2 && map(timeelapsed) > 0
+    map = "timeelapsed"
+    value = 1
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate > 2
+    map = "timeelapsed"
+    value = 0
+    ignorehitpause = 1
+; this is to force partners to exit when doing tag cancel
+
+[State -4, ChangeState]
+    type = ChangeState
+    trigger1 = playerid(floor(sysfvar(0))),map(cancelexit) > 5 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y >= 0
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = playerid(floor(sysfvar(0))),map(cancelexit) > 5 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y >= 0
+    map = "cancelexit"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+
+[State -4, ChangeState]
+    type = ChangeState
+    trigger1 = sysfvar(4) = 2 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y < 0
+    value = 50
+    ctrl = 0
+    ignorehitpause = 1
+
+[State -4, VelSet]
+    type = VelSet
+    trigger1 = sysfvar(4) = 2 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y < 0
+    x = 0
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = sysfvar(4) = 2 && (stateno != [190190,190198] || prevstateno != [190195,190198]) && movetype = A && pos y < 0
+    map = "cancelexit"
+    value = 0
+    RedirectID = floor(sysfvar(0))
+    ignorehitpause = 1
+; detects if is assist partner
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate = 2 && playerid(floor(sysfvar(0))),var(48) = 21 && statetype = A && stateno != [190190,190198] && prevstateno != [190195,190198]
+    map = "assist"
+    value = 1
+    ignorehitpause = 1
+
+[State -4, MapSet]
+    type = MapSet
+    trigger1 = roundstate = 2 && playerid(floor(sysfvar(0))),var(48) = 21 && (statetype = S || statetype = C) && stateno != [190190,190198] && prevstateno != [190195,190198]
+    map = "assist"
+    value = 1
+    ignorehitpause = 1
+
+[State -4, AssertSpecial]
+    type = AssertSpecial
+    trigger1 = !ishelper && (stateno = 190191 || stateno = [190193,190194] || stateno = 190198 || (stateno = 190195 && map(assist) = 1) || (prevstateno = 190195 && Map(assist) = 1) || Map(assist) = 1)
+    flag = NoTurnTarget
+    ignorehitpause = 1
+; reset timer and flags if assist partner dies while in assist if you have another partner in standby
+;[State -4, MapSet]
+;type = NotHitby
+;triggerall =sysfvar(4) > 0 && sysfvar(0) > 0
+;trigger1 = Stateno=[190193,190195]
+;trigger2 = Stateno=const(StateTagAssist)
+;value = SCA
+;time=99
+    ignorehitpause = 1
+; sys::-2::partners_standby
+; switch / change
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = name != "BAGAN" && sysfvar(4) < 1 && (ctrl || (time < 2 && stateno < 160) || !ctrl && (name = "SUPER X-2" && stateno = 10000 || name = "battra_adult" && stateno = 10000 || name = "mothra_A" && stateno = 1900 || name = "Gotengo" && stateno = 1900)) && playerid(floor(sysfvar(0))),var(48) = 11
+    value = 190190
+    ignorehitpause = 1
+; assist
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 1) && (ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATE P1 BOTH 3 TEAM
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(1) && (Player(2),prevstateno = 190194 || Player(3),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(2) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(3) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATE P1 REGULAR
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(1) && (Player(2),prevstateno = 190194 || Player(3),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(2) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 2) && teamside = 1 && PlayerNoExist(3) && (Player(2),prevstateno = 190194 || Player(1),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATE p2 BOTH 3 TEAM
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(4) && (Player(5),prevstateno = 190194 || Player(6),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(5) && (Player(4),prevstateno = 190194 || Player(6),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = tag && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(6) && (Player(4),prevstateno = 190194 || Player(5),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATE p2 if p1 single
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = single && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(1) && (Player(3),prevstateno = 190194 || Player(4),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = single && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(2) && (Player(2),prevstateno = 190194 || Player(4),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = single && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(3) && (Player(2),prevstateno = 190194 || Player(3),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; TAG CANCEL STATE p2 UNOTAG ENEMY
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = simul && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(3) && (Player(4),prevstateno = 190194 || Player(5),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = simul && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(4) && (Player(3),prevstateno = 190194 || Player(5),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = enemy,teammode = simul && name != "BAGAN" && (sysfvar(4) = 2) && teamside = 2 && PlayerNoExist(5) && (Player(3),prevstateno = 190194 || Player(4),prevstateno = 190194 || ctrl || stateno < 160)
+    value = 190190
+    ignorehitpause = 1
+; HYPER CANCEL - detect when done hyper cancel and need to exit
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = name != "BAGAN" && (pos y >= 0 || (name = "SUPER X-2" || name = "battra_adult" || name = "mothra_A" || name = "Gotengo" || name = "MotherUFO") && pos y < 0) && movetype != h && gethitvar(isbound) = 0 && (stateno != 5120) && (stateno != [5200,5210])
+    trigger1 = (sysfvar(4) = 3) && (ctrl || stateno != [const(superAttacksStartStateno),const(superAttacksEndStateno)])
+    value = 190190
+    ignorehitpause = 1
+; player-priority
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = name != "BAGAN" && teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = (stateno != [190190,190199]) && playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(22) = 4
+    trigger1 = sysfvar(4) < 1 && playerid(floor(sysfvar(0))),var(15) != id
+    value = 190190
+    ignorehitpause = 1
+; sys::-2::partners_change_interrupted
+
+[State -4, VarSet]
+    type = VarSet
+    trigger1 = teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(48) = 21 && sysfvar(4) < 1
+    sysfvar(4) = 2 ; (0:main / 1:assist / 2:switch-canceling/ 3:Hyper Cancel)
+    ignorehitpause = 1
+; sys::-2::hyper-cancel, sets flag
+
+[State -4, VarSet]
+    type = VarSet
+    trigger1 = teammode = tag && !ishelper && numpartner && roundstate = 2 && alive && sysfvar(0) > 0 && playeridexist(floor(sysfvar(0)))
+    trigger1 = playerid(floor(sysfvar(0))),var(0) = 90900 && playerid(floor(sysfvar(0))),var(48) = 15 && sysfvar(4) < 1
+    sysfvar(4) = 3 ; (0:main / 1:assist / 2:switch-canceling/ 3: Hyper Cancel)
+    ignorehitpause = 1
+
+[State -4, AssertSpecial]
+    type = AssertSpecial
+    trigger1 = sysfvar(4) = [1,3]
+    flag = NoHardcodedKeys
+    ignorehitpause = 1
+
+[State -4, AssertSpecial]
+    type = AssertSpecial
+    trigger1 = sysfvar(4) = [1,3] && stateno = [130,153]
+    flag = NoHardcodedKeys
+    ignorehitpause = 1
+
+[State -4, SelfState]
+    type = SelfState
+    trigger1 = sysfvar(4) = [1,3] && stateno = [130,153]
+    value = 190190
+    ignorehitpause = 1

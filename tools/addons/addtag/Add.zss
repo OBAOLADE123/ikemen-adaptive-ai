@@ -1,0 +1,16 @@
+# Active Tag by Phantom.of.the.Server
+# For Ikemen GO April 2025 build and above
+
+# See the readme for installation instructions
+
+
+#===============================================================================
+# Configuration
+#===============================================================================
+
+[Function fADDTagConfig()]
+
+# Rules
+mapset{map: "_Addtag_cfg_scaling"; value: 1.5}						# Damage scaling. Multiply enemy defense this much when active tagging
+# Check Ikemen GO's common.const file for more red life options
+

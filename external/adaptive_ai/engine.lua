@@ -102,6 +102,7 @@ function E.load_config()
 	if not text then warn_once("nocfg", CFG_PATH .. " not found, using built-in defaults") end
 	E.raw_cfg = U.new_cfg(U.parse_ini(text or ""), DEFAULTS)
 	E.cfg = E.raw_cfg:resolve(nil)
+	E.tag_sys_v = nil
 	if not E.rng then E.rng = U.new_rng(E.cfg.general.seed or 0) end
 	E.ag_opt = truthy(safe(gameOption, "Options.AutoGuard"))
 end
@@ -561,11 +562,35 @@ function E.teams(pn)
 	return E.teams_v
 end
 
+-- Which tag system runs: Ikemen GO's own data/tag.zss, or BurningSoul's addtag (data/addtag/..., loaded through
+-- save/config.ini). Tag.system = auto looks at config.ini's [Common] States once per config load.
+function E.tag_system()
+	if E.tag_sys_v then return E.tag_sys_v end
+	local want = E.cfg and E.cfg.tag and tostring(E.cfg.tag.system) or "auto"
+	local sys = "ikemen"
+	if want == "addtag" or want == "ikemen" then
+		sys = want
+	else
+		local f = io.open("save/config.ini", "rb")
+		if f then
+			local txt = f:read("*a") or ""
+			f:close()
+			for ln in txt:gmatch("[^\r\n]+") do
+				local body = ln:match("^%s*[Ss]tates%d*%s*=(.*)$")
+				if body and body:lower():find("addtag/", 1, true) then sys = "addtag" break end
+			end
+		end
+	end
+	E.tag_sys_v = sys
+	return sys
+end
+
 -- what a leader's brain needs to decide a tag: its partners on the bench and both teams' life
 function E.team_view(pn, sidenum)
 	local sides = E.teams(pn)
 	local mine, theirs = sides[sidenum] or {}, sides[3 - sidenum] or {}
-	local v = { mates = {}, waiting = 0, life = 0, opp_life = 0, ko = 0, opp_ko = 0, order = {}, self_standby = false }
+	local v = { mates = {}, waiting = 0, life = 0, opp_life = 0, ko = 0, opp_ko = 0, order = {}, self_standby = false,
+		sys = E.tag_system() }
 	for _, m in ipairs(mine) do
 		if m.pn == pn then v.self_standby = m.standby end
 		v.life = v.life + math.max(0, m.life)

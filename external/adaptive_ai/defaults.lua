@@ -243,9 +243,13 @@ return {
 	},
 	tag = {
 		mode = "on",
+		system = "auto",
 		low_life = 0.3,
 		hurt_life = 0.6,
 		openings = "on",
+		tag_cancels = "on",
+		hyper_cancels = "on",
+		assists = "on",
 		explore = 0.15,
 		judge_seconds = 5,
 	},
