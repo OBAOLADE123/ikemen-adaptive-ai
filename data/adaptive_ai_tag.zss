@@ -1,7 +1,13 @@
-# Adaptive AI - tag buttons (listed in [Common] States of save/config.ini when your Ikemen GO has tag mode;
-# tools/install.py decides). Ikemen GO's tag system (data/tag.zss) switches partners on the commands TagShiftFwd (w)
-# and TagShiftBack (d) of data/common.cmd. With the characters' built-in AI switched off (NoAILevel), Ikemen's own
-# random AI switching does not run either, so the adaptive AI presses these buttons when it decides to tag.
+# Adaptive AI - tag team moves (listed in [Common] States of save/config.ini when your Ikemen GO has tag mode;
+# tools/install.py decides). Works with Ikemen GO's own tag system (data/tag.zss):
+#  * w / d: TagShiftFwd / TagShiftBack of data/common.cmd. With the characters' built-in AI switched off (NoAILevel),
+#    Ikemen's own random AI switching does not run either, so the adaptive AI presses these when it decides to tag.
+#  * tag cancel / hyper cancel: for one frame the AI asks for a switch out of an attack / a super that hit; this takes
+#    half a bar / a bar and gives control, so tag.zss lets the switch through (the partner then opens with an attack /
+#    a super).
+#  * assists: a partner waiting on the bench is brought in (TagIn), plays one attack, and goes back (TagOut).
+# The ideas for these come from tag systems such as BurningSoul's addtag.
+# If Ikemen GO reports an error in this file, reinstall with --no-tag (the rest of the AI keeps working).
 
 [StateDef -4]
 
@@ -12,4 +18,23 @@ ignoreHitPause if !isHelper && map(aai_on) = 1 {
 	if map(aai_td) = 1 {
 		assertInput{flag: d}
 	}
+	if map(aai_tc) = 1 && roundState = 2 && moveType = A && power >= 500 {
+		powerAdd{value: -500}
+		ctrlSet{value: 1}
+	}
+	if map(aai_hc) = 1 && roundState = 2 && moveType = A && power >= 1000 {
+		powerAdd{value: -1000}
+		ctrlSet{value: 1}
+	}
+}
+
+# assist: called in from the bench (the engine sets the map on the partner for a moment)
+ignoreHitPause if !isHelper && map(aai_assist) = 1 && standby && alive && roundState = 2 {
+	tagIn{stateno: const(StateTagEnteringScreen); ctrl: 0}
+	mapSet{map: "aai_assist"; value: 0}
+}
+# and back to the bench after its attack
+ignoreHitPause if !isHelper && map(aai_assist_out) = 1 && !standby && alive && roundState = 2 && moveType != H {
+	tagOut{stateno: const(StateTagLeavingScreen)}
+	mapSet{map: "aai_assist_out"; value: 0}
 }

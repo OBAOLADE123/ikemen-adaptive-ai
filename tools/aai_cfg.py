@@ -11,6 +11,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPECIAL = ("char:", "opponent:", "side:", "profile:", "skill:", "behavior:", "hints:")
 OBSOLETE = ("speech",)   # removed features: dropped from old configs, never shown
+OBSOLETE_KEYS = {("tag", "system")}   # single settings that no longer exist (Tag.system went with addtag in v3.19.3)
 SECTION_RE = re.compile(r"^\[(.+?)\]\s*$")
 KEY_RE = re.compile(r"^([A-Za-z0-9_.]+)\s*=\s*(.*?)\s*$")
 
@@ -77,6 +78,9 @@ def load_settings(path=None):
                     pending = s[1:].strip()
                 continue
             m = KEY_RE.match(s)
+            if m and section and (section.lower(), m.group(1).lower()) in OBSOLETE_KEYS:
+                pending = ""
+                continue
             if m and section and not section.lower().startswith(SPECIAL):
                 desc, lo, hi, ch, ii = _strip_tags(pending)
                 out.append(Setting(section, m.group(1), m.group(2), desc, lo, hi, ch, ii, pending))
@@ -179,6 +183,22 @@ def upgrade_cfg(user_path, default_path):
     if removed:
         lines = kept
         added.extend("removed [%s]" % r for r in removed)
+    # single obsolete settings, with the comment lines right above them
+    kept, sect, drop = [], None, []
+    for ln in lines:
+        m = SECTION_RE.match(ln.strip())
+        if m:
+            sect = m.group(1).lower()
+        mk = KEY_RE.match(ln.strip())
+        if mk and sect and (sect, mk.group(1).lower()) in OBSOLETE_KEYS:
+            while kept and kept[-1].strip().startswith(";"):
+                kept.pop()
+            drop.append("%s.%s" % (sect, mk.group(1).lower()))
+            continue
+        kept.append(ln)
+    if drop:
+        lines = kept
+        added.extend("removed %s" % d for d in drop)
 
     # defaults that changed between versions: a value still equal to the old shipped default was never chosen by the
     # user, so it moves to the new default (anything else is left alone)

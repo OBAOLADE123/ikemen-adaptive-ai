@@ -26,6 +26,7 @@ local MAPS = {
 	{ "aai_a", BIT.a }, { "aai_b", BIT.b }, { "aai_c", BIT.c }, { "aai_x", BIT.x },
 	{ "aai_y", BIT.y }, { "aai_z", BIT.z }, { "aai_s", BIT.s },
 	{ "aai_tw", BIT.w }, { "aai_td", BIT.d },  -- tag: data/adaptive_ai_tag.zss turns these into the w / d buttons
+	{ "aai_tc", BIT.tc }, { "aai_hc", BIT.hc }, -- tag cancel / hyper cancel pulses (meter and control for the switch)
 }
 
 local function truthy(v) return v == true or v == 1 or v == "1" or v == "true" end
@@ -102,7 +103,6 @@ function E.load_config()
 	if not text then warn_once("nocfg", CFG_PATH .. " not found, using built-in defaults") end
 	E.raw_cfg = U.new_cfg(U.parse_ini(text or ""), DEFAULTS)
 	E.cfg = E.raw_cfg:resolve(nil)
-	E.tag_sys_v = nil
 	if not E.rng then E.rng = U.new_rng(E.cfg.general.seed or 0) end
 	E.ag_opt = truthy(safe(gameOption, "Options.AutoGuard"))
 end
@@ -541,21 +541,10 @@ function E.release_all()
 end
 
 -- ------------------------------------------------------------------ tag teams
--- Who is off the field. Ikemen GO's own tag.zss benches partners with TagOut (standby). addtag does not: its partners
--- wait off screen in its own states 190190-190199 (190191 / 190192 = ready to come in), and while one is out for an
--- assist addtag marks it (sysfvar(4) >= 1, map "assist"). Both kinds count as benched, so only the character really
--- fighting is played (and presses buttons). Works on the current redirect.
-local ADDTAG_LO, ADDTAG_HI = 190190, 190199
+-- Who is off the field: Ikemen GO's tag mode benches the partners with TagOut (standby). The adaptive AI's own assists
+-- (data/adaptive_ai_tag.zss) bring a partner in with TagIn and send it back with TagOut, so standby covers them too.
 local function bench_state()
 	if standby() then return true, true end
-	if E.tag_system and E.tag_system() == "addtag" then
-		local st = safe(stateNo) or 0
-		if st >= ADDTAG_LO and st <= ADDTAG_HI then return true, (st == 190191 or st == 190192) end
-		local f4 = safe(sysfvar, 4)
-		if type(f4) == "number" and f4 >= 1 then return true, false end
-		local am = safe(map, "assist")
-		if type(am) == "number" and am > 0 and not (safe(ctrl) == true) then return true, false end
-	end
 	return false, false
 end
 E.bench_state = bench_state
@@ -591,27 +580,66 @@ function E.teams(pn)
 	return E.teams_v
 end
 
--- Which tag system runs: Ikemen GO's own data/tag.zss, or BurningSoul's addtag (data/addtag/..., loaded through
--- save/config.ini). Tag.system = auto looks at config.ini's [Common] States once per config load.
-function E.tag_system()
-	if E.tag_sys_v then return E.tag_sys_v end
-	local want = E.cfg and E.cfg.tag and tostring(E.cfg.tag.system) or "auto"
-	local sys = "ikemen"
-	if want == "addtag" or want == "ikemen" then
-		sys = want
-	else
-		local f = io.open("save/config.ini", "rb")
-		if f then
-			local txt = f:read("*a") or ""
-			f:close()
-			for ln in txt:gmatch("[^\r\n]+") do
-				local body = ln:match("^%s*[Ss]tates%d*%s*=(.*)$")
-				if body and body:lower():find("addtag/", 1, true) then sys = "addtag" break end
+-- ------------------------------------------------------------------ the adaptive AI's own tag moves
+-- Assists: the leader's brain asks for a partner; data/adaptive_ai_tag.zss brings it in (TagIn, map aai_assist), it is
+-- played like any fighter for one attack, then goes back to the bench (TagOut, map aai_assist_out).
+-- Tag / hyper cancels: the partner coming in is told to open with an attack / a super.
+E.assist, E.side_entry = {}, {}
+local ASSIST_MAX = 150        -- frames on the field at most
+
+function E.tag_requests(br, pn, sidenum)
+	local r = br.assist_req
+	if r then
+		br.assist_req = nil
+		if not E.assist[r.pn] and player(r.pn) and standby() and alive() then
+			mapSet("aai_assist", 1)
+			E.assist[r.pn] = { phase = "call", t = E.tick, from = pn }
+		end
+		player(pn)
+	end
+	if br.tag_entry_req then
+		E.side_entry[sidenum] = { kind = br.tag_entry_req, t = E.tick, from = pn }
+		br.tag_entry_req = nil
+	end
+	if br.entry_used then
+		br.entry_used = false
+		E.side_entry[sidenum] = nil
+	end
+end
+
+-- runs on the partner's own redirect, every frame while it is called in / out / on its way back
+function E.assist_step(pn, sl, rs)
+	local a = E.assist[pn]
+	local sb = standby()
+	if rs ~= 2 or not alive() then
+		mapSet("aai_assist", 0) mapSet("aai_assist_out", 0)
+		E.assist[pn] = nil
+		return
+	end
+	if a.phase == "call" then
+		if not sb then
+			a.phase, a.t_in = "in", E.tick
+			mapSet("aai_assist", 0)
+		elseif E.tick - a.t > 20 then           -- the system did not let it in
+			mapSet("aai_assist", 0)
+			E.assist[pn] = nil
+		end
+	elseif a.phase == "in" then
+		local br = sl.brain
+		local attacked = br and br.last_begin_t and br.last_begin_t > a.t_in
+		local done = attacked and not br.exec and (safe(ctrl) == true) and E.tick - br.last_begin_t > 15
+		if E.tick - a.t_in > ASSIST_MAX or done or (safe(moveType) == "H" and E.tick - a.t_in > 20) then
+			if safe(moveType) ~= "H" then
+				a.phase, a.t_out = "out", E.tick
+				mapSet("aai_assist_out", 1)
 			end
 		end
+	elseif a.phase == "out" then
+		if sb or E.tick - a.t_out > 120 then
+			mapSet("aai_assist_out", 0)
+			E.assist[pn] = nil
+		end
 	end
-	E.tag_sys_v = sys
-	return sys
 end
 
 -- what a leader's brain needs to decide a tag: its partners on the bench and both teams' life
@@ -619,9 +647,11 @@ function E.team_view(pn, sidenum)
 	local sides = E.teams(pn)
 	local mine, theirs = sides[sidenum] or {}, sides[3 - sidenum] or {}
 	local v = { mates = {}, waiting = 0, life = 0, opp_life = 0, ko = 0, opp_ko = 0, order = {}, self_standby = false,
-		sys = E.tag_system(), since_switch = E.tick - ((E.side_switch_t or {})[sidenum] or -100000) }
+		since_switch = E.tick - ((E.side_switch_t or {})[sidenum] or -100000) }
+	v.out = 0
 	for _, m in ipairs(mine) do
 		if m.pn == pn then v.self_standby = m.benched end
+		if not m.benched and m.alive and m.life > 0 then v.out = v.out + 1 end
 		v.life = v.life + math.max(0, m.life)
 		if not m.alive or m.life <= 0 then v.ko = v.ko + 1 end
 		v.order[#v.order + 1] = m.pn
@@ -668,6 +698,7 @@ function E.finish_match()
 	save_all()
 	E.drain()
 	E.profiles, E.scans, E.loads, E.load_job, E.idc, E.legacy_of, E.defname, E.rand_skill = {}, {}, {}, nil, {}, {}, {}, nil
+	E.assist, E.side_entry = {}, {}
 	for _, sl in pairs(E.slots) do
 		sl.brain, sl.matched, sl.round_done, sl.fought, sl.idkey, sl.sig, sl.why, sl.native = nil, false, false, false, nil, nil, nil, nil
 	end
@@ -860,6 +891,7 @@ function E.step()
 				end
 				if rs < 2 then sl.fought, sl.said_open = false, false end
 
+				if E.assist[pn] then player(pn) E.assist_step(pn, sl, rs) player(pn) end
 				-- a tag decision is judged a few seconds later, also while its maker sits on the bench
 				if sl.brain and sl.brain.tag_pend and #sl.brain.tag_pend > 0 then
 					sl.brain:tag_settle(E.tick, E.team_view(pn, sidenum), rs)
@@ -921,6 +953,10 @@ function E.step()
 							timeLeft = E.time_left, autoguard = E.ag_opt }
 						if br.c.tag and br.c.tag.mode ~= "off" and br.c.tag.mode ~= 0 then
 							obs.team = E.team_view(pn, sidenum)
+							obs.team.assisting = E.assist[pn] ~= nil
+							-- just came in through a tag / hyper cancel: open with an attack / a super
+							local en = E.side_entry[sidenum]
+							if en and en.from ~= pn and E.tick - en.t < 150 then obs.entry = en.kind end
 						end
 						if kind ~= "ai" then
 							if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end -- was AI-controlled until now
@@ -928,6 +964,7 @@ function E.step()
 						else
 							local bits, rec = br:tick(obs)
 							publish(sl, bits, rec, true)
+							E.tag_requests(br, pn, sidenum)
 						end
 						if sl.matched and E.tick - (sl.last_save or 0) > E.cfg.general.autosave_seconds * 60 then
 							sl.last_save = E.tick

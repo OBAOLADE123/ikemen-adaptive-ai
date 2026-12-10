@@ -4,7 +4,8 @@ local U = {}
 
 -- input bit layout shared by the brain, the parser and engine.lua
 U.BIT = { U = 1, D = 2, B = 4, F = 8, a = 16, b = 32, c = 64, x = 128, y = 256, z = 512, s = 1024,
-	w = 32768, d = 65536 }  -- w / d: Ikemen GO's tag buttons (TagShiftFwd / TagShiftBack in data/common.cmd)
+	w = 32768, d = 65536,
+	tc = 131072, hc = 262144 }  -- one-frame pulses: tag cancel (half a bar) / hyper cancel (a bar), adaptive_ai_tag.zss  -- w / d: Ikemen GO's tag buttons (TagShiftFwd / TagShiftBack in data/common.cmd)
 
 -- Lua 5.1 has no bitwise operators
 function U.bor(a, b)

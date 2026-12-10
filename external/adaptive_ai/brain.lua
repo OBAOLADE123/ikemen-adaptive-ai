@@ -310,6 +310,7 @@ end
 
 function B:match_start(oppname)
 	local p, L = self.p, self.c.learning
+	self.tag_empty = 0
 	self.tag_dead, self.tag_fail, self.tag_ok, self.tag_want, self.tag_pend = {}, {}, {}, nil, {}
 	self:compute_handicap()
 	self.hist, self.last_use, self.last_whiff, self.last_blocked, self.trail = {}, {}, {}, {}, {}
@@ -1635,10 +1636,12 @@ end
 -- ---------------------------------------------------------- tag teams
 -- Situations where bringing in a benched partner may pay off. Each has two choices, act or hold, whose value is learned
 -- per character from what followed (damage dealt minus damage taken over the next seconds, KOs counted).
---   low / hurt / open   switch out (Ikemen GO's tag.zss, or the addtag system)
---   cancel              addtag: switch in the middle of a combo that hits (the partner comes in attacking; 1/2 bar)
---   dhc                 addtag: hyper-cancel a super that hits into the partner's super (1 bar)
---   assist / assist_hit addtag: call the partner in for an assist attack, in neutral or while a hit lands
+--   low / hurt / open   switch out (Ikemen GO's tag.zss, buttons w / d)
+--   cancel              switch in the middle of a combo that hits; the partner comes in attacking (1/2 bar)
+--   dhc                 hyper cancel: switch out of a super that hits; the partner comes in with a super (1 bar)
+--   assist / assist_hit call the partner in for one attack, in neutral or while a hit lands; it goes back out after
+-- Tag cancels, hyper cancels and assists are the adaptive AI's own (data/adaptive_ai_tag.zss), on top of Ikemen's tag
+-- mode; the ideas come from tag systems such as BurningSoul's addtag.
 local TAG_PRIOR = { low = 0.2, hurt = 0.08, open = 0.05, cancel = 0.06, dhc = 0.1, assist = 0.03, assist_hit = 0.06 }
 
 local function tag_off(c)
@@ -1648,14 +1651,13 @@ end
 local function on(v) return not (v == "off" or v == 0 or v == false) end
 
 -- the partner that is out next by each button. Ikemen's tag.zss: w (TagShiftFwd) = next member, d = previous.
--- addtag: d (shift_fwd / assist_fwd) = previous member, w (shift_back / assist_back) = next.
-local function tag_bit(sys, order, me_pn, to_pn)
+local function tag_bit(order, me_pn, to_pn)
 	local n, mi, ti = #order, nil, nil
 	for i, q in ipairs(order) do
 		if q == me_pn then mi = i end
 		if q == to_pn then ti = i end
 	end
-	if not mi or not ti or n < 3 then return sys == "addtag" and BIT.d or BIT.w end
+	if not mi or not ti or n < 3 then return BIT.w end
 	local fwd, back = (ti - mi) % n, (mi - ti) % n
 	return fwd <= back and BIT.w or BIT.d
 end
@@ -1687,16 +1689,16 @@ function B:tag_situation(o)
 	if on(TC.openings) and (op.dizzy or (op.stateType == "L" and op.moveType == "H")) and r < 0.9 and br >= r + 0.05 then
 		return "open", best
 	end
-	if T.sys == "addtag" and on(TC.assists) and op.moveType ~= "A" and math.abs(o.dist) >= 40 and math.abs(o.dist) <= 260 then
+	if on(TC.assists) and op.moveType ~= "A" and math.abs(o.dist) >= 40 and math.abs(o.dist) <= 260 then
 		return "assist", best
 	end
 	return nil
 end
 
--- during our own attack that hits (addtag): tag-cancel into the partner, hyper-cancel a super, or an assist
+-- during our own attack that hits: tag-cancel into the partner, hyper-cancel a super, or an assist
 function B:tag_combo_situation(o)
 	local T, TC = o.team, self.c.tag
-	if not T or T.sys ~= "addtag" or T.waiting == 0 or tag_off(TC) then return nil end
+	if not T or T.waiting == 0 or tag_off(TC) then return nil end
 	local me, op = o.me, o.opp
 	if me.moveType ~= "A" or me.moveHit <= 0 or op.moveType ~= "H" then return nil end
 	local best, br = self:tag_best_mate(o)
@@ -1719,15 +1721,14 @@ function B:tag_q(s)
 	return qt, qs, p["tg_" .. s .. "_tn"] or 0, p["tg_" .. s .. "_sn"] or 0
 end
 
--- the buttons for a decision: Ikemen: w / d; addtag: switch = back held + d / w, hyper cancel = down held + d / w,
--- assist = d / w alone
+-- the buttons for a decision: the tag button toward the partner; a tag / hyper cancel adds a one-frame pulse that
+-- makes adaptive_ai_tag.zss take the meter and give control for the switch
 function B:tag_buttons(s, o, mate)
 	local T = o.team
-	local bit = tag_bit(T.sys, T.order, o.me.pn, mate.pn)
-	if T.sys ~= "addtag" then return bit, 0 end
-	if s == "dhc" then return bit, BIT.D end
-	if s == "assist" or s == "assist_hit" then return bit, 0 end
-	return bit, BIT.B
+	local bit = tag_bit(T.order, o.me.pn, mate.pn)
+	if s == "cancel" then return bit, 0, BIT.tc end
+	if s == "dhc" then return bit, 0, BIT.hc end
+	return bit, 0, 0
 end
 
 -- decide; returns the bits to press this frame, or nil (the normal decision making goes on)
@@ -1752,11 +1753,14 @@ function B:tag_step(o, k)
 			return nil
 		end
 		if w.need_ctrl and not (me.ctrl and me.stateType ~= "A") then return 0 end
-		-- one tap (2 frames), and one more 20 frames later in case the system was not ready yet
+		-- one tap (2 frames), and one more 20 frames later in case the system was not ready yet (a tag / hyper cancel
+		-- gets no second try: its meter is already spent)
 		local dt = o.t - w.t0
+		if w.pulse ~= 0 then return dt < 2 and w.bit or nil end
 		return w.hold + ((dt < 2 or (dt >= 20 and dt < 22)) and w.bit or 0)
 	end
 	if me.moveType == "H" or me.stateType == "L" or o.t < (self.tag_next or 0) then return nil end
+	if o.team.assisting then return nil end        -- in for an assist: it attacks and goes back, nothing else
 	local s, mate
 	if me.moveType == "A" then
 		s, mate = self:tag_combo_situation(o)
@@ -1771,7 +1775,7 @@ function B:tag_step(o, k)
 	if s ~= "assist" and s ~= "assist_hit" and o.t - (self.round_t0 or o.t) < 300 then return nil end -- not in the first 5 s
 	if (s == "assist" or s == "assist_hit") and since < 120 then return nil end
 	if (s == "assist" or s == "assist_hit") and o.t - (self.assist_t or -1e9) < 300 then return nil end
-	if s == "assist" and o.t - (self.round_t0 or o.t) < 330 then return nil end      -- addtag allows assists after ~5 s
+	if s == "assist" and o.t - (self.round_t0 or o.t) < 330 then return nil end      -- not in a round's first 5 s
 	self.tag_next = o.t + (s == "assist" and 45 or (s == "assist_hit" or s == "cancel" or s == "dhc") and 20 or 90)
 	local qt, qs = self:tag_q(s)
 	local arm
@@ -1784,14 +1788,42 @@ function B:tag_step(o, k)
 	end
 	self.tag_last = { s = s, arm = arm, t = o.t }
 	if arm ~= "tag" then return nil end
-	local bit, hold = self:tag_buttons(s, o, mate)
 	local assist = s == "assist" or s == "assist_hit"
-	if assist then self.assist_t = o.t end
-	if not assist then self.exec = nil end
-	if not assist then self.tag_next = o.t + cool end
-	self.tag_want = { t0 = o.t, state0 = o.me.stateNo, till = o.t + (assist and 4 or 24), bit = bit,
-		hold = hold, s = s, kind = assist and "assist" or "switch", need_ctrl = (s == "low" or s == "hurt" or s == "open") }
-	return hold + bit
+	if assist then
+		-- the engine calls the partner in (adaptive_ai_tag.zss: TagIn, it attacks, TagOut); no buttons on the leader
+		self.assist_t = o.t
+		self.assist_req = { pn = mate.pn, t = o.t }
+		return nil
+	end
+	local bit, hold, pulse = self:tag_buttons(s, o, mate)
+	self.exec = nil
+	self.tag_next = o.t + cool
+	-- after a tag / hyper cancel the partner comes in attacking / with a super (the engine passes this on)
+	if s == "cancel" or s == "dhc" then self.tag_entry_req = s == "dhc" and "super" or "attack" end
+	self.tag_want = { t0 = o.t, state0 = o.me.stateNo, till = o.t + 24, bit = bit, pulse = pulse,
+		hold = hold, s = s, kind = "switch", need_ctrl = (s == "low" or s == "hurt" or s == "open") }
+	return hold + bit + pulse
+end
+
+-- the partner that just came in through a tag cancel / hyper cancel opens with an attack / a super
+function B:entry_step(o, k)
+	local e = o.entry
+	if not e or self.entry_used or not o.me.ctrl or self.exec then return nil end
+	self.entry_used = true
+	local best, bs = nil, -1e9
+	for _, a in ipairs(self.actions) do
+		local ok = (e == "super" and a.cat == "super") or (e == "attack" and ATTACK[a.cat])
+		if ok and self:valid(a, o, k) then
+			local m = self:macro(a.id)
+			local sc = (m and m.dmg or 0) + (a.cat == "super" and 0.05 or 0) + 0.02 * self.rng()
+			if sc > bs then best, bs = a, sc end
+		end
+	end
+	if best then
+		self:begin(best, o, k)
+		return self:run_exec()
+	end
+	return nil
 end
 
 -- judge earlier decisions (called by the engine every frame while some wait, benched or not)
@@ -1815,7 +1847,16 @@ function B:tag_settle(t, v, rs)
 				if w and w.t0 == r.t0 then w.seen_out = true end
 			end
 		end
+		-- a switch after which nobody of the team is on the field: the tag system and the AI disagree about something
+		if r.tagged and not r.assist and rs == 2 and (v.out or 1) == 0 then r.empty = (r.empty or 0) + 1 end
 		if rs >= 3 or t - r.t0 >= judge then
+			if r.empty and r.empty > 120 then
+				self.tag_empty = (self.tag_empty or 0) + 1
+				r.bad = true
+				if self.tag_empty >= 2 then
+					for _, k in ipairs({ "low", "hurt", "open", "cancel", "dhc" }) do self.tag_dead[k] = true end
+				end
+			end
 			if r.arm == "tag" and not r.tagged then
 				-- pressed, nothing came of it: no such thing here (not tag mode, no meter, the system said no)
 				local f = self.tag_fail
@@ -1826,6 +1867,7 @@ function B:tag_settle(t, v, rs)
 				local reward = ((r.opp_life - v.opp_life) - (r.life - v.life)) / 1000
 					+ 0.3 * ((v.opp_ko - r.opp_ko) - (v.ko - r.ko))
 				reward = math.max(-1, math.min(1, reward))
+				if r.bad then reward = -1 end
 				local key = "tg_" .. r.s .. "_" .. (r.arm == "tag" and "t" or "s")
 				local n = self.p[key .. "n"] or 0
 				local q = self.p[key] or (r.arm == "tag" and TAG_PRIOR[r.s] or 0)
@@ -1929,6 +1971,10 @@ function B:tick_core(o)
 	end
 
 	if self.exec then return self:run_exec(), recover end
+	if o.entry then
+		local eb = self:entry_step(o, k)
+		if eb then return eb, recover end
+	end
 	self:util_check(o)
 	if me.ctrl and o.t >= self.next_t and k.st > 0 and not self.util_wait then
 		local u = self:pick_util(o, k)
@@ -2152,6 +2198,8 @@ function B:status_line()
 		(not self.observer and tot >= 5 and self.native_n > 0) and string.format(" built-in-AI-attacks=%d/%d", self.native_n, tot) or "",
 		self.observer and (self.native_mode and " NATIVE AI (watching)" or " OBSERVER") or "")
 		.. string.format(" taught=%d%s", #self.p._ts.list, (self.teach_n or 0) > 0 and (" used=" .. self.teach_n) or "")
+		.. (self.tag_last and string.format(" last-tag=%s/%s@%d", self.tag_last.s, self.tag_last.arm, self.tag_last.t) or "")
+		.. ((self.tag_empty or 0) > 0 and string.format(" empty-field-switches=%d", self.tag_empty) or "")
 end
 
 -- ---------------------------------------------------------- reporting
