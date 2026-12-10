@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.19.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.19.2)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.19.2
+*Update now* (then restart the GUI). No rescan.
+
 ### To v3.19.1
 *Update now* or *Install / update* (adds `[Tag] cooldown` to your config). No rescan.
 
@@ -264,10 +267,10 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_tag.py` (51: tag decisions, which button, learning, giving up, addtag switches / tag cancels / hyper cancels /
+  unsafe zips, offline), `test_tag.py` (53: tag decisions, which button, learning, giving up, addtag switches / tag cancels / hyper cancels /
   assists, stub tag match, system detection, installer incl. installing and removing addtag), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
-  instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
+  instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (66),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
 * **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
   embeds: per-tick cost, persistence (round trip, slicing, caps, damaged/huge/wrong files, unicode), the engine with four
@@ -308,6 +311,25 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.19.2 - addtag switching for real; GUI in small windows
+Report (with a recording, 3v3 addtag): the team switched at full life early in the round, then nobody came in - the
+opponent stood alone on screen.
+* **addtag benches partners its own way.** Ikemen GO's tag.zss takes the waiting partners off the field with *standby*;
+  addtag does not - its partners wait off screen in its own states (190190-190199) and an assisting partner is marked by
+  addtag itself. The AI went by standby only, so after the first switch it took the character that had just left for
+  one still fighting: that one kept being played and kept pressing buttons from off screen (tag, assist, direction),
+  which sent the incoming partner back out and left the side empty. Now a character in addtag's partner states, or out
+  for an assist, counts as benched: it is not played and presses nothing, and only partners in addtag's "ready" states
+  (190191 / 190192) are tagged in or called for assists.
+* **No switching at full life.** An opening (opponent dizzy or down) is only a reason to switch when the partner is
+  fresher (more life) and the leader is below 90%; no switches in a round's first 5 seconds; and where tagging and
+  staying have looked equally good so far, it stays (exploration still tries a switch now and then).
+* **GUI:** the Save / Reload bar no longer disappears in a small window (it is laid out first, at the bottom); the Home
+  tab scrolls; the mouse wheel scrolls the area under the pointer (before, only the last-built area listened to it) and
+  works on Linux too; the window cannot be shrunk below 640 x 400.
+* Not verified in Ikemen GO itself: whether its Lua can read `sysfvar(4)` / `map("assist")` (if not, assisting partners
+  are still recognised by their addtag states, just not during their assist attack itself).
 
 ### v3.19.1 - no more double switches
 Report: the AI tagged more than it should - twice in a row, the partner coming in did nothing and tagged straight out

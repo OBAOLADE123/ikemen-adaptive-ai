@@ -541,6 +541,24 @@ function E.release_all()
 end
 
 -- ------------------------------------------------------------------ tag teams
+-- Who is off the field. Ikemen GO's own tag.zss benches partners with TagOut (standby). addtag does not: its partners
+-- wait off screen in its own states 190190-190199 (190191 / 190192 = ready to come in), and while one is out for an
+-- assist addtag marks it (sysfvar(4) >= 1, map "assist"). Both kinds count as benched, so only the character really
+-- fighting is played (and presses buttons). Works on the current redirect.
+local ADDTAG_LO, ADDTAG_HI = 190190, 190199
+local function bench_state()
+	if standby() then return true, true end
+	if E.tag_system and E.tag_system() == "addtag" then
+		local st = safe(stateNo) or 0
+		if st >= ADDTAG_LO and st <= ADDTAG_HI then return true, (st == 190191 or st == 190192) end
+		local f4 = safe(sysfvar, 4)
+		if type(f4) == "number" and f4 >= 1 then return true, false end
+		local am = safe(map, "assist")
+		if type(am) == "number" and am > 0 and not (safe(ctrl) == true) then return true, false end
+	end
+	return false, false
+end
+E.bench_state = bench_state
 -- Everyone on each side: who is out, who waits on the bench, how much life each has. Read at most once a frame.
 -- Leaves the redirect on player(pn) for the caller.
 function E.teams(pn)
@@ -551,7 +569,9 @@ function E.teams(pn)
 				local sd = safe(teamSide) or ((q % 2 == 1) and 1 or 2)
 				if sides[sd] then
 					local lm = math.max(1, safe(lifeMax) or 1)
-					sides[sd][#sides[sd] + 1] = { pn = q, life = safe(life) or 0, lifeMax = lm, standby = standby() == true,
+					local benched, ready = bench_state()
+					-- standby = waiting on the bench, ready to be brought in; out = not the one fighting
+					sides[sd][#sides[sd] + 1] = { pn = q, life = safe(life) or 0, lifeMax = lm, standby = ready, benched = benched,
 						alive = alive() ~= false, red = safe(redLife) }
 				end
 			end
@@ -561,7 +581,7 @@ function E.teams(pn)
 		E.side_out, E.side_switch_t = E.side_out or {}, E.side_switch_t or {}
 		for sd = 1, 2 do
 			local out = {}
-			for _, m in ipairs(sides[sd]) do if not m.standby and m.alive then out[#out + 1] = m.pn end end
+			for _, m in ipairs(sides[sd]) do if not m.benched and m.alive then out[#out + 1] = m.pn end end
 			local sig = table.concat(out, ",")
 			if E.side_out[sd] ~= nil and E.side_out[sd] ~= sig then E.side_switch_t[sd] = E.tick end
 			E.side_out[sd] = sig
@@ -601,7 +621,7 @@ function E.team_view(pn, sidenum)
 	local v = { mates = {}, waiting = 0, life = 0, opp_life = 0, ko = 0, opp_ko = 0, order = {}, self_standby = false,
 		sys = E.tag_system(), since_switch = E.tick - ((E.side_switch_t or {})[sidenum] or -100000) }
 	for _, m in ipairs(mine) do
-		if m.pn == pn then v.self_standby = m.standby end
+		if m.pn == pn then v.self_standby = m.benched end
 		v.life = v.life + math.max(0, m.life)
 		if not m.alive or m.life <= 0 then v.ko = v.ko + 1 end
 		v.order[#v.order + 1] = m.pn
@@ -622,7 +642,7 @@ local function find_enemy(pn)
 	for i = 0, 3 do
 		player(pn)
 		if enemyNear(i) then
-			if not standby() and alive() then return i end
+			if not bench_state() and alive() then return i end
 		else
 			break
 		end
@@ -820,7 +840,7 @@ function E.step()
 				sl.why = ai == 0 and "human-controlled (not watched: Learning.observe_humans=0 or algorithm=reinforcement)" or ("CPU below Ikemen AI level " .. tostring(E.cfg.general.min_ai_level))
 				if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end
 			else
-				local active = (not standby()) and alive()
+				local active = (not bench_state()) and alive()
 				-- round bookkeeping applies to everyone who fought, benched or not
 				if rs <= 2 then sl.round_done = false end
 				if rs >= 3 and sl.brain and sl.fought and not sl.round_done then

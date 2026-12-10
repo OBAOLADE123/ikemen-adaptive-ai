@@ -1683,7 +1683,8 @@ function B:tag_situation(o)
 	local op = o.opp
 	if r < (TC.low_life or 0.3) and br >= r + 0.15 then return "low", best end
 	if r < (TC.hurt_life or 0.6) and red >= 0.15 and br >= r + 0.1 then return "hurt", best end
-	if on(TC.openings) and (op.dizzy or (op.stateType == "L" and op.moveType == "H")) and br >= math.min(0.5, r - 0.1) then
+	-- an opening is only worth a switch when the partner is fresher (switching at full life helps nobody)
+	if on(TC.openings) and (op.dizzy or (op.stateType == "L" and op.moveType == "H")) and r < 0.9 and br >= r + 0.05 then
 		return "open", best
 	end
 	if T.sys == "addtag" and on(TC.assists) and op.moveType ~= "A" and math.abs(o.dist) >= 40 and math.abs(o.dist) <= 260 then
@@ -1767,6 +1768,7 @@ function B:tag_step(o, k)
 	local since = o.team.since_switch or 1e9
 	local cool = 60 * (self.c.tag.cooldown or 8)
 	if s ~= "assist" and s ~= "assist_hit" and since < cool then return nil end
+	if s ~= "assist" and s ~= "assist_hit" and o.t - (self.round_t0 or o.t) < 300 then return nil end -- not in the first 5 s
 	if (s == "assist" or s == "assist_hit") and since < 120 then return nil end
 	if (s == "assist" or s == "assist_hit") and o.t - (self.assist_t or -1e9) < 300 then return nil end
 	if s == "assist" and o.t - (self.round_t0 or o.t) < 330 then return nil end      -- addtag allows assists after ~5 s
@@ -1774,7 +1776,7 @@ function B:tag_step(o, k)
 	local qt, qs = self:tag_q(s)
 	local arm
 	if self.rng() < (self.c.tag.explore or 0.15) then arm = self.rng() < 0.5 and "tag" or "stay"
-	else arm = qt >= qs and "tag" or "stay" end
+	else arm = qt > qs and "tag" or "stay" end      -- a tie stays: switching has to have shown it pays
 	local T = o.team
 	if #self.tag_pend < 8 then
 		self.tag_pend[#self.tag_pend + 1] = { s = s, arm = arm, t0 = o.t, life = T.life, opp_life = T.opp_life, ko = T.ko,

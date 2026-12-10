@@ -197,11 +197,19 @@ class App(tk.Tk):
         self.panel_boxes = {"skill": [], "behavior": [], "profile": []}
         self.dirty = False
         self.ik = tk.StringVar(value=BASE)
+        self.minsize(640, 400)
+        # the Save / Reload bar is packed first, at the bottom, so a small window shrinks the tabs, never the bar
+        bar = ttk.Frame(self)
+        bar.pack(side="bottom", fill="x", padx=6, pady=(0, 6))
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True, padx=6, pady=6)
         self.nb.bind("<<NotebookTabChanged>>", self.on_tab)
-        bar = ttk.Frame(self)
-        bar.pack(fill="x", padx=6, pady=(0, 6))
+        self.wheel_canvases = []
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            try:
+                self.bind_all(ev, self.on_wheel)
+            except Exception:
+                pass
         self.status = tk.StringVar(value="")
         ttk.Label(bar, textvariable=self.status).pack(side="left")
         ttk.Button(bar, text="Save", command=self.save).pack(side="right")
@@ -342,19 +350,50 @@ class App(tk.Tk):
         if d is not None:
             self.vars[(st.section, st.key)].set(float(d) if st.kind in ("int", "float", "bool") else d)
 
-    @staticmethod
-    def scrollable(parent):
+    def scrollable(self, parent):
+        """a frame inside a canvas with a vertical scroll bar; the mouse wheel scrolls whichever one is under the
+        pointer (on_wheel), and the inner frame always takes the canvas's width"""
         outer = ttk.Frame(parent)
         canvas = tk.Canvas(outer, highlightthickness=0)
         sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
         frame = ttk.Frame(canvas)
         frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=frame, anchor="nw")
+        win = canvas.create_window((0, 0), window=frame, anchor="nw")
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win, width=e.width))
         canvas.configure(yscrollcommand=sb.set)
-        canvas.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units") if canvas.winfo_ismapped() else None)
+        canvas.pack(side="left", fill="both", expand=True)
+        alive = []
+        for c in self.wheel_canvases:
+            try:
+                if c.winfo_exists():
+                    alive.append(c)
+            except Exception:
+                alive.append(c)
+        self.wheel_canvases = alive + [canvas]
         return outer, frame
+
+    def on_wheel(self, e):
+        """scroll the scrollable area under the mouse pointer (Windows / macOS: MouseWheel; Linux: Button-4 / 5)"""
+        try:
+            w = self.winfo_containing(e.x_root, e.y_root)
+        except Exception:
+            w = None
+        while w is not None and w not in self.wheel_canvases:
+            w = getattr(w, "master", None)
+        if w is None:
+            return
+        if getattr(e, "num", None) == 4:
+            step = -1
+        elif getattr(e, "num", None) == 5:
+            step = 1
+        else:
+            d = getattr(e, "delta", 0) or 0
+            step = -1 if d > 0 else 1 if d < 0 else 0
+            if abs(d) >= 120:
+                step = int(-d / 120)
+        if step:
+            w.yview_scroll(step, "units")
 
     def select_tab(self, text):
         for t in self.nb.tabs():
@@ -363,8 +402,8 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------ home
     def build_home_tab(self):
-        f = ttk.Frame(self.nb)
-        self.nb.add(f, text="Home")
+        outer, f = self.scrollable(self.nb)          # scrolls when the window is too small for everything
+        self.nb.add(outer, text="Home")
         box = ttk.LabelFrame(f, text="Ikemen GO folder")
         box.pack(fill="x", padx=8, pady=8)
         r = ttk.Frame(box)

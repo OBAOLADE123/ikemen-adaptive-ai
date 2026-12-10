@@ -317,6 +317,39 @@ app.update_start(False)
 pump(lambda: not app.update_busy, 10)
 check("could not reach" in app.update_msg.get(), "no internet gives a readable message, the GUI keeps working")
 GH.fail = None
+# ---- small windows (v3.19.2): Home scrolls, the wheel scrolls the area under the pointer, Save / Reload stay
+home_canvas = next((c for c in app.wheel_canvases if not getattr(c, "destroyed", False)
+                    and any(getattr(ch, "children_", None) is not None for ch in c.children_)), None)
+check(len([c for c in app.wheel_canvases if not getattr(c, "destroyed", False)]) >= 1, "the Home tab sits in a scrollable area")
+scrolled = []
+target = None
+for c in app.wheel_canvases:
+    if getattr(c, "destroyed", False):
+        continue
+    c.yview_scroll = (lambda cc: (lambda n, u: scrolled.append((cc, n))))(c)
+    target = c
+inner = target.children_[0] if target.children_ else target
+app.winfo_containing = lambda x, y: inner
+
+
+class _Ev:
+    x_root = y_root = 0
+    delta = -120
+    num = None
+
+
+app.on_wheel(_Ev())
+check(scrolled and scrolled[-1] == (target, 1), "the mouse wheel scrolls the area under the pointer (%s)" % scrolled[-1:])
+_Ev.delta, _Ev.num = 0, 4
+app.on_wheel(_Ev())
+check(scrolled[-1] == (target, -1), "Linux wheel buttons (4 / 5) work too")
+app.winfo_containing = lambda x, y: None
+n0 = len(scrolled)
+app.on_wheel(_Ev())
+check(len(scrolled) == n0, "outside any scrollable area the wheel does nothing")
+src = open(os.path.join(ROOT, "tools", "adaptive_ai_gui.py"), encoding="utf-8").read()
+check(src.index('bar.pack(side="bottom"') < src.index("self.nb.pack("), "the Save / Reload bar is packed before the tabs, at the bottom")
+
 # closing with unsaved changes offers to save
 app.vars[("Balance", "strength")].set(0.5)
 app.on_close()

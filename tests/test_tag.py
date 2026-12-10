@@ -32,6 +32,7 @@ W, D = 32768, 65536
 def brain(extra="", seed=3):
     b = L.eval("new_brain")(CFG + "\n" + extra, seed, "")
     b.match_start(b, "foe")
+    L.eval("function(b) b.round_t0 = -100000 end")(b)     # well into the round (no switches in its first 5 s)
     return b
 
 
@@ -192,6 +193,7 @@ b = brain("[Tag]\nexplore = 0\nhyper_cancels = off")
 bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=800, sys="addtag"), frames=6)
 check(not any(x & (D | W) for x in bits), "Tag.hyper_cancels = off: not")
 b = brain("[Tag]\nexplore = 0")
+L.eval("function(b) b.round_t0 = nil end")(b)
 run(b, 0, view(), view(pn=1, x=500), team(sys="addtag"), frames=1)
 early = run(b, 100, view(), view(pn=1, x=500), team(sys="addtag"), frames=20)
 bits = run(b, 400, view(), view(pn=1, x=500), team(sys="addtag"), frames=20)
@@ -218,7 +220,7 @@ def match(p2_life, p4_life=1000, extra="", key="aai_tw"):
                  dict(pn=4, name="Mate", **{"def": "chars/mate/mate.def"}, ai=6, posX=900, life=p4_life, standby=True)])
     e.G.RS = 2
     n = 0
-    for i in range(240):
+    for i in range(600):                              # no switches in a round's first 5 s
         e.step(1)
         n += 1 if e.maps(2).get(key) and (key == "aai_tw" or e.maps(2).get("aai_bk")) else 0
     return n, e
@@ -246,6 +248,30 @@ finally:
     os.chdir(cwd)
     shutil.rmtree(ik, ignore_errors=True)
 check(n_auto >= 2 and n_van >= 2, "Tag.system = auto finds addtag in save/config.ini's States (and Ikemen's own without it)")
+
+# addtag benches partners in its own states (190190-190199), not with Ikemen's standby (v3.19.2)
+def addtag_match(p4_state, frames=600):
+    e = Env("[Tag]\nsystem = addtag")
+    e.set_slots([dict(pn=1, name="Rusher", **{"def": "chars/rusher/rusher.def"}, ai=0, posX=100),
+                 dict(pn=2, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, posX=600, life=200),
+                 dict(pn=4, name="Mate", **{"def": "chars/mate/mate.def"}, ai=6, posX=900, life=1000, stateNo=p4_state,
+                      ctrl=False)])
+    e.G.RS = 2
+    lead, bench = 0, 0
+    for i in range(frames):
+        e.step(1)
+        m2, m4 = e.maps(2), e.maps(4)
+        lead += 1 if m2.get("aai_td") and m2.get("aai_bk") else 0
+        bench += 1 if any(m4.get(k) for k in ("aai_a", "aai_b", "aai_c", "aai_x", "aai_y", "aai_z", "aai_td", "aai_tw",
+                                               "aai_fw", "aai_bk", "aai_u", "aai_d")) else 0
+    return lead, bench
+
+
+lead, bench = addtag_match(190192)
+check(lead >= 2 and bench == 0, "addtag: a partner waiting in 190192 is on the bench - it presses nothing, and the "
+      "leader switches to it (%d / %d)" % (lead, bench))
+lead, bench = addtag_match(190190)
+check(lead == 0 and bench == 0, "a partner still leaving (190190) is not ready: no switch to it, and it presses nothing")
 
 # a real switch in the stub: P2 goes out, P4 (also low) comes in and must not switch straight back
 e = Env()
