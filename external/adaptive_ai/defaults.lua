@@ -241,6 +241,14 @@ return {
 		refill_below = 0.4,
 		mode_chance = 0.5,
 	},
+	tag = {
+		mode = "on",
+		low_life = 0.3,
+		hurt_life = 0.6,
+		openings = "on",
+		explore = 0.15,
+		judge_seconds = 5,
+	},
 	teach = {
 		mode = "auto",
 		weight = 0.75,

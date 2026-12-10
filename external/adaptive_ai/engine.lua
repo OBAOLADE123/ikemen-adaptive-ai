@@ -25,6 +25,7 @@ local MAPS = {
 	{ "aai_u", BIT.U }, { "aai_d", BIT.D }, { "aai_bk", BIT.B }, { "aai_fw", BIT.F },
 	{ "aai_a", BIT.a }, { "aai_b", BIT.b }, { "aai_c", BIT.c }, { "aai_x", BIT.x },
 	{ "aai_y", BIT.y }, { "aai_z", BIT.z }, { "aai_s", BIT.s },
+	{ "aai_tw", BIT.w }, { "aai_td", BIT.d },  -- tag: data/adaptive_ai_tag.zss turns these into the w / d buttons
 }
 
 local function truthy(v) return v == true or v == 1 or v == "1" or v == "true" end
@@ -159,6 +160,7 @@ local function snap()
 		canRecover = safe(canRecover) or false, guardflag = type(gf) == "string" and gf or "",
 		posX = safe(posX) or 0, pn = safe(playerNo) or 0,
 		autoguard = truthy(safe(isAsserted, "autoguard")),
+		dizzy = truthy(safe(dizzy)), redLife = safe(redLife),
 	}
 end
 
@@ -537,6 +539,50 @@ function E.release_all()
 	end
 end
 
+-- ------------------------------------------------------------------ tag teams
+-- Everyone on each side: who is out, who waits on the bench, how much life each has. Read at most once a frame.
+-- Leaves the redirect on player(pn) for the caller.
+function E.teams(pn)
+	if E.teams_t ~= E.tick then
+		local sides = { {}, {} }
+		for q = 1, MAX_SLOTS do
+			if player(q) and not isHelper() then
+				local sd = safe(teamSide) or ((q % 2 == 1) and 1 or 2)
+				if sides[sd] then
+					local lm = math.max(1, safe(lifeMax) or 1)
+					sides[sd][#sides[sd] + 1] = { pn = q, life = safe(life) or 0, lifeMax = lm, standby = standby() == true,
+						alive = alive() ~= false, red = safe(redLife) }
+				end
+			end
+		end
+		E.teams_t, E.teams_v = E.tick, sides
+	end
+	player(pn)
+	return E.teams_v
+end
+
+-- what a leader's brain needs to decide a tag: its partners on the bench and both teams' life
+function E.team_view(pn, sidenum)
+	local sides = E.teams(pn)
+	local mine, theirs = sides[sidenum] or {}, sides[3 - sidenum] or {}
+	local v = { mates = {}, waiting = 0, life = 0, opp_life = 0, ko = 0, opp_ko = 0, order = {}, self_standby = false }
+	for _, m in ipairs(mine) do
+		if m.pn == pn then v.self_standby = m.standby end
+		v.life = v.life + math.max(0, m.life)
+		if not m.alive or m.life <= 0 then v.ko = v.ko + 1 end
+		v.order[#v.order + 1] = m.pn
+		if m.pn ~= pn then
+			v.mates[#v.mates + 1] = m
+			if m.standby and m.alive and m.life > 0 then v.waiting = v.waiting + 1 end
+		end
+	end
+	for _, m in ipairs(theirs) do
+		v.opp_life = v.opp_life + math.max(0, m.life)
+		if not m.alive or m.life <= 0 then v.opp_ko = v.opp_ko + 1 end
+	end
+	return v
+end
+
 -- nearest enemy that is actually fighting (skips benched tag partners / turns reserves / the KO'd)
 local function find_enemy(pn)
 	for i = 0, 3 do
@@ -760,6 +806,10 @@ function E.step()
 				end
 				if rs < 2 then sl.fought, sl.said_open = false, false end
 
+				-- a tag decision is judged a few seconds later, also while its maker sits on the bench
+				if sl.brain and sl.brain.tag_pend and #sl.brain.tag_pend > 0 then
+					sl.brain:tag_settle(E.tick, E.team_view(pn, sidenum), rs)
+				end
 				local eidx = active and find_enemy(pn) or nil
 				if not active or eidx == nil then
 					player(pn)
@@ -814,6 +864,9 @@ function E.step()
 						end
 						local obs = { t = E.tick, roundState = rs, dist = dist, disty = disty, me = me, opp = opp,
 							timeLeft = E.time_left, autoguard = E.ag_opt }
+						if br.c.tag and br.c.tag.mode ~= "off" and br.c.tag.mode ~= 0 then
+							obs.team = E.team_view(pn, sidenum)
+						end
 						if kind ~= "ai" then
 							if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end -- was AI-controlled until now
 							br:tick_observer(obs)

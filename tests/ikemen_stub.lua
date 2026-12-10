@@ -44,7 +44,7 @@ function p2BodyDistX() return STATE[CUR].dist or 100 end
 function p2BodyDistY() return 0 end
 function hitDefVar(k) return S().guardflag end
 for _, f in ipairs({ "stateNo", "stateType", "moveType", "ctrl", "time", "life", "lifeMax", "power", "powerMax", "facing",
-  "moveHit", "moveGuarded", "moveContact", "inGuardDist", "canRecover", "posX" }) do
+  "moveHit", "moveGuarded", "moveContact", "inGuardDist", "canRecover", "posX", "dizzy", "redLife" }) do
   _G[f] = function() return S()[f] end
 end
 function backEdgeDist() return S().backEdge end

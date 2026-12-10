@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.17)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.18)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,11 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.18
+Run *Install / update* (or *Update now*) so the new file `data/adaptive_ai_tag.zss` is copied and registered in
+`save/config.ini`, and the `[Tag]` settings are added to `adaptive_ai.cfg`. No rescan.
+If Ikemen GO reports an error in `adaptive_ai_tag.zss`, your build has no tag buttons: reinstall with `--no-tag`.
+
 ### To v3.17
 **Rescan** (the GUI's Roster tab marks every scan as "old scan: rescan"; *Scan* with "only new characters and old scans").
 The new scan reads what moves need from the character's own variables and finds reloads, recharges and transformations.
@@ -251,7 +256,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
+  unsafe zips, offline), `test_tag.py` (27: tag decisions, which button, learning, giving up, stub tag match, installer), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (61),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -294,6 +299,31 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.18 - tag team matches
+Report: in tag team matches the AI played but never tagged in another character, not at low health and not when the
+opponent was stunned.
+* **Why:** Ikemen GO's tag system (`data/tag.zss`) switches partners when the leader's commands `TagShiftFwd` /
+  `TagShiftBack` (the **w** / **d** buttons of `data/common.cmd`) come in. Its own AI switching only runs for characters
+  whose AI level is above 0 - and the adaptive AI switches that off (NoAILevel) so the character's built-in AI keeps
+  quiet. Nobody pressed the tag buttons.
+* **The AI now tags.** A new state file, `data/adaptive_ai_tag.zss`, gives it the w / d buttons (the installer registers
+  it when `data/common.cmd` has `TagShiftFwd`; `--tag` / `--no-tag` override). The leader considers a switch when it has
+  control, is on the ground and not being hit, and a partner waits on the bench:
+  * *low* - its life is below 30% and a partner has clearly more;
+  * *hurt* - below 60% with a lot of red life, which comes back while it rests on the bench;
+  * *opening* - the opponent is dizzy or knocked down: a free switch, and the tag-in attack where the tag system
+    has one.
+  With three or more members it presses the button that reaches the healthiest partner first (w = next, d = previous).
+* **It adapts.** Each decision - tag or stay - is judged 5 seconds later (damage dealt minus damage taken by the whole
+  team, KOs counted, or at the round's end), and the value of tagging vs staying is learned per situation, per character,
+  and kept in its profile. A character whose low-life switches keep going badly learns to fight on, one whose openings
+  pay off tags more; 15% of decisions try the less proven choice so it keeps learning. Where switching never works
+  (pressed, still out) it stops trying for the match, and those failures are not learned as bad switches.
+* Settings: `[Tag]` mode, low_life, hurt_life, openings, explore, judge_seconds.
+* Not verified in Ikemen GO itself (tested against a stub of its Lua API): that the tag system reads buttons asserted by
+  AssertInput (it reads the same command buffer the characters' moves use, so it should); and on tag systems other than
+  Ikemen's own `tag.zss` (for example PotS's active tag) the buttons may differ.
 
 ### v3.17 - reloads, resource recharges and transformations
 From the Discord (MP): Enrico Pucci by 0011 never used the supers that move him up from Whitesnake to C-Moon and Made in

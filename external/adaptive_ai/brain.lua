@@ -310,6 +310,7 @@ end
 
 function B:match_start(oppname)
 	local p, L = self.p, self.c.learning
+	self.tag_dead, self.tag_fail, self.tag_ok, self.tag_want, self.tag_pend = nil, 0, 0, nil, {}
 	self:compute_handicap()
 	self.hist, self.last_use, self.last_whiff, self.last_blocked, self.trail = {}, {}, {}, {}, {}
 	if self:learning_on() then
@@ -1631,6 +1632,131 @@ function B:util_check(o)
 	end
 end
 
+-- ---------------------------------------------------------- tag teams
+-- Situations where switching with a benched partner may pay off. Each has two choices, tag or stay, whose value is
+-- learned per character from what followed (damage dealt minus damage taken over the next few seconds, KOs counted).
+local TAG_PRIOR = { low = 0.2, hurt = 0.08, open = 0.05 }
+
+local function tag_off(c)
+	return not c or c.mode == "off" or c.mode == 0
+end
+
+function B:tag_situation(o)
+	local T, TC = o.team, self.c.tag
+	if not T or T.waiting == 0 or tag_off(TC) then return nil end
+	local me = o.me
+	local r = me.life / math.max(1, me.lifeMax)
+	local best, br = nil, -1
+	for _, m in ipairs(T.mates) do
+		if m.standby and m.alive and m.life > 0 then
+			local pr = m.life / math.max(1, m.lifeMax)
+			if pr > br then best, br = m, pr end
+		end
+	end
+	if not best then return nil end
+	local red = type(me.redLife) == "number" and math.max(0, me.redLife - me.life) / math.max(1, me.lifeMax) or 0
+	local op = o.opp
+	if r < (TC.low_life or 0.3) and br >= r + 0.15 then return "low", best end
+	if r < (TC.hurt_life or 0.6) and red >= 0.15 and br >= r + 0.1 then return "hurt", best end
+	local openings = not (TC.openings == "off" or TC.openings == 0)
+	if openings and (op.dizzy or (op.stateType == "L" and op.moveType == "H")) and br >= math.min(0.5, r - 0.1) then
+		return "open", best
+	end
+	return nil
+end
+
+function B:tag_q(s)
+	local p = self.p
+	local qt = p["tg_" .. s .. "_t"] or TAG_PRIOR[s] or 0
+	local qs = p["tg_" .. s .. "_s"] or 0
+	return qt, qs, p["tg_" .. s .. "_tn"] or 0, p["tg_" .. s .. "_sn"] or 0
+end
+
+-- which tag button reaches the partner soonest: w (TagShiftFwd) goes to the next team member, d (TagShiftBack) to
+-- the one before
+local function tag_dir(order, me_pn, to_pn)
+	local n, mi, ti = #order, nil, nil
+	for i, q in ipairs(order) do
+		if q == me_pn then mi = i end
+		if q == to_pn then ti = i end
+	end
+	if not mi or not ti or n < 3 then return BIT.w end
+	local fwd, back = (ti - mi) % n, (mi - ti) % n
+	return fwd <= back and BIT.w or BIT.d
+end
+
+-- decide (at most every 1.5 s while a situation lasts); returns the bits to press this frame, or nil
+function B:tag_step(o, k)
+	local me = o.me
+	local w = self.tag_want
+	if w then
+		if o.t > w.till then
+			self.tag_want = nil
+			self.tag_fail = (self.tag_fail or 0) + 1
+			if self.tag_fail >= 4 and (self.tag_ok or 0) == 0 then self.tag_dead = true end -- no tag here (not tag mode)
+			for i = #(self.tag_pend or {}), 1, -1 do
+				if self.tag_pend[i].arm == "tag" and self.tag_pend[i].t0 == w.t0 then table.remove(self.tag_pend, i) end
+			end
+			return nil
+		end
+		if me.ctrl and me.stateType ~= "A" and me.moveType ~= "H" then
+			return ((o.t - w.t0) % 4 < 2) and w.bit or 0
+		end
+		return 0                                      -- wait for control instead of starting something else
+	end
+	if self.tag_dead or not me.ctrl or me.stateType == "A" or o.t < (self.tag_next or 0) then return nil end
+	local s, mate = self:tag_situation(o)
+	if not s then return nil end
+	self.tag_next = o.t + 90
+	local qt, qs = self:tag_q(s)
+	local arm
+	if self.rng() < (self.c.tag.explore or 0.15) then arm = self.rng() < 0.5 and "tag" or "stay"
+	else arm = qt >= qs and "tag" or "stay" end
+	local T = o.team
+	self.tag_pend = self.tag_pend or {}
+	if #self.tag_pend < 8 then
+		self.tag_pend[#self.tag_pend + 1] = { s = s, arm = arm, t0 = o.t, life = T.life, opp_life = T.opp_life, ko = T.ko,
+			opp_ko = T.opp_ko }
+	end
+	self.tag_last = { s = s, arm = arm, t = o.t }
+	if arm == "tag" then
+		self.exec = nil
+		self.tag_want = { t0 = o.t, till = o.t + 45, bit = tag_dir(T.order, me.pn, mate.pn) }
+		return self.tag_want.bit
+	end
+	return nil
+end
+
+-- judge earlier decisions (called by the engine every frame while some are waiting, benched or not)
+function B:tag_settle(t, v, rs)
+	local keep = {}
+	local judge = 60 * (self.c.tag and self.c.tag.judge_seconds or 5)
+	for _, r in ipairs(self.tag_pend or {}) do
+		if r.arm == "tag" and not r.tagged and v.self_standby then
+			r.tagged = true
+			self.tag_ok = (self.tag_ok or 0) + 1
+			self.tag_fail = 0
+		end
+		if rs >= 3 or t - r.t0 >= judge then
+			if (r.arm == "stay" or r.tagged) and self:learning_on() then
+				local reward = ((r.opp_life - v.opp_life) - (r.life - v.life)) / 1000
+					+ 0.3 * ((v.opp_ko - r.opp_ko) - (v.ko - r.ko))
+				reward = math.max(-1, math.min(1, reward))
+				local key = "tg_" .. r.s .. "_" .. (r.arm == "tag" and "t" or "s")
+				local n = self.p[key .. "n"] or 0
+				local q = self.p[key] or (r.arm == "tag" and TAG_PRIOR[r.s] or 0)
+				local a = math.max(0.15, 1 / (n + 1))
+				self.p[key] = q + a * (reward - q)
+				self.p[key .. "n"] = n + 1
+				self.dirty = true
+			end
+		else
+			keep[#keep + 1] = r
+		end
+	end
+	self.tag_pend = keep
+end
+
 function B:tick(o)
 	local bits, rec = self:tick_core(o)
 	local me = o.me
@@ -1661,6 +1787,8 @@ function B:tick_core(o)
 	end
 	local me = o.me
 	self.now = o.t
+	if self.tag_seen and o.t - self.tag_seen > 5 then self.tag_want = nil end   -- was on the bench since: the tag worked
+	self.tag_seen = o.t
 	local k = self:context(o)
 	self:observe(o, k)
 	self:model_sample(o, k)
@@ -1712,6 +1840,10 @@ function B:tick_core(o)
 	end
 
 	if self.exec then return self:run_exec(), recover end
+	if o.team then
+		local tb = self:tag_step(o, k)
+		if tb then return tb, recover end
+	end
 	self:util_check(o)
 	if me.ctrl and o.t >= self.next_t and k.st > 0 and not self.util_wait then
 		local u = self:pick_util(o, k)

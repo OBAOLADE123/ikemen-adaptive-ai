@@ -16,11 +16,12 @@ import sys
 
 PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ZSS = "data/adaptive_ai.zss"
+TAG_ZSS = "data/adaptive_ai_tag.zss"           # the tag buttons w / d (Ikemen GO builds with tag mode)
 NATIVE_ZSS = "data/adaptive_ai_native.zss"   # silences characters' built-in AI (needs a recent Ikemen GO build)
 CORE = [
     "external/adaptive_ai/util.lua", "external/adaptive_ai/defaults.lua", "external/adaptive_ai/movelist.lua",
     "external/adaptive_ai/persist.lua", "external/adaptive_ai/scan.lua", "external/adaptive_ai/teach.lua",
-    "external/adaptive_ai/brain.lua", "external/adaptive_ai/engine.lua", "external/mods/adaptive_ai.lua", ZSS, NATIVE_ZSS,
+    "external/adaptive_ai/brain.lua", "external/adaptive_ai/engine.lua", "external/mods/adaptive_ai.lua", ZSS, NATIVE_ZSS, TAG_ZSS,
 ]
 TOOLS = [
     "adaptive_ai.default.cfg", "tools/aai_cfg.py", "tools/aai_movelist.py", "tools/aai_scan.py", "tools/adaptive_ai_gui.py",
@@ -56,7 +57,17 @@ def patch_config(path, add, zss=ZSS, backup=True):
     return "Could not find a 'States =' line under [Common] in %s. Add '%s' to it by hand." % (path, zss)
 
 
-def install(dest, scan=False, native_flags=True):
+def has_tag_mode(dest):
+    """Ikemen GO's tag system switches partners on the TagShiftFwd / TagShiftBack commands of data/common.cmd (the w
+    and d buttons). Builds without them would reject the tag file, so it is only registered where they exist."""
+    try:
+        txt = open(os.path.join(dest, "data", "common.cmd"), encoding="utf-8", errors="replace").read()
+    except OSError:
+        return False
+    return bool(re.search(r'name\s*=\s*"TagShiftFwd"', txt, re.I))
+
+
+def install(dest, scan=False, native_flags=True, tag=None):
     dest = os.path.abspath(dest)
     if not os.path.isdir(os.path.join(dest, "external")):
         sys.exit("'%s' does not look like an Ikemen GO folder (no 'external' directory)." % dest)
@@ -88,6 +99,14 @@ def install(dest, scan=False, native_flags=True):
             print("  If Ikemen GO reports an error in that file, your build is older: run this again with --no-native-flags.")
         else:
             print("Left out", NATIVE_ZSS, "(--no-native-flags): characters' built-in AI keeps running next to Adaptive AI.")
+        use_tag = has_tag_mode(dest) if tag is None else tag
+        err3 = patch_config(ini, use_tag, TAG_ZSS, backup=False)
+        if err3:
+            print("WARNING:", err3)
+        elif use_tag:
+            print("Registered", TAG_ZSS, "(lets the AI switch partners in tag team matches).")
+        else:
+            print("Left out", TAG_ZSS, "(this Ikemen GO has no TagShiftFwd command in data/common.cmd; --tag adds it anyway).")
     if scan:
         import aai_scan
         print("Scanning characters (reads their files, changes nothing)...")
@@ -102,6 +121,7 @@ def uninstall(dest):
     dest = os.path.abspath(dest)
     err = patch_config(os.path.join(dest, "save", "config.ini"), False)
     patch_config(os.path.join(dest, "save", "config.ini"), False, NATIVE_ZSS, backup=False)
+    patch_config(os.path.join(dest, "save", "config.ini"), False, TAG_ZSS, backup=False)
     for rel in CORE + TOOLS[:1]:
         p = os.path.join(dest, rel)
         if os.path.exists(p):
@@ -118,5 +138,9 @@ if __name__ == "__main__":
     ap.add_argument("--scan", action="store_true", help="also scan every character in chars/ (recommended)")
     ap.add_argument("--no-native-flags", action="store_true",
                     help="do not register data/adaptive_ai_native.zss (for Ikemen builds without NoAILevel/NoAICheat)")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--tag", dest="tag", action="store_true", default=None, help="register the tag buttons file even "
+                   "if data/common.cmd has no TagShiftFwd command")
+    g.add_argument("--no-tag", dest="tag", action="store_false", help="never register the tag buttons file")
     a = ap.parse_args()
-    uninstall(a.ikemen_dir) if a.uninstall else install(a.ikemen_dir, a.scan, not a.no_native_flags)
+    uninstall(a.ikemen_dir) if a.uninstall else install(a.ikemen_dir, a.scan, not a.no_native_flags, a.tag)

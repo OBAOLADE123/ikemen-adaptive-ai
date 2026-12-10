@@ -1,0 +1,15 @@
+# Adaptive AI - tag buttons (listed in [Common] States of save/config.ini when your Ikemen GO has tag mode;
+# tools/install.py decides). Ikemen GO's tag system (data/tag.zss) switches partners on the commands TagShiftFwd (w)
+# and TagShiftBack (d) of data/common.cmd. With the characters' built-in AI switched off (NoAILevel), Ikemen's own
+# random AI switching does not run either, so the adaptive AI presses these buttons when it decides to tag.
+
+[StateDef -4]
+
+ignoreHitPause if !isHelper && map(aai_on) = 1 {
+	if map(aai_tw) = 1 {
+		assertInput{flag: w}
+	}
+	if map(aai_td) = 1 {
+		assertInput{flag: d}
+	}
+}
