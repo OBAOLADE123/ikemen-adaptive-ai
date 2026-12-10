@@ -5,7 +5,6 @@
 #  * tag cancel / hyper cancel: for one frame the AI asks for a switch out of an attack / a super that hit; this takes
 #    half a bar / a bar and gives control, so tag.zss lets the switch through (the partner then opens with an attack /
 #    a super).
-#  * assists: a partner waiting on the bench is brought in (TagIn), plays one attack, and goes back (TagOut).
 # The ideas for these come from tag systems such as BurningSoul's addtag.
 # If Ikemen GO reports an error in this file, reinstall with --no-tag (the rest of the AI keeps working).
 
@@ -26,15 +25,4 @@ ignoreHitPause if !isHelper && map(aai_on) = 1 {
 		powerAdd{value: -1000}
 		ctrlSet{value: 1}
 	}
-}
-
-# assist: called in from the bench (the engine sets the map on the partner for a moment)
-ignoreHitPause if !isHelper && map(aai_assist) = 1 && standby && alive && roundState = 2 {
-	tagIn{stateno: const(StateTagEnteringScreen); ctrl: 0}
-	mapSet{map: "aai_assist"; value: 0}
-}
-# and back to the bench after its attack
-ignoreHitPause if !isHelper && map(aai_assist_out) = 1 && !standby && alive && roundState = 2 && moveType != H {
-	tagOut{stateno: const(StateTagLeavingScreen)}
-	mapSet{map: "aai_assist_out"; value: 0}
 }

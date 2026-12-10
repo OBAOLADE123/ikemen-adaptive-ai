@@ -241,6 +241,11 @@ return {
 		refill_below = 0.4,
 		mode_chance = 0.5,
 	},
+	prompts = {
+		mode = "on",
+		wait_frames = 75,
+		explore = 0.2,
+	},
 	tag = {
 		mode = "on",
 		cooldown = 8,
@@ -249,7 +254,6 @@ return {
 		openings = "on",
 		tag_cancels = "on",
 		hyper_cancels = "on",
-		assists = "on",
 		explore = 0.15,
 		judge_seconds = 5,
 	},

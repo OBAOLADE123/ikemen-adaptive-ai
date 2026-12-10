@@ -541,8 +541,7 @@ function E.release_all()
 end
 
 -- ------------------------------------------------------------------ tag teams
--- Who is off the field: Ikemen GO's tag mode benches the partners with TagOut (standby). The adaptive AI's own assists
--- (data/adaptive_ai_tag.zss) bring a partner in with TagIn and send it back with TagOut, so standby covers them too.
+-- Who is off the field: Ikemen GO's tag mode benches the partners with TagOut (standby).
 local function bench_state()
 	if standby() then return true, true end
 	return false, false
@@ -581,22 +580,10 @@ function E.teams(pn)
 end
 
 -- ------------------------------------------------------------------ the adaptive AI's own tag moves
--- Assists: the leader's brain asks for a partner; data/adaptive_ai_tag.zss brings it in (TagIn, map aai_assist), it is
--- played like any fighter for one attack, then goes back to the bench (TagOut, map aai_assist_out).
 -- Tag / hyper cancels: the partner coming in is told to open with an attack / a super.
-E.assist, E.side_entry = {}, {}
-local ASSIST_MAX = 150        -- frames on the field at most
+E.side_entry = {}
 
 function E.tag_requests(br, pn, sidenum)
-	local r = br.assist_req
-	if r then
-		br.assist_req = nil
-		if not E.assist[r.pn] and player(r.pn) and standby() and alive() then
-			mapSet("aai_assist", 1)
-			E.assist[r.pn] = { phase = "call", t = E.tick, from = pn }
-		end
-		player(pn)
-	end
 	if br.tag_entry_req then
 		E.side_entry[sidenum] = { kind = br.tag_entry_req, t = E.tick, from = pn }
 		br.tag_entry_req = nil
@@ -607,47 +594,13 @@ function E.tag_requests(br, pn, sidenum)
 	end
 end
 
--- runs on the partner's own redirect, every frame while it is called in / out / on its way back
-function E.assist_step(pn, sl, rs)
-	local a = E.assist[pn]
-	local sb = standby()
-	if rs ~= 2 or not alive() then
-		mapSet("aai_assist", 0) mapSet("aai_assist_out", 0)
-		E.assist[pn] = nil
-		return
-	end
-	if a.phase == "call" then
-		if not sb then
-			a.phase, a.t_in = "in", E.tick
-			mapSet("aai_assist", 0)
-		elseif E.tick - a.t > 20 then           -- the system did not let it in
-			mapSet("aai_assist", 0)
-			E.assist[pn] = nil
-		end
-	elseif a.phase == "in" then
-		local br = sl.brain
-		local attacked = br and br.last_begin_t and br.last_begin_t > a.t_in
-		local done = attacked and not br.exec and (safe(ctrl) == true) and E.tick - br.last_begin_t > 15
-		if E.tick - a.t_in > ASSIST_MAX or done or (safe(moveType) == "H" and E.tick - a.t_in > 20) then
-			if safe(moveType) ~= "H" then
-				a.phase, a.t_out = "out", E.tick
-				mapSet("aai_assist_out", 1)
-			end
-		end
-	elseif a.phase == "out" then
-		if sb or E.tick - a.t_out > 120 then
-			mapSet("aai_assist_out", 0)
-			E.assist[pn] = nil
-		end
-	end
-end
-
 -- what a leader's brain needs to decide a tag: its partners on the bench and both teams' life
 function E.team_view(pn, sidenum)
 	local sides = E.teams(pn)
 	local mine, theirs = sides[sidenum] or {}, sides[3 - sidenum] or {}
 	local v = { mates = {}, waiting = 0, life = 0, opp_life = 0, ko = 0, opp_ko = 0, order = {}, self_standby = false,
-		since_switch = E.tick - ((E.side_switch_t or {})[sidenum] or -100000) }
+		since_switch = E.tick - ((E.side_switch_t or {})[sidenum] or -100000),
+		opp_since_switch = E.tick - ((E.side_switch_t or {})[3 - sidenum] or -100000) }
 	v.out = 0
 	for _, m in ipairs(mine) do
 		if m.pn == pn then v.self_standby = m.benched end
@@ -698,7 +651,7 @@ function E.finish_match()
 	save_all()
 	E.drain()
 	E.profiles, E.scans, E.loads, E.load_job, E.idc, E.legacy_of, E.defname, E.rand_skill = {}, {}, {}, nil, {}, {}, {}, nil
-	E.assist, E.side_entry = {}, {}
+	E.side_entry = {}
 	for _, sl in pairs(E.slots) do
 		sl.brain, sl.matched, sl.round_done, sl.fought, sl.idkey, sl.sig, sl.why, sl.native = nil, false, false, false, nil, nil, nil, nil
 	end
@@ -891,7 +844,6 @@ function E.step()
 				end
 				if rs < 2 then sl.fought, sl.said_open = false, false end
 
-				if E.assist[pn] then player(pn) E.assist_step(pn, sl, rs) player(pn) end
 				-- a tag decision is judged a few seconds later, also while its maker sits on the bench
 				if sl.brain and sl.brain.tag_pend and #sl.brain.tag_pend > 0 then
 					sl.brain:tag_settle(E.tick, E.team_view(pn, sidenum), rs)
@@ -953,7 +905,6 @@ function E.step()
 							timeLeft = E.time_left, autoguard = E.ag_opt }
 						if br.c.tag and br.c.tag.mode ~= "off" and br.c.tag.mode ~= 0 then
 							obs.team = E.team_view(pn, sidenum)
-							obs.team.assisting = E.assist[pn] ~= nil
 							-- just came in through a tag / hyper cancel: open with an attack / a super
 							local en = E.side_entry[sidenum]
 							if en and en.from ~= pn and E.tick - en.t < 150 then obs.entry = en.kind end

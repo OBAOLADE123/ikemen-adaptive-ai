@@ -1639,10 +1639,12 @@ end
 --   low / hurt / open   switch out (Ikemen GO's tag.zss, buttons w / d)
 --   cancel              switch in the middle of a combo that hits; the partner comes in attacking (1/2 bar)
 --   dhc                 hyper cancel: switch out of a super that hits; the partner comes in with a super (1 bar)
---   assist / assist_hit call the partner in for one attack, in neutral or while a hit lands; it goes back out after
--- Tag cancels, hyper cancels and assists are the adaptive AI's own (data/adaptive_ai_tag.zss), on top of Ikemen's tag
--- mode; the ideas come from tag systems such as BurningSoul's addtag.
-local TAG_PRIOR = { low = 0.2, hurt = 0.08, open = 0.05, cancel = 0.06, dhc = 0.1, assist = 0.03, assist_hit = 0.06 }
+-- Tag cancels and hyper cancels are the adaptive AI's own (data/adaptive_ai_tag.zss), on top of Ikemen's tag mode; the
+-- ideas come from tag systems such as BurningSoul's addtag. (Assists were tried in v3.19.3 - bringing a partner in
+-- with TagIn for one attack - and removed in v3.19.4: Ikemen's tag.zss took the called partner for the new leader and
+-- could leave both sides with nobody on the field.)
+-- A tag cancel starts neutral (a tie stays), so only exploration and what it learns make it switch out of combos.
+local TAG_PRIOR = { low = 0.2, hurt = 0.08, open = 0.05, cancel = 0, dhc = 0.1 }
 
 local function tag_off(c)
 	return not c or c.mode == "off" or c.mode == 0
@@ -1673,7 +1675,7 @@ function B:tag_best_mate(o)
 	return best, br
 end
 
--- neutral situations (control, on the ground): switch out, or call an assist
+-- neutral situations (control, on the ground): switch out
 function B:tag_situation(o)
 	local T, TC = o.team, self.c.tag
 	if not T or T.waiting == 0 or tag_off(TC) then return nil end
@@ -1689,13 +1691,10 @@ function B:tag_situation(o)
 	if on(TC.openings) and (op.dizzy or (op.stateType == "L" and op.moveType == "H")) and r < 0.9 and br >= r + 0.05 then
 		return "open", best
 	end
-	if on(TC.assists) and op.moveType ~= "A" and math.abs(o.dist) >= 40 and math.abs(o.dist) <= 260 then
-		return "assist", best
-	end
 	return nil
 end
 
--- during our own attack that hits: tag-cancel into the partner, hyper-cancel a super, or an assist
+-- during our own attack that hits: tag-cancel into the partner, or hyper-cancel a super
 function B:tag_combo_situation(o)
 	local T, TC = o.team, self.c.tag
 	if not T or T.waiting == 0 or tag_off(TC) then return nil end
@@ -1710,7 +1709,6 @@ function B:tag_combo_situation(o)
 	end
 	local r = me.life / math.max(1, me.lifeMax)
 	if on(TC.tag_cancels) and me.power >= 500 and br >= math.min(0.5, r) then return "cancel", best end
-	if on(TC.assists) then return "assist_hit", best end
 	return nil
 end
 
@@ -1760,7 +1758,6 @@ function B:tag_step(o, k)
 		return w.hold + ((dt < 2 or (dt >= 20 and dt < 22)) and w.bit or 0)
 	end
 	if me.moveType == "H" or me.stateType == "L" or o.t < (self.tag_next or 0) then return nil end
-	if o.team.assisting then return nil end        -- in for an assist: it attacks and goes back, nothing else
 	local s, mate
 	if me.moveType == "A" then
 		s, mate = self:tag_combo_situation(o)
@@ -1771,12 +1768,13 @@ function B:tag_step(o, k)
 	-- the whole team waits after any switch (the partner that just came in does not switch straight back out)
 	local since = o.team.since_switch or 1e9
 	local cool = 60 * (self.c.tag.cooldown or 8)
-	if s ~= "assist" and s ~= "assist_hit" and since < cool then return nil end
-	if s ~= "assist" and s ~= "assist_hit" and o.t - (self.round_t0 or o.t) < 300 then return nil end -- not in the first 5 s
-	if (s == "assist" or s == "assist_hit") and since < 120 then return nil end
-	if (s == "assist" or s == "assist_hit") and o.t - (self.assist_t or -1e9) < 300 then return nil end
-	if s == "assist" and o.t - (self.round_t0 or o.t) < 330 then return nil end      -- not in a round's first 5 s
-	self.tag_next = o.t + (s == "assist" and 45 or (s == "assist_hit" or s == "cancel" or s == "dhc") and 20 or 90)
+	if since < cool then return nil end
+	if o.t - (self.round_t0 or o.t) < 300 then return nil end -- not in a round's first 5 s
+	-- never right after the other side switched: two switches at once can leave both incoming partners waiting off
+	-- screen for each other
+	if (o.team.opp_since_switch or 1e9) < 120 then return nil end
+	-- a combo situation comes up on every hit: once decided (either way), the next such decision waits 4 s
+	self.tag_next = o.t + ((s == "cancel" or s == "dhc") and 240 or 90)
 	local qt, qs = self:tag_q(s)
 	local arm
 	if self.rng() < (self.c.tag.explore or 0.15) then arm = self.rng() < 0.5 and "tag" or "stay"
@@ -1784,17 +1782,10 @@ function B:tag_step(o, k)
 	local T = o.team
 	if #self.tag_pend < 8 then
 		self.tag_pend[#self.tag_pend + 1] = { s = s, arm = arm, t0 = o.t, life = T.life, opp_life = T.opp_life, ko = T.ko,
-			opp_ko = T.opp_ko, assist = (s == "assist" or s == "assist_hit") }
+			opp_ko = T.opp_ko }
 	end
 	self.tag_last = { s = s, arm = arm, t = o.t }
 	if arm ~= "tag" then return nil end
-	local assist = s == "assist" or s == "assist_hit"
-	if assist then
-		-- the engine calls the partner in (adaptive_ai_tag.zss: TagIn, it attacks, TagOut); no buttons on the leader
-		self.assist_t = o.t
-		self.assist_req = { pn = mate.pn, t = o.t }
-		return nil
-	end
 	local bit, hold, pulse = self:tag_buttons(s, o, mate)
 	self.exec = nil
 	self.tag_next = o.t + cool
@@ -1834,12 +1825,7 @@ function B:tag_settle(t, v, rs)
 	local w = self.tag_want
 	for _, r in ipairs(self.tag_pend or {}) do
 		if r.arm == "tag" and not r.tagged then
-			local happened = false
-			if r.assist then
-				for _, m in ipairs(v.mates) do if not m.standby and m.alive then happened = true end end
-			else
-				happened = v.self_standby
-			end
+			local happened = v.self_standby
 			if happened then
 				r.tagged = true
 				self.tag_ok[r.s] = (self.tag_ok[r.s] or 0) + 1
@@ -1848,7 +1834,7 @@ function B:tag_settle(t, v, rs)
 			end
 		end
 		-- a switch after which nobody of the team is on the field: the tag system and the AI disagree about something
-		if r.tagged and not r.assist and rs == 2 and (v.out or 1) == 0 then r.empty = (r.empty or 0) + 1 end
+		if r.tagged and rs == 2 and (v.out or 1) == 0 then r.empty = (r.empty or 0) + 1 end
 		if rs >= 3 or t - r.t0 >= judge then
 			if r.empty and r.empty > 120 then
 				self.tag_empty = (self.tag_empty or 0) + 1
@@ -1881,6 +1867,82 @@ function B:tag_settle(t, v, rs)
 		end
 	end
 	self.tag_pend = keep
+end
+
+-- ---------------------------------------------------------- prompts (Riddler's riddles and the like)
+-- Some characters put their opponent into a state of their own and wait for it to answer with buttons: Riddler's riddle
+-- hyper cages the opponent and shows two answers, up / down moves the cursor and any attack button answers. A CPU that
+-- just waits never answers, and the round runs out. So: no control, not being hit, not lying down, and the same state
+-- for a while -> answer. Which way of answering works is learned per character from what follows (freed unharmed:
+-- good; dizzied or hit: bad).
+local PROMPT_OPTS = { "confirm", "up_confirm", "down_confirm", "mash" }
+local PROMPT_INPUT = {
+	confirm = function(dt) return dt < 2 and BIT.a or 0 end,
+	up_confirm = function(dt) return (dt < 2 and BIT.U) or ((dt >= 8 and dt < 10) and BIT.a) or 0 end,
+	down_confirm = function(dt) return (dt < 2 and BIT.D) or ((dt >= 8 and dt < 10) and BIT.a) or 0 end,
+	mash = function(dt)                -- struggle-type prompts: alternate directions and buttons
+		local ph = dt % 12
+		return (ph < 2 and (BIT.B + BIT.a)) or ((ph >= 6 and ph < 8) and (BIT.F + BIT.x)) or 0
+	end,
+}
+
+local function prompt_off(c)
+	return not c or c.mode == "off" or c.mode == 0
+end
+
+function B:prompt_judge(o)
+	local j = self.pr_judge
+	if not j then return end
+	local me = o.me
+	if me.dizzy or me.stateNo == 5300 or me.moveType == "H" or me.life < j.life then j.bad = true end
+	if o.t - j.t >= 45 or o.roundState ~= 2 then
+		self.pr_judge = nil
+		if self:learning_on() then
+			local key = "pr_" .. j.opt
+			local n = self.p[key .. "n"] or 0
+			local q = self.p[key] or 0
+			local a = math.max(0.2, 1 / (n + 1))
+			self.p[key] = q + a * ((j.bad and -1 or 1) - q)
+			self.p[key .. "n"] = n + 1
+			self.dirty = true
+		end
+	end
+end
+
+function B:prompt_step(o)
+	local PC, me = self.c.prompts, o.me
+	self:prompt_judge(o)
+	if prompt_off(PC) or o.roundState ~= 2 then self.pr_st, self.pr_try = nil, nil return nil end
+	local stuck = not me.ctrl and me.moveType ~= "H" and me.stateType ~= "L" and me.moveType ~= "A"
+	if not stuck or me.stateNo ~= self.pr_st then
+		if self.pr_try then                       -- left the prompt state: judge what follows
+			self.pr_judge = { opt = self.pr_try.opt, t = o.t, life = me.life }
+		end
+		self.pr_try, self.pr_last_try = nil, nil
+		self.pr_st, self.pr_t0 = stuck and me.stateNo or nil, o.t
+		return nil
+	end
+	if o.t - (self.pr_t0 or o.t) < (PC.wait_frames or 75) then return nil end
+	local tr = self.pr_try
+	if tr and o.t - tr.t > 45 then                -- no change: try another way
+		tr = nil
+	end
+	if not tr then
+		local best, bq = nil, -1e9
+		if self.rng() < (PC.explore or 0.2) then
+			best = PROMPT_OPTS[1 + math.floor(self.rng() * #PROMPT_OPTS) % #PROMPT_OPTS]
+		else
+			for i, opt in ipairs(PROMPT_OPTS) do
+				local q = (self.p["pr_" .. opt] or 0) - 0.01 * i      -- unknown: the plain answer first
+				if self.pr_last_try == opt then q = q - 0.5 end       -- just tried that and nothing happened
+				if q > bq then best, bq = opt, q end
+			end
+		end
+		tr = { opt = best, t = o.t }
+		self.pr_try, self.pr_last_try = tr, best
+		self.exec = nil
+	end
+	return PROMPT_INPUT[tr.opt](o.t - tr.t)
 end
 
 function B:tick(o)
@@ -1939,6 +2001,8 @@ function B:tick_core(o)
 		local tb = self:tag_step(o, k)
 		if tb then return tb, recover end
 	end
+	local pb = self:prompt_step(o)
+	if pb then return pb, recover end
 	if me.moveType == "H" or me.stateType == "L" then
 		self.exec = nil
 		return self:breaker(o), recover

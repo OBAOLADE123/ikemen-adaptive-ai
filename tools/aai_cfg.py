@@ -11,7 +11,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPECIAL = ("char:", "opponent:", "side:", "profile:", "skill:", "behavior:", "hints:")
 OBSOLETE = ("speech",)   # removed features: dropped from old configs, never shown
-OBSOLETE_KEYS = {("tag", "system")}   # single settings that no longer exist (Tag.system went with addtag in v3.19.3)
+OBSOLETE_KEYS = {("tag", "system"), ("tag", "assists")}   # settings that no longer exist (addtag v3.19.3, assists v3.19.4)
 SECTION_RE = re.compile(r"^\[(.+?)\]\s*$")
 KEY_RE = re.compile(r"^([A-Za-z0-9_.]+)\s*=\s*(.*?)\s*$")
 
@@ -163,6 +163,56 @@ def write_settings(values, overrides=None, path=None):
 OLD_DEFAULTS = {("breaker", "min_hits"): "4", ("breaker", "chance"): "0.5", ("breaker", "hold_frames"): "10"}
 
 
+REFRESH_COMMENTS = ("tag",)
+
+
+def _comment_blocks(lines):
+    """{(section, key): [comment lines right above it]}"""
+    out, sect, block = {}, None, []
+    for ln in lines:
+        st = ln.strip()
+        m = SECTION_RE.match(st)
+        if m:
+            sect, block = m.group(1).lower(), []
+            continue
+        if st.startswith(";"):
+            block.append(ln)
+            continue
+        mk = KEY_RE.match(st)
+        if mk and sect:
+            out[(sect, mk.group(1).lower())] = block
+        block = []
+    return out
+
+
+def _refresh_comments(lines, default_path, sections):
+    with open(default_path, encoding="utf-8") as f:
+        want = _comment_blocks(f.read().split("\n"))
+    out, sect, block, changed = [], None, [], set()
+    for ln in lines:
+        st = ln.strip()
+        m = SECTION_RE.match(st)
+        if m:
+            out += block
+            sect, block = m.group(1).lower(), []
+            out.append(ln)
+            continue
+        if st.startswith(";"):
+            block.append(ln)
+            continue
+        mk = KEY_RE.match(st)
+        if mk and sect in sections and (sect, mk.group(1).lower()) in want:
+            new = want[(sect, mk.group(1).lower())]
+            if [b.strip() for b in new] != [b.strip() for b in block]:
+                block = list(new)
+                changed.add(sect)
+        out += block
+        block = []
+        out.append(ln)
+    out += block
+    return out, changed
+
+
 def upgrade_cfg(user_path, default_path):
     """Add settings / sections / profiles that exist in the shipped default but not in the user's cfg.
     The user's own values and comments are never touched. Returns a list of what was added."""
@@ -199,6 +249,11 @@ def upgrade_cfg(user_path, default_path):
     if drop:
         lines = kept
         added.extend("removed %s" % d for d in drop)
+    # sections whose explanations were rewritten: the comment block above each setting is replaced by the shipped one
+    # (the user's values stay). [Tag]: v3.19.3 / 3.19.4 removed addtag and assists, the old text still mentioned them.
+    lines, refreshed = _refresh_comments(lines, default_path, REFRESH_COMMENTS)
+    if refreshed:
+        added.append("updated the explanations in [%s]" % ", ".join(sorted(refreshed)))
 
     # defaults that changed between versions: a value still equal to the old shipped default was never chosen by the
     # user, so it moves to the new default (anything else is left alone)

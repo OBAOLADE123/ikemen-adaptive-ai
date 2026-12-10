@@ -122,12 +122,6 @@ check(not any(x & (W | D) for x in bits), "a partner that came in 2 s ago does n
 tm["since_switch"] = 9 * 60
 bits = run(brain("[Tag]\nexplore = 0"), 1000, view(life=200), view(pn=1, x=500), tm)
 check(any(x & W for x in bits), "after the cooldown it may")
-tm = team()
-tm["since_switch"] = 60
-b = brain("[Tag]\nexplore = 0")
-run(b, 0, view(), view(pn=1, x=500), tm, frames=1)
-bits = run(b, 400, view(), view(pn=1, x=500), tm, frames=20)
-check(not any(x & (W | D) for x in bits), "no assist call in the first 2 s after a switch either")
 
 print("== learning ==")
 b = brain("[Tag]\nexplore = 0")
@@ -167,21 +161,26 @@ dead = L.eval("function(b) return b.tag_dead.low == true end")(nt)
 check(dead, "when switching never works (still out after pressing), it stops trying for the match")
 check(L.eval("function(b) return b.p.tg_low_tn or 0 end")(nt) == 0, "and failed switches are not learned as bad switches")
 
-print("== tag cancels, hyper cancels, assists (the AI's own, on Ikemen's tag mode) ==")
+print("== tag cancels and hyper cancels (the AI's own, on Ikemen's tag mode) ==")
 TC, HC = 131072, 262144
 b = brain("[Tag]\nexplore = 0")
+hit0 = view(life=800, mt="A", state=210, ctrl=False)
+hit0["moveHit"], hit0["power"] = 1, 600
+bits = run(b, 1000, hit0, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
+check(not any(x & (W | TC) for x in bits), "a tag cancel starts neutral: without having learned it pays, it stays (v3.19.4)")
+b = brain("[Tag]\nexplore = 0")
+L.eval("function(b) b.p.tg_cancel_t, b.p.tg_cancel_tn = 0.2, 5 end")(b)
 hit = view(life=800, mt="A", state=210, ctrl=False)
 hit["moveHit"] = 1
 hit["power"] = 600
 bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
 check(bits[0] & W and bits[0] & TC and not any(x & TC for x in bits[1:]),
-      "a normal hits with half a bar: tag cancel - w with a one-frame pulse (the zss takes half a bar, gives control)")
+      "once learned as good, a normal that hits with half a bar: tag cancel - w with a one-frame pulse (the zss takes half a bar, gives control)")
 check(L.eval("function(b) return b.tag_entry_req end")(b) == "attack", "and the partner is told to come in attacking")
 hit["power"] = 300
 b = brain("[Tag]\nexplore = 0")
-L.eval("function(b) b.p.tg_assist_hit_t = -1 end")(b)
 bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
-check(not any(x & (D | W | TC) for x in bits), "without half a bar (and assists on hits learned as bad): no cancel")
+check(not any(x & (D | W | TC) for x in bits), "without half a bar: no cancel")
 sup = view(life=800, mt="A", state=3000, ctrl=False)
 sup["moveHit"], sup["power"] = 2, 1500
 b = brain("[Tag]\nexplore = 0")
@@ -192,31 +191,17 @@ b = brain("[Tag]\nexplore = 0\nhyper_cancels = off")
 bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
 check(not any(x & (HC | TC) for x in bits), "Tag.hyper_cancels = off: not")
 b = brain("[Tag]\nexplore = 0")
-L.eval("function(b) b.round_t0 = nil end")(b)
-run(b, 0, view(), view(pn=1, x=500), team(), frames=1)
-early = run(b, 100, view(), view(pn=1, x=500), team(), frames=20)
-req0 = L.eval("function(b) return b.assist_req ~= nil end")(b)
-bits = run(b, 400, view(), view(pn=1, x=500), team(), frames=20)
-req = L.eval("function(b) return b.assist_req and b.assist_req.pn or 0 end")(b)
-check(not req0, "no assist in the first seconds of a round")
-check(req == 4 and not any(x & (D | W) for x in bits), "then, at mid range in neutral: it asks the engine for P4's assist, "
-      "pressing nothing itself")
-tm = team()
-tm["mates"][0]["standby"] = False
-L.eval("function(b, t, v) b:tag_settle(t, v, 2) end")(b, 410, L.table_from(tm, recursive=True))
-check(L.eval("function(b) return b.tag_ok.assist or 0 end")(b) == 1, "the partner leaving the bench is taken as the assist having come out")
-b = brain("[Tag]\nexplore = 0")
 o = L.table_from({"t": 2000, "roundState": 2, "dist": 40, "disty": 0, "me": view(), "opp": view(pn=1, x=340),
                   "team": team(), "entry": "attack"}, recursive=True)
 b.tick(b, o)
 cat = L.eval("function(b) return b.exec and b.exec.a.cat or 'none' end")(b)
 check(cat in ("normal", "special", "super", "throw", "air") and L.eval("function(b) return b.entry_used end")(b),
       "the partner that came in through a tag cancel opens with an attack straight away (%s)" % cat)
-tm = team()
-tm["assisting"] = True
-b = brain("[Tag]\nexplore = 0")
-bits = run(b, 1000, view(life=100), view(pn=1, x=500), tm)
-check(not any(x & (W | D) for x in bits), "a partner that is in for an assist never decides a tag itself")
+tm = team(me_life=200)
+tm["opp_since_switch"] = 60
+bits = run(brain("[Tag]\nexplore = 0"), 1000, view(life=200), view(pn=1, x=500), tm)
+check(not any(x & (W | D) for x in bits), "not right after the other side switched (two switches at once can leave the "
+      "field empty)")
 
 print("== engine ==")
 from ikemen_stub import Env
@@ -241,37 +226,6 @@ check(n_low >= 2 and n_ok == 0, "in a stub tag match the leader at 20%% life pre
 check(not e.maps(4).get("aai_tw"), "the benched partner presses nothing")
 n_off, _ = match(200, extra="[Tag]\nmode = off")
 check(n_off == 0, "Tag.mode = off in the config: never")
-# assists in the stub: the engine calls P4 in, P4 plays, then is sent back; P4 is told nothing else
-e = Env("[Tag]\nexplore = 0")
-e.set_slots([dict(pn=1, name="Rusher", **{"def": "chars/rusher/rusher.def"}, ai=0, posX=100),
-             dict(pn=2, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, posX=600),
-             dict(pn=4, name="Mate", **{"def": "chars/mate/mate.def"}, ai=6, posX=900, standby=True)])
-e.G.RS = 2
-e.step(5)
-e.L.execute("""local E = package.loaded['external.adaptive_ai.engine']
-  E.slots[2].brain.assist_req = { pn = 4, t = E.tick }""")
-e.step(1)
-check(e.maps(4).get("aai_assist") == 1, "an assist request sets aai_assist on the partner (the zss TagIns it)")
-e.L.execute("STATE[4].standby = false")
-e.step(2)
-check(not e.maps(4).get("aai_assist"), "once it is in, the call is cleared")
-out = 0
-for i in range(200):
-    e.step(1)
-    if e.maps(4).get("aai_assist_out"):
-        out = i
-        break
-check(out > 0, "after its attack (or at most 2.5 s) it is sent back: aai_assist_out (%d frames)" % out)
-e.L.execute("STATE[4].standby = true")
-e.step(2)
-gone = e.L.eval("function() return package.loaded['external.adaptive_ai.engine'].assist[4] == nil end")()
-check(gone and not e.maps(4).get("aai_assist_out"), "back on the bench: done")
-e.L.execute("""local E = package.loaded['external.adaptive_ai.engine']
-  E.slots[2].brain.assist_req = { pn = 4, t = E.tick }""")
-for i in range(30):
-    e.step(1)
-check(not e.maps(4).get("aai_assist"), "a call the system ignores is withdrawn after a moment")
-
 # tag / hyper cancel hand-over: the partner coming in opens with a super
 e.L.execute("""local E = package.loaded['external.adaptive_ai.engine']
   E.slots[2].brain.tag_entry_req = 'super'""")

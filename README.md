@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.19.3)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.20)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,12 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.20
+*Update now* (or *Install / update*), then restart the GUI. Adds the `[Prompts]` section; no rescan.
+
+### To v3.19.4
+*Update now* (or *Install / update*), then restart the GUI. No rescan.
+
 ### To v3.19.3
 *Update now* (or *Install / update*), then restart the GUI. If addtag was set up through the pack, the update takes it
 out of `save/config.ini` and deletes `data/addtag` (backup: `config.ini.addtag_removed.bak`). If you set addtag up by
@@ -271,8 +277,9 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   head start), `test_timeouts.py` (27: Auto Guard duels, turtle detection and throws, time-out learning, timer, shields, built-in AI,
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
-  unsafe zips, offline), `test_tag.py` (56: tag decisions, which button, learning, giving up, tag cancels / hyper cancels / assists, stub tag
-  matches incl. assist calls, installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
+  unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
+  stub match), `test_tag.py` (48: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (66),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -315,6 +322,37 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.20 - answering prompts (Riddler's riddles); tag marked experimental
+Report: Candido159's Riddler has a riddle hyper - the opponent is caged and shown two answers (up / down moves the
+cursor, any attack button answers; the right answer dizzies Riddler, the wrong one the answerer). A CPU fighter never
+answered, so the round ran out on the timer.
+* **Prompts (new, `[Prompts]`):** when a character has no control, is not being hit or lying down, is not attacking,
+  and stays in the same state for 1.25 seconds (`wait_frames`), it is being asked for an answer. The AI answers in one of
+  four ways - plain answer (a), up then answer, down then answer, or mashing (directions and buttons alternating, for
+  struggle-type holds) - and tries another way if nothing changes within 45 frames. Afterwards it judges the result
+  (freed unharmed = good; dizzied, hit or hurt = bad) and learns per character which way works; 20% of answers explore.
+  Works for any character with this kind of mechanic, not only Riddler.
+* For Riddler's riddle itself the right answer depends on which answer the cursor starts on (chosen at random each time
+  and shown as text), so the AI gets it right about half the time - but the round no longer stalls into a time out.
+* **Tag is marked experimental** in the settings (`[Tag]` mode and the section's explanation): it is new and can still
+  misbehave; set `mode = off` if a tag match goes wrong, and please report it.
+* Not verified in Ikemen GO itself (tested against a stub of its Lua API): Riddler's riddle with a real CPU opponent.
+
+### v3.19.4 - assists removed: the empty-screen bug
+Report (recording + status, v3.19.3, 2v2 tag): the match went fine, then switching got erratic and for long stretches
+nobody was on screen until the timer ran out; the status showed both leaders' last tag decision was an assist, called
+within a few frames of each other.
+* **Cause: the assists.** v3.19.3 brought a partner in for an assist with TagIn and sent it back with TagOut. Ikemen's
+  tag system took the called partner for the new leader and sent the real one off; when the AI then sent the "assist"
+  back, the side had nobody left - and since it happened on both sides at once, the screen stayed empty. Assists are
+  removed (the setting `[Tag] assists` goes away with the update); switches, tag cancels and hyper cancels stay.
+* **Fewer switches out of combos.** A tag cancel now starts neutral - the AI only switches out of a combo once trying it
+  (15% exploration) has shown it pays for that character - and after any combo decision the next one waits 4 seconds.
+  Hyper cancels keep their small head start (they worked well in the recording).
+* **Never right after the other side switched** (2 seconds): two switches at the same moment can leave both incoming
+  partners waiting off screen.
+* **Settings text:** the update rewrites the explanations in `[Tag]` (yours still mentioned addtag); your values stay.
 
 ### v3.19.3 - addtag removed; tag cancels, hyper cancels and assists are the AI's own
 Report: still the same problem with addtag (the status file showed every fighter as benched); without addtag it
