@@ -85,7 +85,7 @@ def tab(text):
 
 tabs = [app.nb.tab(t, "text") for t in app.nb.tabs()]
 print("tabs:", tabs)
-check(tabs == ["Home", "Settings", "Roster", "Players & presets", "Simulate", "Learned data", "Logs"], "seven clear tabs, in order")
+check(tabs == ["Simple", "Home", "Settings", "Roster", "Players & presets", "Simulate", "Learned data", "Logs"], "eight clear tabs, in order (Simple first)")
 check("Movelist check" not in tabs and "Install / Train" not in tabs and "Character scan" not in tabs, "redundant tabs are gone (movelist check, train, separate scan tab)")
 secs = [app.sec_list.get(i) for i in range(app.sec_list.size())]
 check(all(s in secs for s in ("General", "Balance", "Characters' own AI", "Guard breaking", "Stalemates & timer", "Anti-spam", "--- expert ---", "Learning")),
@@ -349,6 +349,20 @@ app.on_wheel(_Ev())
 check(len(scrolled) == n0, "outside any scrollable area the wheel does nothing")
 src = open(os.path.join(ROOT, "tools", "adaptive_ai_gui.py"), encoding="utf-8").read()
 check(src.index('bar.pack(side="bottom"') < src.index("self.nb.pack("), "the Save / Reload bar is packed before the tabs, at the bottom")
+
+# ---- simple view (v3.20.1)
+names = [app.nb.tab(t, "text") for t in app.nb.tabs()]
+check(names and names[0] == "Simple", "the Simple tab comes first (%s)" % names[:3])
+app.set_view("simple")
+check(app.view_now == "simple" and open(app.view_file()).read().strip() == "simple" and not app.simple_switch.get(),
+      "Simple view is remembered and unticks 'Show all tabs'")
+app.vars[("General", "skill")].set("champion")
+check(app.vars[("General", "skill")].get() == "champion" and app.dirty, "a choice in the Simple tab is the same setting as in Settings")
+app.set_view("full")
+check(app.view_now == "full" and app.simple_switch.get(), "and back to the full view")
+src = open(os.path.join(ROOT, "Start Adaptive AI.bat"), encoding="utf-8").read()
+check("pyw -3" in src and "python.org/downloads" in src and "\r\n" in open(os.path.join(ROOT, "Start Adaptive AI.bat"), newline="").read(),
+      "a double-click launcher for Windows comes with it (opens python.org if Python is missing)")
 
 # closing with unsaved changes offers to save
 app.vars[("Balance", "strength")].set(0.5)

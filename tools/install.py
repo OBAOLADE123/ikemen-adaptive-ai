@@ -26,6 +26,7 @@ CORE = [
 TOOLS = [
     "adaptive_ai.default.cfg", "tools/aai_cfg.py", "tools/aai_movelist.py", "tools/aai_scan.py", "tools/adaptive_ai_gui.py",
     "tools/install.py", "tools/train.py", "tools/simulate.py", "tools/aai_update.py", "adaptive_ai.version",
+    "Start Adaptive AI.bat",
 ]
 FILES = CORE + TOOLS
 

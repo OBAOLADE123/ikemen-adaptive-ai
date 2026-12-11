@@ -237,6 +237,7 @@ class App(tk.Tk):
         self.overrides = aai_cfg.load_overrides(self.cfg_path)
         for st in self.settings:
             self.vars[(st.section, st.key)] = self.make_var(st)
+        self.build_simple_tab()
         self.build_home_tab()
         self.build_settings_tab()
         self.build_roster_tab()
@@ -245,6 +246,7 @@ class App(tk.Tk):
         self.build_data_tab()
         self.build_status_tab()
         self.profiles_changed()
+        self.apply_view()
         self.dirty = False
         self.update_title()
         self.status.set("Editing " + self.cfg_path)
@@ -400,6 +402,130 @@ class App(tk.Tk):
             if self.nb.tab(t, "text") == text:
                 self.nb.select(t)
 
+    # ------------------------------------------------------------ simple view (v3.20.1)
+    # For players who just want it to work: one tab, a few plain choices, big buttons. Its switch shows / hides the
+    # full GUI's tabs; the choice is remembered (adaptive_ai_gui_view.txt next to adaptive_ai.cfg). Both views edit
+    # the same settings.
+    SIMPLE_SKILL = [("default", "Follow Ikemen's AI level"), ("novice", "Easy"), ("adept", "Normal"),
+                    ("brawler", "Tough"), ("champion", "Hard"), ("master", "Very hard")]
+    SIMPLE_STYLE = [("classic", "Balanced"), ("aggressive", "Aggressive"), ("dynamic", "Adapts during the fight"),
+                    ("defensive", "Defensive")]
+
+    def view_file(self):
+        return os.path.join(self.base, "adaptive_ai_gui_view.txt")
+
+    def get_view(self):
+        try:
+            v = open(self.view_file(), encoding="utf-8").read().strip()
+            return v if v in ("simple", "full") else "full"
+        except OSError:
+            return "full"
+
+    def set_view(self, v):
+        try:
+            open(self.view_file(), "w", encoding="utf-8").write(v + "\n")
+        except OSError:
+            pass
+        self.apply_view()
+
+    def apply_view(self):
+        """simple: only the Simple tab; full: every tab"""
+        v = self.get_view()
+        self.view_now = v
+        if hasattr(self, "simple_switch"):
+            self.simple_switch.set(v == "full")
+        hidden = getattr(self, "hidden_tabs", None)
+        if hidden is None or not all(h in self.nb.tabs() for h in hidden):
+            hidden = self.hidden_tabs = []
+        if v == "simple":
+            for t in self.nb.tabs():
+                if self.nb.tab(t, "text") != "Simple" and t not in hidden:
+                    try:
+                        self.nb.hide(t)
+                        hidden.append(t)
+                    except Exception:
+                        pass
+        else:
+            for t in list(hidden):
+                try:
+                    self.nb.add(t)              # a hidden tab comes back where it was
+                except Exception:
+                    pass
+                hidden.remove(t)
+        if v == "simple" or not os.path.isfile(self.view_file()):
+            self.select_tab("Simple")          # also the first time the GUI opens, so new players start there
+
+    def build_simple_tab(self):
+        outer, f = self.scrollable(self.nb)
+        self.nb.add(outer, text="Simple")
+        top = ttk.Frame(f)
+        top.pack(fill="x", padx=10, pady=(10, 4))
+        ttk.Label(top, text="Adaptive AI - simple view", font=("TkDefaultFont", 14, "bold")).pack(side="left")
+        self.simple_switch = tk.BooleanVar(value=self.get_view() == "full")
+        ttk.Checkbutton(top, text="Show all tabs (full view)", variable=self.simple_switch,
+                        command=lambda: self.set_view("full" if self.simple_switch.get() else "simple")).pack(side="right")
+        ttk.Label(f, text="Follow the steps from top to bottom. You never need to type commands.",
+                  foreground="#555").pack(anchor="w", padx=10)
+
+        def step(title):
+            b = ttk.LabelFrame(f, text=title)
+            b.pack(fill="x", padx=10, pady=6)
+            return b
+        b1 = step("1. Where is Ikemen GO?")
+        r = ttk.Frame(b1)
+        r.pack(fill="x", padx=6, pady=6)
+        ttk.Entry(r, textvariable=self.ik, width=55).pack(side="left")
+        ttk.Button(r, text="Browse...", command=self.browse_folder).pack(side="left", padx=6)
+        ttk.Label(b1, text="Pick the folder that has Ikemen_GO.exe in it.", foreground="#555").pack(anchor="w", padx=6, pady=(0, 6))
+        b2 = step("2. Install (or update) the AI into it")
+        r = ttk.Frame(b2)
+        r.pack(fill="x", padx=6, pady=6)
+        ttk.Button(r, text="Install / update", command=lambda: self.run_install(False)).pack(side="left")
+        ttk.Button(r, text="Get the newest version from the internet",
+                   command=lambda: self.update_start(True)).pack(side="left", padx=6)
+        ttk.Label(b2, text="Close Ikemen GO first. Your settings and what the AI has learned are kept.",
+                  foreground="#555").pack(anchor="w", padx=6, pady=(0, 6))
+        b3 = step("3. Let it read your characters")
+        r = ttk.Frame(b3)
+        r.pack(fill="x", padx=6, pady=6)
+        ttk.Button(r, text="Scan my characters", command=self.scan_new_from_home).pack(side="left")
+        ttk.Label(b3, text="Do this again after adding new characters. A big roster can take a few minutes.",
+                  foreground="#555").pack(anchor="w", padx=6, pady=(0, 6))
+        b4 = step("4. How should the computer play?")
+        g = ttk.Frame(b4)
+        g.pack(fill="x", padx=6, pady=6)
+        on = self.vars.get(("General", "enabled"))
+        if on is not None:
+            ttk.Checkbutton(g, text="Use the Adaptive AI for computer players", variable=on, onvalue=1, offvalue=0
+                            ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
+        sk = self.vars.get(("General", "skill"))
+        if sk is not None:
+            ttk.Label(g, text="Difficulty:").grid(row=1, column=0, sticky="nw", padx=(0, 8))
+            for i, (val, lab) in enumerate(self.SIMPLE_SKILL):
+                ttk.Radiobutton(g, text=lab, value=val, variable=sk).grid(row=1 + i // 3, column=1 + i % 3, sticky="w", padx=4)
+        bh = self.vars.get(("General", "behavior"))
+        if bh is not None:
+            ttk.Label(g, text="Play style:").grid(row=4, column=0, sticky="nw", padx=(0, 8), pady=(8, 0))
+            for i, (val, lab) in enumerate(self.SIMPLE_STYLE):
+                ttk.Radiobutton(g, text=lab, value=val, variable=bh).grid(row=4 + i // 2, column=1 + i % 2, sticky="w", padx=4,
+                                                                           pady=(8 if i < 2 else 0, 0))
+        lr = self.vars.get(("Learning", "enabled"))
+        if lr is not None:
+            ttk.Checkbutton(g, text="Keep learning from every match", variable=lr, onvalue=1, offvalue=0
+                            ).grid(row=7, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        tg = self.vars.get(("Tag", "mode"))
+        if tg is not None:
+            ttk.Checkbutton(g, text="Switch partners in tag team matches (experimental)", variable=tg, onvalue="on",
+                            offvalue="off").grid(row=8, column=0, columnspan=4, sticky="w")
+        b5 = step("5. Save")
+        r = ttk.Frame(b5)
+        r.pack(fill="x", padx=6, pady=6)
+        ttk.Button(r, text="Save my choices", command=self.save).pack(side="left")
+        ttk.Label(r, text="They take effect at the start of the next match.", foreground="#555").pack(side="left", padx=8)
+        ttk.Label(f, text="Everything else (balance, teaching, per-character settings, simulations) is in the full view: "
+                          "tick \"Show all tabs\" at the top.", foreground="#555", wraplength=700,
+                  justify="left").pack(anchor="w", padx=10, pady=(4, 10))
+
     # ------------------------------------------------------------ home
     def build_home_tab(self):
         outer, f = self.scrollable(self.nb)          # scrolls when the window is too small for everything
@@ -414,6 +540,7 @@ class App(tk.Tk):
         ttk.Button(r, text="Browse...", command=self.browse_folder).pack(side="left", padx=4)
         ttk.Button(r, text="Install / update", command=lambda: self.run_install(False)).pack(side="left", padx=(12, 0))
         ttk.Button(r, text="Uninstall", command=lambda: self.run_install(True)).pack(side="left", padx=4)
+        ttk.Button(r, text="Simple view", command=lambda: self.set_view("simple")).pack(side="right", padx=4)
         self.home_info = tk.StringVar(value="")
         ttk.Label(box, textvariable=self.home_info, justify="left").pack(anchor="w", padx=6, pady=(0, 6))
         up = ttk.LabelFrame(f, text="Updates (from GitHub: %s, branch %s)" % (aai_update.REPO, aai_update.BRANCH))

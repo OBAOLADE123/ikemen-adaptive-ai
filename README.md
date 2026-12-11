@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.20)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.20.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -147,6 +147,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.20.1
+*Update now* (or *Install / update*), then restart the GUI. Nothing else to do.
+
 ### To v3.20
 *Update now* (or *Install / update*), then restart the GUI. Adds the `[Prompts]` section; no rescan.
 
@@ -281,7 +284,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   stub match), `test_tag.py` (48: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
-  instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (66),
+  instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
 * **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
   embeds: per-tick cost, persistence (round trip, slicing, caps, damaged/huge/wrong files, unicode), the engine with four
@@ -322,6 +325,19 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.20.1 - simple view for players new to Python
+Request from the Discord (mondoeggo): a GUI for those inexperienced with Python.
+* **Simple tab** (first tab; opens there the first time): five plain steps - pick the Ikemen GO folder, install /
+  update (or get the newest version from the internet), scan the characters, choose how the computer plays
+  (difficulty Easy - Very hard or "follow Ikemen's AI level", play style, keep learning, tag on / off), and save. It
+  changes the same settings as the full GUI.
+* **Switching views:** "Show all tabs (full view)" at the top of the Simple tab brings back every other tab; unticked, only
+  the Simple tab is shown. The Home tab has a *Simple view* button. The choice is remembered
+  (`adaptive_ai_gui_view.txt`).
+* **Start Adaptive AI.bat:** double-click it (in the pack, and in the Ikemen GO folder after installing) to open the
+  GUI without typing a command. Python 3 still has to be installed; if it is not, the file opens python.org's download
+  page and says what to tick.
 
 ### v3.20 - answering prompts (Riddler's riddles); tag marked experimental
 Report: Candido159's Riddler has a riddle hyper - the opponent is caged and shown two answers (up / down moves the
