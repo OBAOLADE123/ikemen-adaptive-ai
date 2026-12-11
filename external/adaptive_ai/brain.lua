@@ -287,6 +287,13 @@ function B:learning_on()
 	return self.c.learning.enabled == 1 and not self.frozen
 end
 
+-- an observer brain that learns moves (not only taught examples): watching the built-in AI, or humans with observe_humans
+function B:obs_learns()
+	local L = self.c.learning
+	if L.algorithm == "reinforcement" then return false end
+	return self.native_mode or L.observe_humans == 1
+end
+
 -- Switch the opponent knowledge in use (tag/turns/simul change opponents mid-match).
 function B:set_opponent(name)
 	name = U.safe_name(name)
@@ -404,8 +411,9 @@ function B:update(k, id, r, scale, source, connected)
 	local L = self.c.learning
 	if not self:learning_on() then return end
 	local alg = L.algorithm
-	if source == "human" then
-		if alg == "reinforcement" or L.observe_humans ~= 1 then return end
+	if source == "human" or source == "native" then
+		-- the character's own built-in AI (NativeAI.mode = native) is learned from even when humans are not watched
+		if alg == "reinforcement" or (source == "human" and L.observe_humans ~= 1) then return end
 		scale = (scale or 1) * L.imitation_weight
 	elseif alg == "imitation" then return end
 	if alg == "combo" and not connected then return end
@@ -1012,7 +1020,9 @@ function B:finalize(rec, o)
 	local connected = rec.hit > 0 or rec.taken > 0
 	if obs then
 		if rec.known then
-			self:update(rec.k, rec.id, R, 1, "human", connected)
+			self:update(rec.k, rec.id, R, 1, self.native_mode and "native" or "human", connected)
+			if rec.combo_prev and self:obs_learns() then self:update_pair(rec.combo_prev, rec.id, R, rec.dealt) end
+			if self.native_mode and learn then self.p.nat_seen = (self.p.nat_seen or 0) + 1 self.nat_learned = (self.nat_learned or 0) + 1 end
 		elseif learn then -- a move we have not discovered ourselves: keep statistics only
 			local e = self.p.obs[rec.new_state]
 			if not e then e = { n = 0, hits = 0, dmg = 0, range = 0 } self.p.obs[rec.new_state] = e end
@@ -1038,7 +1048,10 @@ function B:round_end(result, cause)
 	local rs = self.rstat or {}
 	self.last_round = { result = result, cause = cause or "?", atk = rs.atk or 0, hit = rs.hit or 0, blk = rs.blk or 0, whf = rs.whf or 0,
 		thr = rs.thr or 0, native = self.native_n, own = self.own_n, push = self:push_now() }
-	if self.observer then return end
+	if self.observer then
+		if self.native_mode and self:learning_on() then p.nat_rounds = (p.nat_rounds or 0) + 1 self.dirty = true end
+		return
+	end
 	if not self:learning_on() then self.trail = {} self.passive = {} return end
 	self.dirty = true
 	p.rounds = p.rounds + 1
@@ -1161,7 +1174,7 @@ end
 
 -- ---------------------------------------------------------- combo book / hints / standoff / imitation
 function B:combo_hit(r, now)
-	if self.c.combos.enabled ~= 1 or r.observed then return end
+	if self.c.combos.enabled ~= 1 or (r.observed and not (r.known and self:obs_learns())) then return end
 	local cb = self.combo
 	if not cb or now - cb.last_t > 50 then cb = { seq = {}, hits = 0, last_t = now, dmg = 0 } self.combo = cb end
 	cb.hits, cb.last_t = cb.hits + 1, now
@@ -1180,7 +1193,7 @@ end
 function B:combo_commit()
 	local cb = self.combo
 	self.combo = nil
-	if not cb or not self:learning_on() or self.observer then return end
+	if not cb or not self:learning_on() or (self.observer and not self:obs_learns()) then return end
 	local CB = self.c.combos
 	if cb.hits >= CB.min_hits and #cb.seq >= 2 then
 		local key = U.concat(cb.seq, ">")
@@ -1310,6 +1323,8 @@ function B:track_turtle(o, k)
 end
 
 -- Reverse map  stateNo -> macro id  from what this character has already shown us (used by the observer).
+-- Every state the scan found for a move counts too: one input can lead to several states (Giant Chicken's x is a
+-- punch from afar and a throw up close; a version per stance or per var), and the built-in AI uses all of them.
 function B:state_map()
 	if self.sti then return self.sti end
 	local t = {}
@@ -1318,6 +1333,10 @@ function B:state_map()
 			local cur = t[m.state]
 			if not cur or #id < #cur then t[m.state] = id end
 		end
+	end
+	for st, id in pairs(self.scan_states or {}) do
+		local m = self.p.macros[id]
+		if not t[st] and self.byid[id] and not (m and m.dead) then t[st] = id end
 	end
 	self.sti = t
 	return t
@@ -1518,7 +1537,11 @@ function B:tick_observer(o)
 	self:observe(o, k)
 	if teach_mode(self) and self:learning_on() then self:teach_record(o) end
 	local pv = self.obs_prev
-	if pv and me.stateNo ~= pv.sn and me.moveType == "A" and pv.mt ~= "A" and me.stateType ~= "L" then
+	-- a new attack: from a neutral state, or cancelled into from another attack (built-in AIs combo almost everything;
+	-- a cancel counts only into a state that starts a known move, so the later parts of one move are not new attacks)
+	local chain = pv and pv.mt == "A" and me.stateNo ~= pv.sn and self:state_map()[me.stateNo] ~= nil
+		and self:state_map()[me.stateNo] ~= self:state_map()[pv.sn]
+	if pv and me.stateNo ~= pv.sn and me.moveType == "A" and (pv.mt ~= "A" or chain) and me.stateType ~= "L" then
 		local id = self:state_map()[me.stateNo]
 		local a = id and self.byid[id]
 		local known = a ~= nil
@@ -2125,6 +2148,7 @@ function B:set_scan(scan)
 			moves[#moves + 1] = mv
 		end
 	end
+	self.scan_states = {}
 	self.watch_vars = {}
 	for n in pairs(watch) do self.watch_vars[#self.watch_vars + 1] = n end
 	table.sort(self.watch_vars)
@@ -2142,6 +2166,7 @@ function B:set_scan(scan)
 			info.added = info.added + 1
 		end
 		if a then
+			if mv.state then self.scan_states[mv.state] = self.scan_states[mv.state] or a.id end
 			-- one input listed for several states (one per stand): it needs only what every version needs
 			if a.scan_rq_set then a.rq = common_gates(a.rq, mv.rq) else a.rq, a.scan_rq_set = mv.rq, true end
 			if mv.uz then a.uz = mv.uz end
@@ -2196,6 +2221,7 @@ function B:set_scan(scan)
 			local m = self.p.macros[a.id]
 			if a.scan and m and m.state and not sid[m.state] then sid[m.state] = a.id end
 		end
+		for st, id in pairs(self.scan_states) do sid[st] = sid[st] or id end
 		for fr, row in pairs(scan.edges) do
 			if fr ~= -1 then
 				for to in pairs(row) do
@@ -2260,7 +2286,8 @@ function B:status_line()
 		self.hc or 0, tostring(self.dirty), tostring(self.frozen),
 		(self.scan_info and self.scan_info.listed > 0) and (self.scan_info.listed .. " moves") or "none (run the character scan)",
 		(not self.observer and tot >= 5 and self.native_n > 0) and string.format(" built-in-AI-attacks=%d/%d", self.native_n, tot) or "",
-		self.observer and (self.native_mode and " NATIVE AI (watching)" or " OBSERVER") or "")
+		self.observer and (self.native_mode and string.format(" NATIVE AI (watching: %d of its attacks learned this match, %d in all, %d rounds)",
+			self.nat_learned or 0, self.p.nat_seen or 0, self.p.nat_rounds or 0) or " OBSERVER") or "")
 		.. string.format(" taught=%d%s", #self.p._ts.list, (self.teach_n or 0) > 0 and (" used=" .. self.teach_n) or "")
 		.. (self.tag_last and string.format(" last-tag=%s/%s@%d", self.tag_last.s, self.tag_last.arm, self.tag_last.t) or "")
 		.. ((self.tag_empty or 0) > 0 and string.format(" empty-field-switches=%d", self.tag_empty) or "")

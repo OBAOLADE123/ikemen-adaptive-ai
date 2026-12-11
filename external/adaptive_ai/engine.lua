@@ -795,14 +795,31 @@ function E.step()
 			if not sl.idkey or sl.name ~= nme then
 				sl.idkey, sl.name, sl.native = identity(pn, nme), nme, nil
 			end
-			if not sl.native or sl.native_auto then -- what to do with its built-in AI (NativeAI.mode, can be set per character)
-				local m = sl.native_auto and "auto"
+			if not sl.native or sl.native_auto or sl.native_study then -- what to do with its built-in AI (NativeAI.mode, per character too)
+				local m = (sl.native_auto and "auto") or (sl.native_study and "study")
 				if not m then
 					local ok, c = pcall(E.raw_cfg.resolve, E.raw_cfg, nme, sidename, sl.idkey)
 					m = ok and type(c) == "table" and c.nativeai and tostring(c.nativeai.mode) or "suppress"
+					sl.study_need = ok and type(c) == "table" and c.nativeai and tonumber(c.nativeai.study_rounds) or 6
 					player(pn)
 				end
-				if m == "auto" then
+				if m == "study" then
+					-- its own AI plays (and is learned from) until study_rounds rounds have been watched, then Adaptive AI
+					-- takes over with what it learned. Decided before the first round of a match only, never mid-match:
+					-- an AI patch switched on at round start would stay on.
+					local pr = E.profiles[sl.idkey]
+					if pr then
+						local seen = tonumber(pr.nat_rounds) or 0
+						sl.native = seen >= (sl.study_need or 6) and "suppress" or "native"
+						sl.native_study = nil
+						say(string.format("%s: NativeAI.mode study -> %s (%d of %d rounds watched)", tostring(nme), sl.native, seen, sl.study_need or 6))
+					elseif rs >= 2 then
+						sl.native, sl.native_study = "native", nil  -- profile still loading when the fight began: keep watching
+					else
+						sl.native, sl.native_study = "native", true
+						get_profile(sl.idkey)
+					end
+				elseif m == "auto" then
 					local am = E.auto_native(sl.idkey)
 					sl.native_auto = not am                -- not known until the scan / profile has loaded
 					sl.native = am or "suppress"

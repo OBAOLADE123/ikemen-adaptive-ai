@@ -47,7 +47,7 @@ QUICK = [
     ("General", "apply_to", "Who it plays", "ai = every CPU-controlled fighter; p1 / p2 = only that side; all = everyone, humans included."),
     ("General", "skill", "Skill", "default follows each CPU's Ikemen AI level."),
     ("General", "behavior", "Play style", "classic, aggressive, dynamic or defensive."),
-    ("NativeAI", "mode", "Characters' own AI", "suppress = Adaptive AI plays alone; native = the character's own AI plays; keep = both."),
+    ("NativeAI", "mode", "Characters' own AI", "suppress = Adaptive AI plays alone; native = the character's own AI plays (Adaptive AI learns from it); keep = both; study = native first, then Adaptive AI takes over."),
     ("Balance", "mode", "Balance characters", "auto = hold strong characters back and help weak ones, from their results."),
     ("Balance", "strength", "Balance strength", "1 = aim for fully even fights."),
     ("Balance", "damage", "Balance damage too", "Also scale damage up/down (most effective). 0 = off."),
@@ -847,7 +847,7 @@ class App(tk.Tk):
         ttk.Button(row2, text="Set", command=self.set_handicap).pack(side="left")
         ttk.Label(row2, text="   own AI").pack(side="left")
         self.native_val = tk.StringVar(value="(global)")
-        ttk.Combobox(row2, textvariable=self.native_val, width=9, state="readonly", values=["(global)", "auto", "suppress", "keep", "native"]).pack(side="left", padx=4)
+        ttk.Combobox(row2, textvariable=self.native_val, width=9, state="readonly", values=["(global)", "auto", "suppress", "keep", "native", "study"]).pack(side="left", padx=4)
         ttk.Button(row2, text="Set", command=self.set_native).pack(side="left")
         ttk.Button(row2, text="Forget rating", command=self.forget_rating).pack(side="left", padx=(16, 0))
         ttk.Label(row2, text="   Click a column title to sort (again to reverse).").pack(side="left")

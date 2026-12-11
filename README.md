@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.20.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.21)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -90,7 +90,8 @@ control, so learning that carries between matches is not possible there. Run you
   Precedence: defaults < file < skill < behavior < profile < side < `[char:*]` < `[char:name]` < `[char:key]`.
 * **Characters' own built-in AI** (`[NativeAI] mode`, also per character): `suppress` (default) switches a character's
   own AI off while Adaptive AI plays it (Ikemen's `NoAILevel` / `NoAICheat` flags), `keep` runs both, `native` lets the
-  character's own AI play while Adaptive AI watches and learns.
+  character's own AI play while Adaptive AI watches and learns from it, `study` does that for the character's first
+  `study_rounds` rounds (6) and then lets Adaptive AI take over with what it learned.
 * **Balance** (`[Balance]`, on by default): every character gets a rating from its own results and a handicap from it.
   Strong characters are held back (slower reactions, shorter combos, fewer supers, stricter anti-spam, up to 25% less
   damage), weak ones are helped. See the v3.4 changelog for details.
@@ -147,6 +148,11 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.21
+*Update now* (or *Install / update*); the new setting `NativeAI.study_rounds` is added to your config by itself. No rescan
+needed. What the built-in AI was "seen" doing before v3.21 was mostly thrown away, so characters set to `native` start
+learning from it now.
+
 ### To v3.20.1
 *Update now* (or *Install / update*), then restart the GUI. Nothing else to do.
 
@@ -281,7 +287,8 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   round log), `test_balance.py` (26: ratings, handicaps, their effects, damage hand-over, scan estimates), `test_update.py` (45:
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
-  stub match), `test_tag.py` (48: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
+  states, which settings stop it, NativeAI.mode = study), `test_tag.py` (48: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -325,6 +332,31 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.21 - learning from built-in AI patches (native / study)
+Report from the Discord (mondoeggo): with `NativeAI.mode = native` the adaptive AI did not learn from the built-in AI's
+movements, for characters with configurable AI patches (DMM, Holn). Checked on DMM's Giant Chicken patch and the
+Madoka & Kyosuke (Orange Road) AI patch: true, almost nothing reached the AI's tables.
+* **Cancels were ignored.** The watcher counted an attack only when it started from a neutral state. AI patches combo
+  nearly everything (light punch -> strong punch -> special), so only the opening hit was seen. Attacks cancelled into
+  are now learned too, as moves, as follow-ups (which move after which) and as whole combo routes. The later parts of one
+  move (a special's second state) are not mistaken for new attacks.
+* **One input, several states.** Giant Chicken's x is a punch from afar and a throw up close; the AI knew x by the
+  throw's state only, so every punch the built-in AI threw was "a move we cannot reproduce". Every state the scan finds
+  for an input now counts (also for the cancel routes the scan reads).
+* **`Learning.observe_humans = 0`** no longer stops learning from the built-in AI (it is about humans);
+  `algorithm = reinforcement` and `Learning.enabled = 0` still do.
+* **`NativeAI.mode = study`** (new, also per character in the GUI's Characters tab): the built-in AI plays the
+  character's first `NativeAI.study_rounds` rounds (6) while Adaptive AI learns from it, then Adaptive AI takes over and
+  plays with what it learned. The switch only happens between matches: an AI patch switched on at the start of a match
+  stays on until it ends.
+* **status.txt** shows what was learned: `NATIVE AI (watching: N of its attacks learned this match, N in all, N rounds)`.
+* With `native` the built-in AI keeps playing; what is learned is used when Adaptive AI plays the character (`suppress`,
+  `auto`, or `study` once the study rounds are done).
+* Still out of reach: moves only the built-in AI can start (no input leads to them) cannot be copied, only counted.
+  Some Japanese-style configurable patches switch their AI on from their own settings rather than from the AI level
+  (Orange Road's patch: the first `value` line under the AI settings in its .cmd). Such a patch can block the normal
+  inputs while its AI is on; for those, use `native`/`study`, or set that value to 0 if you want Adaptive AI alone.
 
 ### v3.20.1 - simple view for players new to Python
 Request from the Discord (mondoeggo): a GUI for those inexperienced with Python.

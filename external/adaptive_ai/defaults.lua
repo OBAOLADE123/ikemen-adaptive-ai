@@ -29,6 +29,7 @@ return {
 	nativeai = {
 		mode = "auto",
 		silence = "auto",
+		study_rounds = 6,
 	},
 	balance = {
 		mode = "auto",
