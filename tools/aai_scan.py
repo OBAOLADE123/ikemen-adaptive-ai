@@ -424,7 +424,10 @@ def strip_ai_cond(text):
 # 2: buttons no longer pressed with the last direction of a motion; 3: input maps / explod buffers, system moves (v3.8)
 # 4: input choices in one ChangeState, idle hub states, self-damage (v3.11)
 # 5: buttons pressed together, 360s ending on up, damage formulas, throw damage in target states (v3.12)
-SCAN_VERSION = 6
+# 6: utility moves, variable gates (v3.17)
+# 7: moves read in a hub state carry hub=<state> (only usable there: Ms. Marvel's Binary mode, v3.22)
+# 8: a smaller mode (two buttons) whose moves come back to it is a hub too (v3.22.1)
+SCAN_VERSION = 8
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -975,8 +978,8 @@ def self_damage(start, states, opp_states, drains, life, skip=()):
 
 def find_hubs(states):
     """States a character idles in instead of 0 that read its inputs themselves (Kirbey's Manda lives in state 3000,
-    whose ChangeStates on commands are its moves): entered from two or more states without any input, and holding three
-    or more ChangeStates on commands."""
+    whose ChangeStates on commands are its moves; Ms. Marvel's Binary flight 3310): entered from two or more states
+    without any input, and holding three or more ChangeStates on commands - or two, when both moves come back to it."""
     inc = {}
     for sno, st in states.items():
         for kv in st["ctrls"]:
@@ -992,9 +995,18 @@ def find_hubs(states):
     for to, src in inc.items():
         if len(src) < 2 or to not in states or 0 <= to < 200:
             continue
-        n = sum(1 for kv in states[to]["ctrls"] if dict(kv).get("type", "").lower() == "changestate"
-                and any(analyse_group(g)["cmds"] for g in groups_of(kv)))
-        if n >= 3:
+        targets = set()
+        n = 0
+        for kv in states[to]["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() == "changestate" and any(analyse_group(g)["cmds"] for g in groups_of(kv)):
+                n += 1
+                t2 = state_value(d.get("value", ""), to)
+                if t2 is not None:
+                    targets.add(t2)
+        # three or more moves read there; or a smaller mode (two buttons) whose moves come back to it by themselves -
+        # a rekka state reading its follow-ups is not one: they never return to it
+        if n >= 3 or (n >= 2 and len(targets & src) >= 2):
             hubs.append(to)
     return sorted(hubs)
 
@@ -1587,8 +1599,10 @@ def scan_character(def_path):
         fake = [("statedef %d" % h, [])] + [("state %d, hub" % h, kv) for kv in states[h]["ctrls"]]
         got = parse_state_minus1(fake, only=h)
         if got:
+            for g in got:
+                g["hub"] = h                      # only there: a mode (Ms. Marvel's Binary flight) or an idle state
             m1 += got
-            notes.append("moves are read in state %d (the character idles there instead of state 0)" % h)
+            notes.append("moves are read in state %d (a mode or an idle state of its own: those inputs work only there)" % h)
     air = parse_air(read_text(f["air"])) if f["air"] else {}
     if f["air"] is None:
         notes.append("no animation (.air) file found: reach and timing unknown")
@@ -1665,6 +1679,8 @@ def scan_character(def_path):
         mv = dict(cmd=primary[0], state=g["to"], steps=steps, stance=g["stance"] if g["explicit"] else "S",
                   explicit=g["explicit"], cost=g["power"], co=0 if neutral else 1, gates=set(g.get("gates", set())),
                   helper=g.get("helper", False))
+        if g.get("hub") is not None:
+            mv["hub"] = g["hub"]
         by_key[key] = mv
         moves.append(mv)
 
@@ -1687,7 +1703,7 @@ def scan_character(def_path):
     seen_in = {}
     kept_m = []
     for mv in moves:
-        sig = (steps_str(mv["steps"]), mv["stance"], mv["co"])
+        sig = (steps_str(mv["steps"]), mv["stance"], mv["co"], mv.get("hub"))
         prev = seen_in.get(sig)
         if prev is not None and mv["co"] == 0 and any(
                 g[1] == "e" and h[1] == "e" and g[0] == h[0] and g[2] != h[2] for g in prev["gates"] for h in mv["gates"]):
@@ -2031,7 +2047,7 @@ def write_scan(scan, path):
         fields = ["state=%d" % mv["state"], "cat=%s" % mv["cat"], "stance=%s" % mv["stance"], "cost=%d" % mv["cost"],
                   "co=%d" % mv.get("co", 0), "steps=%s" % steps_str(mv["steps"]), "cmd=%s" % enc(mv["cmd"])]
         for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff", "sd",
-                  "ut", "uv", "ux", "uz"):
+                  "ut", "uv", "ux", "uz", "hub"):
             if mv.get(k) is not None:
                 fields.append("%s=%s" % (k, mv[k]))
         if mv.get("gates"):

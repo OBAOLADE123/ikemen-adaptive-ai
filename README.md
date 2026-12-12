@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.21)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.22.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -148,6 +148,13 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.22.1
+*Update now*, then **rescan** (scan version 8). Coming from v3.21 or older this is the one rescan needed.
+
+### To v3.22
+*Update now*, then **rescan** (scan version 7; the GUI marks old scans "old scan: rescan"). Characters with a mode
+that reads its own buttons (Ms. Marvel's Binary mode) need the rescan to use it.
+
 ### To v3.21
 *Update now* (or *Install / update*); the new setting `NativeAI.study_rounds` is added to your config by itself. No rescan
 needed. What the built-in AI was "seen" doing before v3.21 was mostly thrown away, so characters set to `native` start
@@ -288,7 +295,8 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   the GitHub updater against a fake GitHub: install, keeping settings/profiles/scans, backups, refusing broken, foreign or
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
-  states, which settings stop it, NativeAI.mode = study), `test_tag.py` (48: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_tag.py` (48: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -332,6 +340,35 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.22.1 - modes: smaller ones, anti-spam, taught moves
+Same Ms. Marvel report, plus: fix other characters with a mode like Binary that only has a few attacks.
+* **Never hovering because of the anti-spam rules.** In a mode with few attacks, the anti-spam rules (no more than 2
+  of the same move in a row, no move above half of the recent ones, 45 frames off after a miss) could hold back every
+  one of them at once, and the AI hovered while the meter drained. In a mode without control, when all of its attacks
+  are held back, it now uses one of them anyway. Checked: a two-attack mode whose attacks keep missing used to pause,
+  now never pauses longer than the move itself.
+* **Smaller modes are found.** The scanner took a state for a mode only if it read 3 or more buttons. A mode with just
+  2 is now found too, when both of its moves come back to it by themselves. A rekka's follow-up state, whose follow-ups
+  never come back to it, is not taken for one. Scan version 8 - rescan.
+* **Teaching in a mode** (practice mode, Teach on): what the player does in the mode is kept as examples and used there,
+  with the anti-spam rules still in force (so it mixes in the mode's other attacks).
+
+### v3.22 - modes that read their own buttons (Ms. Marvel's Binary mode)
+Report from the Discord: Ms. Marvel (UltraRoboNinja & ZVitor) did one or two attacks after entering Binary mode, then
+just hovered until the Binary meter ran out, even after being taught.
+* **Why:** Binary mode is a state of its own (3310) that she flies in **without control**: held directions steer her
+  and x / y / z / a / b / c start her Binary attacks, which come back to 3310. The scan found those attacks but listed
+  them as ordinary standing normals (x was even merged with her ground jab), and in 3310 the AI waited for control that
+  never came. Only the prompt answers (v3.20) pressed a button now and then - the one or two attacks.
+* **Scan:** moves read in such a state (a "hub") are marked `hub=<state>`: usable only there, or as a cancel the scan
+  found from one of them. Scan version 7 - rescan.
+* **AI:** in a hub without control it now picks among that hub's attacks the same way it picks moves in neutral (learning,
+  combos and taught examples included), and between them flies toward the opponent (forward, up or down) until in
+  reach. Nothing else is chosen there, and the prompt answers stay out of it. Attacks from the hub are never used on
+  the ground.
+* Characters that idle in a state of their own (Kirbey's Manda, v3.11) use the same marking; their moves were already
+  only used from there in practice.
 
 ### v3.21 - learning from built-in AI patches (native / study)
 Report from the Discord (mondoeggo): with `NativeAI.mode = native` the adaptive AI did not learn from the built-in AI's

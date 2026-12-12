@@ -73,7 +73,7 @@ function S.load(path, max_kb)
 			if id and m.raw and m.state and m.cat then
 				m.state, m.cost, m.co = tonumber(m.state), tonumber(m.cost) or 0, tonumber(m.co) or 0
 				for _, k in ipairs({ "su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "gain", "dmg", "anim",
-						"uv", "ux", "uz" }) do
+						"uv", "ux", "uz", "hub" }) do
 					if m[k] then m[k] = tonumber(m[k]) end
 				end
 				m.rq = m.rq and S.parse_gates(m.rq) or nil

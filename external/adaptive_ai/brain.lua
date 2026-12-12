@@ -497,7 +497,19 @@ function B:valid(a, o, k, mode)
 		if lu and o.t - lu < 900 then return false end
 	end
 	if (a.cat == "evade") ~= (mode == "evade") then return false end
-	if not a.stance[k.st] then return false end
+	-- moves read in a hub state (a mode such as Ms. Marvel's Binary flight, or a state a character idles in) work only
+	-- there, or as a cancel the scan found from one of them; in a hub without control nothing else works
+	local sn = o.me.stateNo
+	if a.hub then
+		if sn ~= a.hub then
+			if mode ~= "cancel" then return false end
+			local row = self.scan_edges and self.scan_edges[sn]
+			if not (row and m and m.state and row[m.state]) then return false end
+		end
+	else
+		if self.hubs and self.hubs[sn] and not o.me.ctrl then return false end
+		if not a.stance[k.st] then return false end
+	end
 	-- what the move needs from the character's own variables (ammo, notes, which stand is out): from the scan
 	if a.rq and not self:gates_ok(a.rq, o) then return false end
 	-- a move that spends an empty resource the character can refill (a Desert Eagle with no bullets only clicks):
@@ -517,6 +529,9 @@ function B:valid(a, o, k, mode)
 	local sup = a.cat == "super" or self.force_super[a.id] or (m and m.super) or false
 	local lu = self.last_use[a.id]
 	if lu and now >= lu and now - lu < gap_for(self, sup and "super" or a.cat) then return false end
+	-- a mode that runs out (Binary meter) with every one of its few attacks held back by the anti-spam rules: any of
+	-- them is better than hovering until it ends
+	if self.hub_relax and a.hub then return true end
 	local lw = self.last_whiff[a.id]
 	if lw and ATTACK[a.cat] and now >= lw and now - lw < self.c.antispam.whiff_lockout then return false end
 	if mode == "cancel" and not ATTACK[a.cat] then return false end
@@ -1387,6 +1402,50 @@ function B:followup(o, k)
 	return bits
 end
 
+-- ---------------------------------------------------------- hub states (modes that read their own inputs)
+-- A hub is a state that reads the character's inputs itself (the scan marks the moves read there). Ms. Marvel's
+-- Binary mode is one: she flies in state 3310 without control, steered by the held directions, and x/y/z/a/b/c start
+-- her Binary attacks, which come back to 3310. Without control the AI used to wait for control that never came (and
+-- the prompt answers threw an attack now and then) until the mode ran out. In a hub without control the AI now picks
+-- among the hub's moves like it does in neutral, and between them flies/steps toward the opponent.
+function B:hub_step(o, k)
+	local me = o.me
+	if not self.hubs or not self.hubs[me.stateNo] or me.ctrl or me.moveType == "H" then
+		self.hub_in = nil
+		return nil
+	end
+	if not self.hub_in then
+		self.hub_in = o.t
+		self.exec = nil
+	end
+	if self.exec then
+		local b = self:run_exec()
+		if self.exec or b ~= 0 then return b end
+	end
+	local d, dy = o.dist or k.d or 0, o.disty or 0
+	local reach = tonumber(self.hubs[me.stateNo]) or 80
+	if o.t >= self.next_t and k.st > 0 and d <= reach + 25 and dy > -60 and dy < 90 then
+		local a = self:choose(o, k, "hub")
+		if not (a and a.hub) then
+			self.hub_relax = true
+			a = self:choose(o, k, "hub")
+			self.hub_relax = nil
+		end
+		if a and a.hub then
+			self:begin(a, o, k)
+			self.next_t = o.t + math.max(1, math.floor(self.c.timing.decision_interval / self.skill))
+			local b = self:run_exec()
+			if b ~= 0 then return b end
+		end
+	end
+	-- steer: close in, keep the opponent a little below (the reach of most flying attacks); the bits mean nothing to a
+	-- hub that does not read held directions
+	local bits = 0
+	if d > 45 then bits = BIT.F elseif d < 0 then bits = BIT.B end
+	if dy < 0 then bits = bits + BIT.U elseif dy > 35 then bits = bits + BIT.D end
+	return bits   -- 0 too: nothing else (prompt answers, blocking) runs in a hub
+end
+
 -- ---------------------------------------------------------- combo breakers / bursts while being hit
 -- Systems such as VPFG's Combo Breaker or OHMSBY-style bursts let a character escape a combo by pressing or holding a
 -- button while being hit. The AI tries it once a combo has gone on for Breaker.min_hits hits, and learns per character
@@ -2024,6 +2083,8 @@ function B:tick_core(o)
 		local tb = self:tag_step(o, k)
 		if tb then return tb, recover end
 	end
+	local hb = self:hub_step(o, k)
+	if hb then return hb, recover end
 	local pb = self:prompt_step(o)
 	if pb then return pb, recover end
 	if me.moveType == "H" or me.stateType == "L" then
@@ -2149,12 +2210,14 @@ function B:set_scan(scan)
 		end
 	end
 	self.scan_states = {}
+	self.hubs = nil
 	self.watch_vars = {}
 	for n in pairs(watch) do self.watch_vars[#self.watch_vars + 1] = n end
 	table.sort(self.watch_vars)
 	for _, mv in ipairs(moves) do
 		local steps = SC.steps(mv.raw, T.motion_hold, T.button_hold)
 		local key = ML.signature(steps) .. ((mv.stanceset[3] and not mv.stanceset[1] and not mv.stanceset[2]) and "A" or "G")
+		if mv.hub then key = key .. "H" .. mv.hub end   -- a hub move is its own action, never merged with a normal one
 		local a = sigs[key]
 		if a then
 			info.matched = info.matched + 1
@@ -2166,6 +2229,12 @@ function B:set_scan(scan)
 			info.added = info.added + 1
 		end
 		if a then
+			if mv.hub then
+				a.hub = mv.hub
+				self.hubs = self.hubs or {}
+				self.hubs[mv.hub] = math.max(self.hubs[mv.hub] == true and 0 or (self.hubs[mv.hub] or 0),
+					(mv.proj == 1 and 400) or (mv.rf or 80))   -- the longest reach of its moves
+			end
 			if mv.state then self.scan_states[mv.state] = self.scan_states[mv.state] or a.id end
 			-- one input listed for several states (one per stand): it needs only what every version needs
 			if a.scan_rq_set then a.rq = common_gates(a.rq, mv.rq) else a.rq, a.scan_rq_set = mv.rq, true end
