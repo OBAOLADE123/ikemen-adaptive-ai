@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.24)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -120,6 +120,9 @@ control, so learning that carries between matches is not possible there. Run you
 * **Movelist:** reads `getMovelist()` (movelist.dat text). `hint` mode confirms and adds moves; `strict` also drops
   blind guesses. Check any file with `python tools/aai_movelist.py movelist.dat`.
 * **Team modes / Random Test:** slots 1-12, benched characters skipped, tag-ins learn, enemies tracked as they change.
+* **Tag teams:** switches, tag / hyper cancels and their learning on Ikemen GO's own tag mode, VPFG's universal tag
+  (plus its assists and counter tags) and PotS's Active Tag; add004's tag system and the Uno Tag System in Simul teams
+  (switches, tag cancels, strikers / assists); characters' own tag moves in Simul (`[Tag]` settings).
   Demo mode is off (`disabled_modes = demo`); `frozen_modes` plays without learning or saving.
 * **Match simulator:** `python tools/simulate.py "path/to/Ikemen GO"` (or the GUI *Simulate* tab) runs batches of real
   CPU-vs-CPU matches, reports KOs versus time-outs per character and can tune settings for characters whose rounds keep
@@ -148,6 +151,15 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.25.1
+*Update now*, then **rescan** (scan version 12: characters patched with the Uno Tag System are marked).
+
+### To v3.25
+*Update now* (its installer moves the pack's three state files to the front of `[Common] States` in
+`save/config.ini` - needed for VPFG and any other system that reads `AILevel` in its own common states; if you update
+by copying files instead, run `python tools/install.py "path/to/Ikemen GO"` once). Then **rescan** (scan version 11: add004 characters are
+marked). New `[Tag]` settings (`vp_counter`, `team_assists`, `assist_every`) are added to your config by the update.
+
 ### To v3.24
 *Update now*, then **rescan** (scan version 10: characters that read their buttons in a helper are marked).
 
@@ -307,7 +319,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_tag.py` (52: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_team_systems.py` (44: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -327,7 +339,8 @@ The simulator is a simple fake fighting game, so every simulator figure below is
 ## Checked in the real game (Ikemen GO 1.0)
 Since v3.23 the pack is tested in Ikemen GO itself (the Linux builds of 1.0 and of a nightly from December 2026, run on a
 virtual screen, with keys sent the way a keyboard sends them), with Kung Fu Man (kfm, kfm720, kfm_zss, kfm_zaxis), the
-VSD DC characters Batman, Superman, Wonder Woman and Supergirl, Retro Suika RSR+ and LB Chizuru. Checked there
+VSD DC characters Batman, Superman, Wonder Woman and Supergirl, Retro Suika RSR+ and LB Chizuru (and, for v3.25, VPFG
+and add004 characters). Checked there
 (v3.23.1 - v3.24):
 * **Nightly build:** the pack installs and runs the same as on 1.0 (single matches, tag teams, `simulate.py`).
 * **Retro Suika's button prompts (v3.9):** they are `command` checks inside her specials, as the scanner assumed. In 10
@@ -358,14 +371,99 @@ VSD DC characters Batman, Superman, Wonder Woman and Supergirl, Retro Suika RSR+
 * **`tools/simulate.py`:** `--fast` (Ikemen's `-speedtest`) runs the mod (2 rounds in 7 s), and so does `--speed 9`.
   `--tmode` was broken (fixed in v3.23.1, see the changelog).
 * **Tag and Simul teams:** see v3.23.
+* **Other tag systems (v3.25):** VPFG 3.0's universal tag (`VP_Tag.zss`) on the nightly build with VPFG's own James Lee
+  and Allen plus Batman and Superman; add004 (the MUGEN `common1.cns` from `mugen_a4b_20210813`, next to the characters
+  or in `data/`) in Simul matches with add004 versions of Cyber Blue and Regina and add004's sample Kung Fu Man and Ryu.
+  See v3.25. The Uno Tag System (types R, S and K) on Kung Fu Man copies patched the way its patcher does: see v3.25.1.
 
 Still not checked in the game: Youmu-Chan's characters (v3.9); how teaching feels with a real person rather than a
-script; Windows-only paths (the GUI, `Start Adaptive AI.bat`); Ikemen GO versions other than 1.0 and that nightly.
+script; Windows-only paths (the GUI, `Start Adaptive AI.bat`); Ikemen GO versions other than 1.0 and that nightly;
+Uno Tag on characters patched by the real Uno Tag Team Patcher (a Windows program; see v3.25.1); the 2020 Ikemen build of add004 (it does not load on current Ikemen GO, see v3.25).
 
 If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_faults.log` and `save/adaptive_ai_rounds.csv`;
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.25.1 - the Uno Tag System
+The Uno Tag System files from the Discord (UnoShe / TurtleUno: type-R 4.1, type-S 4.1, type-K 1.4.1 and Uno Tag Team
+Patcher 2.1) were tried in Ikemen GO (nightly build), Simul teams, AI against AI.
+* **How it works:** the patcher writes the tag system into each character: commands (`palit` = tag, z + c by default;
+  `turtleuno` = assist, s), `[Statedef -1]` entries, its states 1251101-1251133 and `[Statedef -2/-3]` code. The member
+  not fighting stands by in states 1251110-1251115. Its own CPU code runs only with `AILevel` above 0, so with the
+  Adaptive AI (which switches that off) the character's own commands have to be pressed.
+* The patcher is a Windows program and could not be run here, so Kung Fu Man copies were patched the way it does (its
+  three tag types; default buttons; the character's states for run, taunt, assist and hyper filled in). Uno Tag runs in
+  Ikemen GO, types mixed in one team included.
+* What v3.25 already did with it: the scanner found its team moves, and the AI switched now and then - but through its
+  delayed-hyper command (z + c at the end of a quarter circle, which happens to contain the tag button), with the
+  benched member counted as fighting and no assists.
+* Now:
+  * The scanner marks Uno Tag characters (`ut=1`, with the buttons of its tag and assist commands: `utt` / `uta`; scan
+    version 12) and notes it.
+  * Members in its stand-by states count as benched (ready to be called in 1251112-1251114) and stay under the
+    Adaptive AI with no buttons.
+  * Switching (low life, red life, openings) presses the character's own tag command; tag cancels press it during a
+    normal move or special that hits (its "change attack", half a bar); no switch out of supers; assists press its
+    assist command (with half a bar, as it requires). All learned like the other tag systems (`[Tag]` settings).
+  * Of a character's own team moves, the plainest one (no meter, usable standing) is taken as its tag move - Uno Tag
+    also marks its delayed hyper and its desperation "Uno mode".
+  * If a character's tag command is a motion rather than buttons pressed together, the AI performs it as a move; with
+    no assist command found it makes no assist calls.
+* Result: 5 - 10 switches per 2-round match and assists (Uno's partner-assist state), with type-R and type-S
+  characters in one team.
+* Not used: Uno Tag's team hyper, delayed hyper and Uno mode (its own CPU uses them).
+
+### v3.25 - other tag systems: VPFG's universal tag and add004
+Asked for on the Discord ("test characters that use the add004 and Unotag tag system", "account for VPFG's universal
+tag system"). Both were set up and played in Ikemen GO (nightly build), AI against AI.
+* **VPFG's universal tag** (`VP_Tag.zss`, built on PotS's Active Tag code; tag mode). Found in real matches:
+  * **VPFG took the Adaptive AI's characters for its own CPU.** It reads `AILevel` in its common states, which Ikemen
+    runs before ours (they were listed after VPFG's), so the `NoAILevel` flag came a frame too late: VPFG's assist and
+    snap-back buttons ignored the AI, and VPFG's own random CPU switching ran on top of the AI's (12 of 15 switches in
+    two matches were VPFG's, 3 the AI's). **The installer now lists the pack's state files first** in `[Common] States`
+    (and moves them there on an existing install). Afterwards: 19 of 22 switches the AI's own, assists working.
+    This helps with any other common-state system that checks `AILevel` - Ikemen's own `tag.zss` included.
+  * VPFG is recognised by itself (a map its tag code sets on every member). With it the AI presses the tag button
+    alone (forward + tag button is an assist call there), sends no tag / hyper cancel pulse (VPFG's active switch out
+    of a move is free; it charges its own gauge), and does not switch out of combos only on the ground.
+  * **Assists:** forward + tag button calls the partner in for one move (pressed with forward already held - a press of
+    both together did not register). Into a combo or at mid range, at most every `assist_every` (4) seconds; whether it
+    pays is learned like the switches (`Tag.team_assists`). About 15 assists per 2-round match.
+  * **Counter tag:** while being comboed, below `cancel_life`, with a bar and enough of VPFG's tag gauge, the AI tags the
+    partner in to break the combo (`Tag.vp_counter`). Learned too.
+  * VPFG brings the next partner in 2 - 2.3 s after a KO by itself, and its partners have states of their own, so the
+    pack's empty-field rescue (v3.23) now leaves VPFG teams alone, except as a late safety net (4 s after the KO with
+    still nobody in). The field stays empty for 3.5 - 4 s after a KO in VPFG, the same with or without the Adaptive AI:
+    that is VPFG's own KO hand-over.
+  * PotS's Active Tag on its own (without VPFG) is handled the same way, minus assists (it has none: the press would be
+    a plain switch there).
+  * Not used: VPFG's snap-back, aerial rave, dual assault and assemble (its own CPU uses them; the Adaptive AI does not
+    yet).
+* **add004** (PIE's `common1.cns` system for MUGEN, which also runs in Ikemen GO): in **Simul** teams one member fights
+  and the others stand by at the edge (states 190190-190199); y + a with forward or back held switches, y + a alone
+  calls a striker, and a switch out of a normal move or special that hits costs half a bar. Its system runs in a helper
+  that reads only **the team's first player's buttons**, for every member. In Ikemen this works when add004's
+  `common1.cns` (from the MUGEN package, `data/add004/common1.cns`) is next to the characters (`stcommon = common1.cns`
+  in their `.def`) or in Ikemen's `data/` folder. Found in real matches: the AI never switched (0 switches; its
+  partner only came in after a KO), because nothing pressed those buttons. Now:
+  * The scanner marks characters whose common states are add004's (`at=1`, scan version 11) and notes it.
+  * Members in add004's stand-by states count as benched (no attacks, and not targeted as opponents).
+  * The member on the field decides (low life, red life, openings, switch-cancels, strikers - the same learning as tag
+    mode); the buttons go out through the team's first player, also while that one stands by. A benched member stays
+    under the Adaptive AI with no buttons, so the engine's random CPU buttons cannot switch for it.
+  * Result: Cyber Blue / Regina and the sample Kung Fu Man / Ryu switched 5 - 9 times per 2-round match and called
+    strikers.
+  * The add004 build for Ikemen GO 0.94 (`add004ikemen20200830a62`, ZSS common states) does not load on current Ikemen
+    GO (`a4b_common.zss: Unexpected token: majorversion`); it is not supported. The MUGEN add004 is the one to use.
+  * Note: the two `.rar` add004 characters from the Discord gave a CRC error on their `.sff` here (some RAR extractors
+    fail on them); add004 does not change sprites, so the original characters' `.sff` was used.
+* **Uno Tag** (Uno Tag Team Patcher; it writes its tag code into the characters, Simul mode): no files yet at the time;
+  see v3.25.1.
+* **Readiness:** a partner on the bench that is still leaving the screen (Ikemen's and VPFG's `StateTagLeavingScreen`)
+  no longer counts as ready to be called back - a press then did nothing.
+* Checked again on Ikemen's own tag (1.0): 7 of 7 switches the AI's own, no empty field.
+* New settings in `[Tag]`: `vp_counter`, `team_assists`, `assist_every`.
 
 ### v3.24 - characters that read their buttons in a helper (LB Chizuru), nightly build, Retro Suika
 Tested in Ikemen GO (1.0 and a nightly build) with Retro Suika RSR+ and LB Chizuru, sent from the Discord.

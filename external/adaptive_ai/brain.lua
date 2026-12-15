@@ -1726,7 +1726,7 @@ end
 -- with TagIn for one attack - and removed in v3.19.4: Ikemen's tag.zss took the called partner for the new leader and
 -- could leave both sides with nobody on the field.)
 -- A tag cancel starts neutral (a tie stays), so only exploration and what it learns make it switch out of combos.
-local TAG_PRIOR = { low = 0.2, hurt = 0.08, open = 0.05, cancel = 0, dhc = 0.1 }
+local TAG_PRIOR = { low = 0.2, hurt = 0.08, open = 0.05, cancel = 0, dhc = 0.1, counter = 0.1, assist = 0.05 }
 
 local function tag_off(c)
 	return not c or c.mode == "off" or c.mode == 0
@@ -1789,11 +1789,12 @@ function B:tag_combo_situation(o)
 	local me, op = o.me, o.opp
 	if me.moveType ~= "A" or me.moveHit <= 0 or op.moveType ~= "H" then return nil end
 	-- Ikemen's tag.zss only lets a switch through on the ground (seen failing in the air in real matches)
-	-- (by its height too: some characters stay stateType S during a jumping special)
-	if me.stateType == "A" or (me.posY or 0) < -1 then return nil end
+	-- (by its height too: some characters stay stateType S during a jumping special). VPFG's tag switches anywhere.
+	if not T.vp and (me.stateType == "A" or (me.posY or 0) < -1) then return nil end
 	local best, br = self:tag_best_mate(o)
 	if not best then return nil end
 	local super = self.exec and self.exec.a and self.exec.a.cat == "super" or (me.stateNo >= 3000 and me.stateNo <= 3999)
+	if super and (T.a4 or T.uno) then return nil end   -- add004 / Uno Tag switch-cancel normal moves and specials only
 	if super then
 		local r = me.life / math.max(1, me.lifeMax)
 		if on(TC.hyper_cancels) and me.power >= 1000 and r <= (TC.cancel_life or 0.75) and br >= r + 0.1 then return "dhc", best end
@@ -1803,8 +1804,42 @@ function B:tag_combo_situation(o)
 	-- worth it only for someone hurt, handing over to a fresher partner: tag cancels at full life were most of the
 	-- switching seen in real tag matches, and what they gained was too small to tell from chance
 	if r > (TC.cancel_life or 0.75) or br < r + 0.1 then return nil end
-	if on(TC.tag_cancels) and me.power >= 500 then return "cancel", best end
+	if T.uno and not (self.uno_btn and self.uno_btn.tag ~= 0) then return nil end
+	-- VPFG: an active switch out of a move is free (only its own short switch cooldown)
+	if on(TC.tag_cancels) and (me.power >= 500 or T.vp) then return "cancel", best end
 	return nil
+end
+
+-- VPFG (and PotS's Active Tag it is built on) only: being hit, a counter tag (its tag gauge and a bar of power) gets
+-- the partner in to break the combo
+function B:tag_hit_situation(o)
+	local T, TC = o.team, self.c.tag
+	if not T or not T.vp or T.waiting == 0 or tag_off(TC) or not on(TC.vp_counter or 1) then return nil end
+	local me = o.me
+	if me.moveType ~= "H" or me.power < 1000 then return nil end
+	if T.vp_gauge and T.vp_cost and T.vp_gauge < T.vp_cost then return nil end
+	local r = me.life / math.max(1, me.lifeMax)
+	local best, br = self:tag_best_mate(o)
+	if not best or r > (TC.cancel_life or 0.75) or br < r + 0.1 then return nil end
+	return "counter", best
+end
+
+-- VPFG and add004 only: call a partner in for one move (VPFG: forward + the tag button; add004: y + a, a "striker").
+-- The partner goes back out by itself. Worth it or not is learned like the switches.
+function B:tag_assist_situation(o)
+	local T, TC = o.team, self.c.tag
+	local uno = T and T.uno and self.uno_btn and self.uno_btn.assist ~= 0
+	if not T or not ((T.vp and T.vpa) or T.a4 or uno) or T.waiting == 0 or tag_off(TC) or not on(TC.team_assists or 1) then return nil end
+	local me, op = o.me, o.opp
+	if uno and not T.a4 and not T.vp and me.power < 500 then return nil end   -- Uno Tag's assist takes half a bar
+	if not me.ctrl or me.stateType == "A" or self.exec then return nil end
+	local d = math.abs(o.dist or 0)
+	-- the opponent reeling close by (the assist adds to the combo), or keeping away at mid range (it covers the approach)
+	local s = (op.moveType == "H" and d < 160) or (op.moveType ~= "A" and d >= 110 and d <= 260)
+	if not s then return nil end
+	local best = self:tag_best_mate(o)
+	if not best then return nil end
+	return "assist", best
 end
 
 function B:tag_q(s)
@@ -1819,6 +1854,23 @@ end
 function B:tag_buttons(s, o, mate)
 	local T = o.team
 	local bit = tag_bit(T.order, o.me.pn, mate.pn)
+	-- VPFG: its tag takes its own gauge / power; no pulse (adaptive_ai_tag.zss leaves VPFG teams alone too).
+	-- Its tag buttons must be pressed without a direction held (forward + w / d is an assist call there).
+	if T.vp then
+		if s == "assist" then return bit, BIT.F, 0 end
+		return bit, 0, 0
+	end
+	-- Uno Tag System (Simul): the character's own tag / assist commands
+	if T.uno and self.uno_btn then
+		if s == "assist" then return self.uno_btn.assist, 0, 0 end
+		return self.uno_btn.tag, 0, 0
+	end
+	-- add004 (Simul): y + a with forward held switches (out of a move too, for half a bar: its "switch-cancel");
+	-- y + a alone calls the partner in for a strike
+	if T.a4 then
+		if s == "assist" then return BIT.y + BIT.a, 0, 0 end
+		return BIT.y + BIT.a, BIT.F, 0
+	end
 	if s == "cancel" then return bit, 0, BIT.tc end
 	if s == "dhc" then return bit, 0, BIT.hc end
 	return bit, 0, 0
@@ -1835,13 +1887,14 @@ function B:tag_step(o, k)
 			self.tag_want = nil
 			return nil
 		end
-		if me.moveType == "H" then
+		if me.moveType == "H" and w.s ~= "counter" then
 			if w.kind ~= "switch" then self.tag_want = nil end
 			return nil
 		end
 		-- something happened (the tag-out animation began, the move went on): stop - pressing again would ask the system
 		-- for a second switch (out, and straight back in or on to the third member)
-		if me.stateNo ~= w.state0 then
+		-- (an assist call walks a step while forward is held before its press)
+		if me.stateNo ~= w.state0 and not (w.assist and o.t - w.t0 < 4 and me.moveType ~= "A") then
 			self.tag_want = nil
 			return nil
 		end
@@ -1850,6 +1903,13 @@ function B:tag_step(o, k)
 		-- gets no second try: its meter is already spent)
 		local dt = o.t - w.t0
 		if w.pulse ~= 0 then return dt < 2 and w.bit or nil end
+		-- an assist call: forward held first, the tag button once while it is held (VPFG's "/$F,w": a press of w
+		-- with forward already down; w alone would be a switch). Once: a second press would call another partner.
+		if w.route then self.route_t = o.t end
+		if w.s == "assist" then
+			if dt < 5 then return w.hold + ((dt >= 2 and dt < 4) and w.bit or 0) end
+			return nil
+		end
 		return w.hold + ((dt < 2 or (dt >= 20 and dt < 22)) and w.bit or 0)
 	end
 	for _, r in ipairs(self.tag_pend) do
@@ -1859,19 +1919,26 @@ function B:tag_step(o, k)
 			self.tag_fail[r.s] = 0
 		end
 	end
-	if me.moveType == "H" or me.stateType == "L" or o.t < (self.tag_next or 0) then return nil end
+	if me.stateType == "L" or o.t < (self.tag_next or 0) then return nil end
 	local s, mate
-	if me.moveType == "A" then
+	if me.moveType == "H" then
+		s, mate = self:tag_hit_situation(o)
+	elseif me.moveType == "A" then
 		s, mate = self:tag_combo_situation(o)
 	elseif me.ctrl and me.stateType ~= "A" and not self.exec then
 		s, mate = self:tag_situation(o)
+		if not s and o.t >= (self.assist_next or 0) then
+			s, mate = self:tag_assist_situation(o)
+			if s then self.assist_next = o.t + 60 * (self.c.tag.assist_every or 4) end
+		end
 	end
 	if not s or self.tag_dead[s] then return nil end
+	if s == "assist" then return self:tag_assist_step(o, s, mate) end
 	-- the whole team waits after any switch (the partner that just came in does not switch straight back out)
 	local since = o.team.since_switch or 1e9
 	local cool = 60 * (self.c.tag.cooldown or 12)
 	-- low life may leave sooner (half the wait): better out than KO'd
-	if since < (s == "low" and cool / 2 or cool) then return nil end
+	if since < ((s == "low" or s == "counter") and cool / 2 or cool) then return nil end
 	if o.t - (self.round_t0 or o.t) < 300 then return nil end -- not in a round's first 5 s
 	-- never right after the other side switched: two switches at once can leave both incoming partners waiting off
 	-- screen for each other
@@ -1890,7 +1957,7 @@ function B:tag_step(o, k)
 	end
 	self.tag_last = { s = s, arm = arm, t = o.t }
 	if arm ~= "tag" then return nil end
-	if T.waiting == 0 and self.pt_tag then
+	if self.pt_tag and (T.waiting == 0 or (T.uno and not (self.uno_btn and self.uno_btn.tag ~= 0))) then
 		-- the character's own tag move (Simul): done like a move; it worked when the character enters its state
 		local r = self.tag_pend[#self.tag_pend]
 		if r and r.t0 == o.t then r.own = self.pt_tag.state end
@@ -1903,9 +1970,34 @@ function B:tag_step(o, k)
 	self.tag_next = o.t + cool
 	-- after a tag / hyper cancel the partner comes in attacking / with a super (the engine passes this on)
 	if s == "cancel" or s == "dhc" then self.tag_entry_req = s == "dhc" and "super" or "attack" end
+	local route = T.a4 and T.a4_root and T.a4_root ~= o.me.pn or nil
 	self.tag_want = { t0 = o.t, state0 = o.me.stateNo, till = o.t + 24, bit = bit, pulse = pulse,
-		hold = hold, s = s, kind = "switch", need_ctrl = (s == "low" or s == "hurt" or s == "open") }
+		hold = hold, s = s, kind = "switch", need_ctrl = (s == "low" or s == "hurt" or s == "open"), route = route }
+	if route then self.route_t = o.t end
 	return hold + bit + pulse
+end
+
+-- an assist call (VPFG): learned like a switch (call / don't call), judged by what happens to both teams' life
+function B:tag_assist_step(o, s, mate)
+	if o.t - (self.round_t0 or o.t) < 300 then return nil end -- not in a round's first 5 s
+	local qt, qs = self:tag_q(s)
+	local arm
+	if self.rng() < (self.c.tag.explore or 0.08) then arm = self.rng() < 0.5 and "tag" or "stay"
+	else arm = qt > qs + 0.03 and "tag" or "stay" end
+	local T = o.team
+	if #self.tag_pend < 8 then
+		self.tag_pend[#self.tag_pend + 1] = { s = s, arm = arm, t0 = o.t, life = T.life, opp_life = T.opp_life, ko = T.ko,
+			opp_ko = T.opp_ko, assist = mate.pn }
+	end
+	self.tag_last = { s = s, arm = arm, t = o.t }
+	if arm ~= "tag" then return nil end
+	local bit, hold = self:tag_buttons(s, o, mate)
+	self.exec = nil
+	local route = T.a4 and T.a4_root and T.a4_root ~= o.me.pn or nil
+	self.tag_want = { t0 = o.t, state0 = o.me.stateNo, till = o.t + 6, bit = bit, pulse = 0, hold = hold, s = s,
+		kind = "assist", assist = true, route = route }
+	if route then self.route_t = o.t end
+	return hold
 end
 
 -- the partner that just came in through a tag cancel / hyper cancel opens with an attack / a super
@@ -1938,11 +2030,17 @@ function B:tag_settle(t, v, rs)
 	for _, r in ipairs(self.tag_pend or {}) do
 		if r.arm == "tag" and not r.tagged then
 			local happened = v.self_standby
+			if r.assist then
+				happened = false
+				for _, m in ipairs(v.mates or {}) do
+					if m.pn == r.assist and not m.benched then happened = true end
+				end
+			end
 			if happened then
 				r.tagged = true
 				self.tag_ok[r.s] = (self.tag_ok[r.s] or 0) + 1
 				self.tag_fail[r.s] = 0
-				if w and w.t0 == r.t0 then w.seen_out = true end
+				if w and w.t0 == r.t0 and not r.assist then w.seen_out = true end
 			end
 		end
 		-- a switch after which nobody of the team is on the field: the tag system and the AI disagree about something
@@ -1952,7 +2050,7 @@ function B:tag_settle(t, v, rs)
 				self.tag_empty = (self.tag_empty or 0) + 1
 				r.bad = true
 				if self.tag_empty >= 2 then
-					for _, k in ipairs({ "low", "hurt", "open", "cancel", "dhc" }) do self.tag_dead[k] = true end
+					for _, k in ipairs({ "low", "hurt", "open", "cancel", "dhc", "counter" }) do self.tag_dead[k] = true end
 				end
 			end
 			if r.arm == "tag" and not r.tagged then
@@ -2215,6 +2313,9 @@ function B:set_scan(scan)
 	self.evades = {}
 	self.utils, self.refill_of, self.util_fail, self.util_dead = {}, {}, {}, {}
 	self.pt_tag = nil
+	-- Uno Tag System: its tag and assist commands, when they are buttons pressed together (scan meta utt / uta)
+	local mt = scan.meta or {}
+	self.uno_btn = mt.ut == 1 and { tag = tonumber(mt.utt) or 0, assist = tonumber(mt.uta) or 0 } or nil
 	local watch = {}
 	for _, mv in ipairs(scan.moves) do
 		for _, g in ipairs(mv.rq or {}) do watch[g[1]] = true end
@@ -2231,9 +2332,12 @@ function B:set_scan(scan)
 		elseif mv.cat == "partner" then
 			-- the character's own tag system (Simul teams): its tag move is used only by the tag decisions; assists
 			-- are left alone
-			if mv.ptr == "tag" and not self.pt_tag then
+			-- (the plainest one: no meter, usable standing - Uno Tag also has a delayed hyper and a desperation mode
+			-- marked as team moves, v3.25.1)
+			local function rank(m) return (m.cost or 0) * 10 + ((m.stanceset and m.stanceset[1]) and 0 or 5) end
+			if mv.ptr == "tag" and (not self.pt_tag or rank(mv) < self.pt_tag.rank) then
 				local a = { id = mv.id, cat = "partner", steps = SC.steps(mv.raw, T.motion_hold, T.button_hold), stance = {},
-					name = mv.cmd, rq = mv.rq, state = mv.state, scan = true }
+					name = mv.cmd, rq = mv.rq, state = mv.state, scan = true, rank = rank(mv) }
 				for k2 in pairs(mv.stanceset) do a.stance[k2] = true end
 				self.pt_tag = a
 				self.byid[a.id] = a

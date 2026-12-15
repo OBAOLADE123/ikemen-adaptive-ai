@@ -7,6 +7,8 @@
 #    a super). On the ground only (tag.zss refuses a switch in the air), and the meter is only taken once the switch
 #    has happened.
 # The ideas for these come from tag systems such as BurningSoul's addtag.
+# VPFG's universal tag (VP_Tag.zss, PotS's Active Tag code) uses the same w / d buttons; the cancel pulses and the
+# KO rescue below leave VPFG teams alone (it charges its own gauge and hands over after a KO by itself) - v3.25.
 # If Ikemen GO reports an error in this file, reinstall with --no-tag (the rest of the AI keeps working).
 
 [StateDef -4]
@@ -18,12 +20,13 @@ ignoreHitPause if !isHelper && map(aai_on) = 1 {
 	if map(aai_td) = 1 {
 		assertInput{flag: d}
 	}
-	if map(aai_tc) = 1 && roundState = 2 && moveType = A && power >= 500 && pos y >= 0 {
+	# (not with VPFG's universal tag, VP_Tag.zss: it lets an active switch out of a move through by itself, free)
+	if map(aai_tc) = 1 && roundState = 2 && moveType = A && power >= 500 && pos y >= 0 && map(_potstag_facing) = 0 {
 		map(aai_zcost) := 500;
 		map(aai_zwait) := 20;
 		ctrlSet{value: 1}
 	}
-	if map(aai_hc) = 1 && roundState = 2 && moveType = A && power >= 1000 && pos y >= 0 {
+	if map(aai_hc) = 1 && roundState = 2 && moveType = A && power >= 1000 && pos y >= 0 && map(_potstag_facing) = 0 {
 		map(aai_zcost) := 1000;
 		map(aai_zwait) := 20;
 		ctrlSet{value: 1}
@@ -49,18 +52,23 @@ ignoreHitPause if !isHelper && map(aai_zcost) > 0 {
 # over the KO) it never does: it fights on as a "partner", tag.zss sends it back out, and its side stays empty until
 # the time runs out. Found by running real tag matches. This fixes it for every team, Adaptive AI or not.
 #===============================================================================
+# VPFG's universal tag (VP_Tag.zss; v3.25) brings the next partner in by itself 2 - 2.3 s after a KO, and its partners
+# have states of their own (assists, cross-overs) - so with it only the late safety net below runs: 4 s after the KO
+# with still nobody in.
 [StateDef -2]
 
 ignoreHitPause if !isHelper && teamMode = Tag && roundState = 2 && alive && playerNo != teamLeader
 	&& numPartner > 0 && player(teamLeader),alive = 0 {
-	if stateNo != const(StateTagWaitingOutside) && stateNo != const(StateTagJumpingIn) && stateNo != const(StateTagEnteringScreen) {
+	if map(_potstag_facing) = 0
+		&& stateNo != const(StateTagWaitingOutside) && stateNo != const(StateTagJumpingIn) && stateNo != const(StateTagEnteringScreen) {
 		# fighting on the field (or just sent out again): take over as the leader
 		tagIn{leader: playerNo}
 		if stateNo = const(StateTagLeavingScreen) {
 			selfState{value: const(StateStand); ctrl: 1}
 		}
 	} else if stateNo = const(StateTagWaitingOutside)
-		&& player(teamLeader),stateNo = const(StateDownedGetHit_lyingDefeated) && player(teamLeader),time >= 90 {
+		&& player(teamLeader),stateNo = const(StateDownedGetHit_lyingDefeated) && player(teamLeader),time >= 90
+		&& (map(_potstag_facing) = 0 || player(teamLeader),map(_potstag_deathtimer) >= 240) {
 		# the leader has been lying KO'd for 1.5 s and nobody came in: the first partner still standing jumps in
 		let first = 1;
 		for i = 1; numPartner; 1 {

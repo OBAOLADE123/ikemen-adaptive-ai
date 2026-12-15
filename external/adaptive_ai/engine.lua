@@ -544,11 +544,53 @@ end
 
 -- ------------------------------------------------------------------ tag teams
 -- Who is off the field: Ikemen GO's tag mode benches the partners with TagOut (standby).
-local function bench_state()
+-- add004 (common states of that name, Simul teams): the members not fighting stand by in its states 190190-190199;
+-- 190191 / 190192 = waiting, ready to switch in (190192: ready to strike too). Only for characters whose scan says at=1.
+-- Uno Tag System (patched into the characters, Simul teams, v3.25.1): stand-by in 1251109-1251115, ready to be called
+-- in 1251112-1251114.
+local A4_LO, A4_HI = 190190, 190199
+local UNO_LO, UNO_HI = 1251109, 1251115
+local function meta_of(pn)
+	local sl = E.slots and E.slots[pn]
+	local sc = sl and sl.idkey and E.scans[sl.idkey]
+	return sc and sc.meta
+end
+local function a4t_of(pn)
+	local m = meta_of(pn)
+	return (m and m.at == 1) or false
+end
+E.a4t_of = a4t_of
+local function uno_of(pn)
+	local m = meta_of(pn)
+	return (m and m.ut == 1) or false
+end
+E.uno_of = uno_of
+-- a tag system that keeps its benched members in states of its own (add004, Uno Tag)
+local function team_sys_of(pn) return a4t_of(pn) or uno_of(pn) end
+E.team_sys_of = team_sys_of
+-- (the redirect has to be on the player; pn tells whose scan to look at, for add004 / Uno Tag)
+local function bench_state(pn)
 	if standby() then return true, true end
+	if pn and a4t_of(pn) then
+		local st = safe(stateNo)
+		if st and st >= A4_LO and st <= A4_HI then return true, (st == 190191 or st == 190192) end
+	elseif pn and uno_of(pn) then
+		local st = safe(stateNo)
+		if st and st >= UNO_LO and st <= UNO_HI then return true, (st >= 1251112 and st <= 1251114) end
+	end
 	return false, false
 end
 E.bench_state = bench_state
+-- Ikemen's tag states (data/common.const; the same in 1.0 and nightly builds). A partner still leaving the screen is
+-- benched already but cannot be called back yet: only one waiting outside can.
+local TAG_ST_LO, TAG_ST_HI, TAG_ST_WAIT = 6565600, 6565621, 6565611
+E.TAG_ST_WAIT = TAG_ST_WAIT
+-- a character map, where this Ikemen build lets Lua read one (nightly builds; 1.0 has no map() in Lua)
+local function cmap(name)
+	if type(map) ~= "function" then return nil end
+	return safe(map, name)
+end
+E.cmap = cmap
 -- Everyone on each side: who is out, who waits on the bench, how much life each has. Read at most once a frame.
 -- Leaves the redirect on player(pn) for the caller.
 function E.teams(pn)
@@ -559,10 +601,21 @@ function E.teams(pn)
 				local sd = safe(teamSide) or ((q % 2 == 1) and 1 or 2)
 				if sides[sd] then
 					local lm = math.max(1, safe(lifeMax) or 1)
-					local benched, ready = bench_state()
+					local benched, ready = bench_state(q)
+					local st = safe(stateNo)
+					if ready and st and st >= TAG_ST_LO and st <= TAG_ST_HI and st ~= TAG_ST_WAIT then ready = false end
+					-- VPFG's universal tag (VP_Tag.zss, built on PotS's tag code) sets this map on every tag member
+					local vp = (cmap("_potstag_facing") or 0) ~= 0
+					-- VPFG's additions to it (assists, forward + tag button); PotS's own Active Tag has none: there that
+					-- press would be a plain switch
+					local vpa = vp and ((cmap("_vnix_tag_delay") or 0) ~= 0 or (cmap("_vnix_stunned_cfg") or 0) ~= 0
+						or (cmap("_vnix_tag_effect_cfg") or 0) ~= 0)
 					-- standby = waiting on the bench, ready to be brought in; out = not the one fighting
 					sides[sd][#sides[sd] + 1] = { pn = q, life = safe(life) or 0, lifeMax = lm, standby = ready, benched = benched,
-						alive = alive() ~= false, red = safe(redLife) }
+						alive = alive() ~= false, red = safe(redLife), st = st, vp = vp, vpa = vpa, a4 = a4t_of(q), uno = uno_of(q),
+						tm = string.lower(tostring(safe(teamMode) or "")),
+						vp_gauge = vp and cmap("_pots_dash_gauge") or nil, vp_cost = vp and cmap("_potstag_cfg_cost_counter") or nil,
+						power = vp and safe(power) or nil }
 				end
 			end
 		end
@@ -579,6 +632,14 @@ function E.teams(pn)
 	end
 	player(pn)
 	return E.teams_v
+end
+
+-- ------------------------------------------------------------------ add004: buttons pressed for a teammate
+E.side_cmd = {}
+function E.routed_cmd(pn, sidenum)
+	local c = E.side_cmd[sidenum]
+	if c and c.to == pn and E.tick - c.t <= 1 then return c.bits end
+	return nil
 end
 
 -- ------------------------------------------------------------------ the adaptive AI's own tag moves
@@ -605,7 +666,18 @@ function E.team_view(pn, sidenum)
 		opp_since_switch = E.tick - ((E.side_switch_t or {})[3 - sidenum] or -100000) }
 	v.out = 0
 	for _, m in ipairs(mine) do
-		if m.pn == pn then v.self_standby = m.benched end
+		if m.vp then v.vp = true end
+		if m.vpa then v.vpa = true end
+		if m.uno and m.tm ~= "tag" then v.uno = true end
+		-- add004: its system reads the buttons of the team's first player (lowest player number) for everyone
+		if m.a4 and m.tm ~= "tag" then
+			v.a4 = true
+			if not v.a4_root or m.pn < v.a4_root then v.a4_root = m.pn end
+		end
+		if m.pn == pn then
+			v.self_standby = m.benched
+			v.vp_gauge, v.vp_cost = m.vp_gauge, m.vp_cost
+		end
 		if not m.benched and m.alive and m.life > 0 then v.out = v.out + 1 end
 		v.life = v.life + math.max(0, m.life)
 		if not m.alive or m.life <= 0 then v.ko = v.ko + 1 end
@@ -627,7 +699,7 @@ local function find_enemy(pn)
 	for i = 0, 3 do
 		player(pn)
 		if enemyNear(i) then
-			if not bench_state() and alive() then return i end
+			if not bench_state(safe(playerNo)) and alive() then return i end
 		else
 			break
 		end
@@ -843,7 +915,7 @@ function E.step()
 				sl.why = ai == 0 and "human-controlled (not watched: Learning.observe_humans=0 or algorithm=reinforcement)" or ("CPU below Ikemen AI level " .. tostring(E.cfg.general.min_ai_level))
 				if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end
 			else
-				local active = (not bench_state()) and alive()
+				local active = (not bench_state(pn)) and alive()
 				-- round bookkeeping applies to everyone who fought, benched or not
 				if rs <= 2 then sl.round_done = false end
 				if rs >= 3 and sl.brain and sl.fought and not sl.round_done then
@@ -872,7 +944,11 @@ function E.step()
 					player(pn)
 					if not sl.brain and alive() then get_profile(sl.idkey) player(pn) end -- ready before it is tagged in
 					sl.why = active and "no enemy to fight" or "benched / KO'd"
-					if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end
+					local rc = E.routed_cmd(pn, sidenum)
+					-- add004 / Uno Tag stand-by: stays under the Adaptive AI (its own AI silenced, no buttons). add004's team's first
+					-- player's buttons drive add004's switches and strikes: the engine's random CPU buttons must not.
+					if kind == "ai" and (rc or (team_sys_of(pn) and alive())) then publish(sl, rc or 0, false, true)
+					elseif sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end
 				else
 					player(pn)
 					local prof = sl.brain and sl.brain.p or get_profile(sl.idkey)
@@ -933,6 +1009,13 @@ function E.step()
 							br:tick_observer(obs)
 						else
 							local bits, rec = br:tick(obs)
+							-- add004: a team button press goes out through the team's first player (next frame)
+							if br.route_t == obs.t and obs.team and obs.team.a4_root and obs.team.a4_root ~= pn then
+								E.side_cmd[sidenum] = { bits = bits, t = E.tick, to = obs.team.a4_root }
+								bits = 0
+							end
+							local rc = E.routed_cmd(pn, sidenum)
+							if rc then bits = rc end
 							publish(sl, bits, rec, true)
 							E.tag_requests(br, pn, sidenum)
 						end

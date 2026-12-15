@@ -429,7 +429,9 @@ def strip_ai_cond(text):
 # 8: a smaller mode (two buttons) whose moves come back to it is a hub too (v3.22.1)
 # 9: a character's own tag system: team moves (cat=partner, ptr=tag|assist), no longer taken for evades (v3.23)
 # 10: kh=1 - buttons read in a keyctrl helper (input buffer): AI level set to 0 for it (v3.24)
-SCAN_VERSION = 10
+# 11: at=1 - the character's common states (stcommon) are add004's, with its tag system for Simul teams (v3.25)
+# 12: ut=1 (+ utt / uta buttons) - Uno Tag System (type-R / -S / -K) patched into the character (v3.25.1)
+SCAN_VERSION = 12
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -1567,11 +1569,57 @@ def find_files(def_path):
     cns = res(files.get("cns"))
     sts = [res(files.get("st%d" % i)) for i in range(10)] + [res(files.get("st"))]
     airs = res(files.get("anim"))
+    # its common states: the character's folder first, then the game's data folder (as Ikemen GO looks for them)
+    stc = res(files.get("stcommon"))
+    if not stc and files.get("stcommon"):
+        game_data = os.path.join(base, os.pardir, os.pardir, "data")
+        nm = files.get("stcommon").strip().strip('"').replace("\\", os.sep)
+        for cand in (os.path.join(game_data, nm), os.path.join(game_data, os.path.basename(nm))):
+            if os.path.exists(cand):
+                stc = cand
+                break
     info = {}
     for head, kv in secs:
         if head == "info":
             info = dict(kv)
-    return dict(cmd=cmd, cns=cns, st=[p for p in sts if p], air=airs, name=info.get("displayname", info.get("name", "")).strip('"'))
+    return dict(cmd=cmd, cns=cns, st=[p for p in sts if p], air=airs, name=info.get("displayname", info.get("name", "")).strip('"'),
+                stcommon=stc)
+
+
+def button_bits(raw):
+    """'z+c' -> 576: a command of buttons pressed together (no motion, no hold, no release); else None"""
+    raw = (raw or "").strip().strip('"')
+    if not raw or re.search(r"[~,/$>]", raw):
+        return None
+    bits = 0
+    for t in raw.split("+"):
+        t = t.strip()
+        v = {"a": 16, "b": 32, "c": 64, "x": 128, "y": 256, "z": 512, "s": 1024}.get(t)
+        if v is None:
+            return None
+        bits |= v
+    return bits or None
+
+
+def uno_tag(commands, states):
+    """Uno Tag System (UnoShe / TurtleUno, put into a character by Uno Tag Team Patcher; Simul teams): the member
+    not fighting stands by in states 1251110-1251115, its own "palit" command (z+c by default) switches, "turtleuno"
+    (s) calls the partner in for an assist. -> None or dict(tag=bits or 0, assist=bits or 0)"""
+    if "palit" not in commands or not any(1251110 <= n <= 1251115 for n in states):
+        return None
+    return dict(tag=button_bits(commands.get("palit")) or 0, assist=button_bits(commands.get("turtleuno")) or 0)
+
+
+def add004_tag(path):
+    """add004 (a common1.cns for MUGEN / Ikemen GO by PIE): in Simul teams one member fights while the others stand by
+    (states 190190-190199); y + a + forward/back switches, y + a calls the partner in for a strike. All of it runs in a
+    system helper (90900) that reads the inputs of the team's first player."""
+    if not path or not os.path.exists(path):
+        return False
+    t = read_text(path)
+    if "tag_mode_cmd_change" in t:
+        return True
+    return "90900" in t and "190191" in t and re.search(r'root\s*,\s*command\s*=\s*"y"', t, re.I) is not None
 
 
 AI_TRIGGER_RE = re.compile(r"\bailevelf?\b", re.I)
@@ -2001,11 +2049,19 @@ def scan_character(def_path):
     # inputs a move waits for after it started (follow-ups, button prompts)
     fol = parse_followups(states, commands, buf, sorted(have))
     fol = [x for x in fol if x[1] != x[0] and x[1] not in have]   # cancels into other moves are combo routes, not prompts
+    uno = uno_tag(commands, states)
+    if uno:
+        notes.append("uses Uno Tag System: in Simul teams the Adaptive AI switches with its tag command%s"
+                     % (" and calls assists" if uno["assist"] else ""))
+    if add004_tag(f.get("stcommon")):
+        notes.append("uses add004's tag system (its common states): in Simul teams the Adaptive AI switches with y + a + "
+                     "forward and calls strikers with y + a")
     kh = keyctrl_input_helpers(states)
     if kh:
         notes.append("reads its buttons in a helper (state %s): the AI level is set to 0 while Adaptive AI plays it" % kh[0])
     meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds, ag=1 if ai_gate else 0, a4=1 if f.get("_early") else 0,
-                kh=1 if kh else 0, ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
+                kh=1 if kh else 0, at=1 if add004_tag(f.get("stcommon")) else 0,
+                ut=1 if uno else 0, utt=(uno or {}).get("tag", 0), uta=(uno or {}).get("assist", 0), ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
     meta.update(power_features(moves, edges, consts["life"]))
     return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes, followups=fol)
 
@@ -2099,6 +2155,10 @@ def write_scan(scan, path):
         L[1] += " a4=1"
     if scan["meta"].get("kh"):
         L[1] += " kh=1"
+    if scan["meta"].get("at"):
+        L[1] += " at=1"
+    if scan["meta"].get("ut"):
+        L[1] += " ut=1 utt=%d uta=%d" % (scan["meta"].get("utt") or 0, scan["meta"].get("uta") or 0)
     for k in ("ao", "ar", "am"):
         if scan["meta"].get(k):
             L[1] += " %s=%d" % (k, scan["meta"][k])

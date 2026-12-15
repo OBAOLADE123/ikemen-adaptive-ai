@@ -258,6 +258,9 @@ return {
 		cancel_life = 0.75,
 		explore = 0.08,
 		judge_seconds = 5,
+		vp_counter = "on",
+		team_assists = "on",
+		assist_every = 4,
 	},
 	teach = {
 		mode = "auto",

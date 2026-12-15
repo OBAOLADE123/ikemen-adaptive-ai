@@ -18,6 +18,7 @@ PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ZSS = "data/adaptive_ai.zss"
 TAG_ZSS = "data/adaptive_ai_tag.zss"           # the tag buttons w / d (Ikemen GO builds with tag mode)
 NATIVE_ZSS = "data/adaptive_ai_native.zss"   # silences characters' built-in AI (needs a recent Ikemen GO build)
+OUR_ORDER = [ZSS, NATIVE_ZSS, TAG_ZSS]          # listed first in [Common] States, in this order
 CORE = [
     "external/adaptive_ai/util.lua", "external/adaptive_ai/defaults.lua", "external/adaptive_ai/movelist.lua",
     "external/adaptive_ai/persist.lua", "external/adaptive_ai/scan.lua", "external/adaptive_ai/teach.lua",
@@ -47,9 +48,20 @@ def patch_config(path, add, zss=ZSS, backup=True):
         if sec == "common" and m:
             items = [x.strip() for x in m.group(2).split(",") if x.strip()]
             has = zss in items
-            if add and has or (not add and not has):
-                return None
-            items = items + [zss] if add else [x for x in items if x != zss]
+            if add:
+                # ours go first, in this order (v3.25): the native file's NoAILevel has to be on before the states of
+                # systems such as VPFG's universal tag read AILevel in the same frame - listed after them, VPFG took
+                # the Adaptive AI for its own CPU and ignored its assist buttons
+                items = items if has else items + [zss]
+                ours = [x for x in OUR_ORDER if x in items]
+                new = ours + [x for x in items if x not in OUR_ORDER]
+                if new == items:
+                    return None
+                items = new
+            else:
+                if not has:
+                    return None
+                items = [x for x in items if x != zss]
             lines[i] = m.group(1) + ", ".join(items)
             if backup:
                 shutil.copyfile(path, path + ".aai.bak")

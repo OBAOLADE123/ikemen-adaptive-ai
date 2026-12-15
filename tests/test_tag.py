@@ -315,9 +315,13 @@ try:
         install.install(d)
     ini = open(os.path.join(d, "save", "config.ini")).read()
     check("addtag" not in ini and "Cmd = data/common.cmd" in ini and "Air = data/common.air" in ini
-          and "States = data/functions.zss, data/action.zss, data/system.zss, data/training.zss" in ini
+          and "data/functions.zss, data/action.zss, data/system.zss, data/training.zss" in ini
           and "Difficulty = 1" in ini and "Fx = data/gofx/gofx.def" in ini,
           "an addtag set up by the pack is taken out of config.ini on update; the rest is left alone")
+    st = [l for l in ini.splitlines() if l.startswith("States")][0].split("=", 1)[1].split(",")
+    st = [x.strip() for x in st]
+    check(st[:2] == ["data/adaptive_ai.zss", "data/adaptive_ai_native.zss"] and "data/adaptive_ai_tag.zss" in st[:3],
+          "(v3.25) the pack's state files go first, native flags before any other system reads AILevel: %s" % st[:4])
     check(not os.path.exists(os.path.join(d, "data", "addtag")) and "Took addtag out" in out.getvalue(),
           "its folder is deleted and the installer says so")
     check(os.path.isfile(os.path.join(d, "save", "config.ini.addtag_removed.bak")), "with a backup of config.ini")
