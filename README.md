@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.22.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.23)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -148,6 +148,11 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.23
+*Update now*, then **rescan** (scan version 9: characters with a tag system of their own get their team moves marked).
+The update moves `[Tag] cooldown` from 8 to 12 and `explore` from 0.15 to 0.08 if you never changed them, and adds
+`cancel_life`. Learned tag data is kept.
+
 ### To v3.22.1
 *Update now*, then **rescan** (scan version 8). Coming from v3.21 or older this is the one rescan needed.
 
@@ -296,7 +301,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_tag.py` (48: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_team_real.py` (17: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_tag.py` (52: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -340,6 +345,38 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.23 - tag teams tested in real Ikemen GO matches
+The experimental tag support was fixed by running real matches: Ikemen GO 1.0 (Linux build) with Batman, Superman, Wonder
+Woman, Supergirl and the Kung Fu Man variants, in 2v2 and 3v3 Tag and in Simul, every player logged every frame. About
+30 tag matches and 3 Simul matches were played across the test runs. What they showed, and what changed:
+* **Nobody on the field until the time ran out (the "empty screen").** After a KO, Ikemen's `tag.zss` brings the next
+  partner in, but that partner only becomes the team leader on the first frame of its jump-in. When a long super was
+  still running and hit it on that frame, it never did: it fought on as a "partner", `tag.zss` walked it back off the
+  screen, and its side stayed empty for the rest of the round. `data/adaptive_ai_tag.zss` now makes a partner that is
+  fighting while its leader is KO'd take over as the leader, and if nobody comes in 1.5 s after a KO, the first partner
+  still waiting jumps in. This fixes it for every tag team, whether Adaptive AI plays it or not. Checked by forcing the
+  bad case in a real match: before, one side stayed empty for 50 s; now the partner takes over and the match ends
+  normally.
+* **Calmer switching.** Most switches were tag cancels at full life, and what they gained was too small to tell from
+  chance. Tag and hyper cancels now happen only below `cancel_life` (75 % life) and only to a partner with at least
+  10 % more life. A switch also has to have shown that it pays by a clear margin, not by a few lucky rounds.
+  `cooldown` goes from 8 s to 12 s (6 s when low on life) and `explore` from 0.15 to 0.08. In the same 2v2 matches
+  switching dropped from about 3.1 to about 2.5 a minute (both teams together), and the switches left are mostly the
+  hurt character going out for a fresher one.
+* **Meter spent on cancels that never happened.** `tag.zss` refused tag cancels in the air, and some hyper cancels during
+  a super's hit pause, after the meter was already gone. Cancels now happen only on the ground (checked by height too:
+  some jumping specials stay "standing"), and the half bar / bar is taken only once the switch has happened.
+* **Characters with a tag system of their own** (087-B's Tag Team template, which the VSD DC characters use; it works
+  in Simul and Turns). Their tag-out and assist calls were scanned as "evades", so in Simul the AI tagged out at random.
+  The scanner now marks them as team moves (`cat=partner`, `ptr=tag` or `assist`). The AI never uses them as ordinary
+  moves. In Simul it uses the tag move through the same tag decisions (low on life, hurt, an opening, to a fresher
+  partner). Assist calls are left alone. In a real Simul match the partners now come in when the one fighting is hurt.
+  In Ikemen's own Tag mode these characters switch their system off, and the AI uses Ikemen's tag buttons as before.
+* Checked along the way: every switch in the logged matches came from the Adaptive AI's own decision (Ikemen's random
+  CPU tag switching stays off), and plain switches always went through.
+* Still open: in Ikemen's basic tag system a partner tagged in by a cancel runs in from the side, so the attack it opens
+  with often whiffs. That is how Ikemen's `tag.zss` works.
 
 ### v3.22.1 - modes: smaller ones, anti-spam, taught moves
 Same Ms. Marvel report, plus: fix other characters with a mode like Binary that only has a few attacks.

@@ -249,13 +249,14 @@ return {
 	},
 	tag = {
 		mode = "on",
-		cooldown = 8,
+		cooldown = 12,
 		low_life = 0.3,
 		hurt_life = 0.6,
 		openings = "on",
 		tag_cancels = "on",
 		hyper_cancels = "on",
-		explore = 0.15,
+		cancel_life = 0.75,
+		explore = 0.08,
 		judge_seconds = 5,
 	},
 	teach = {

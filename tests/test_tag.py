@@ -118,10 +118,19 @@ tm = team(me_life=200)
 tm["since_switch"] = 120
 b = brain("[Tag]\nexplore = 0")
 bits = run(b, 1000, view(life=200), view(pn=1, x=500), tm)
-check(not any(x & (W | D) for x in bits), "a partner that came in 2 s ago does not switch (Tag.cooldown 8 s)")
+check(not any(x & (W | D) for x in bits), "a partner that came in 2 s ago does not switch (Tag.cooldown 12 s; 6 s when low on life)")
 tm["since_switch"] = 9 * 60
 bits = run(brain("[Tag]\nexplore = 0"), 1000, view(life=200), view(pn=1, x=500), tm)
-check(any(x & W for x in bits), "after the cooldown it may")
+check(any(x & W for x in bits), "low on life, after half the cooldown it may")
+tm = team(me_life=500)
+tm["since_switch"] = 9 * 60
+me5 = view(life=500)
+me5["redLife"] = 900
+bits = run(brain("[Tag]\nexplore = 0"), 1000, me5, view(pn=1, x=500), tm)
+check(not any(x & (W | D) for x in bits), "hurt but not low, 9 s in: still waits for the full 12 s")
+tm["since_switch"] = 13 * 60
+bits = run(brain("[Tag]\nexplore = 0"), 1000, me5, view(pn=1, x=500), tm)
+check(any(x & W for x in bits), "and after 12 s it may")
 
 print("== learning ==")
 b = brain("[Tag]\nexplore = 0")
@@ -164,32 +173,46 @@ check(L.eval("function(b) return b.p.tg_low_tn or 0 end")(nt) == 0, "and failed 
 print("== tag cancels and hyper cancels (the AI's own, on Ikemen's tag mode) ==")
 TC, HC = 131072, 262144
 b = brain("[Tag]\nexplore = 0")
-hit0 = view(life=800, mt="A", state=210, ctrl=False)
+hit0 = view(life=600, mt="A", state=210, ctrl=False)
 hit0["moveHit"], hit0["power"] = 1, 600
-bits = run(b, 1000, hit0, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
+bits = run(b, 1000, hit0, view(pn=1, mt="H", ctrl=False), team(me_life=600), frames=6)
 check(not any(x & (W | TC) for x in bits), "a tag cancel starts neutral: without having learned it pays, it stays (v3.19.4)")
 b = brain("[Tag]\nexplore = 0")
 L.eval("function(b) b.p.tg_cancel_t, b.p.tg_cancel_tn = 0.2, 5 end")(b)
-hit = view(life=800, mt="A", state=210, ctrl=False)
+hit = view(life=600, mt="A", state=210, ctrl=False)
 hit["moveHit"] = 1
 hit["power"] = 600
-bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
+bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=600), frames=6)
 check(bits[0] & W and bits[0] & TC and not any(x & TC for x in bits[1:]),
       "once learned as good, a normal that hits with half a bar: tag cancel - w with a one-frame pulse (the zss takes half a bar, gives control)")
 check(L.eval("function(b) return b.tag_entry_req end")(b) == "attack", "and the partner is told to come in attacking")
 hit["power"] = 300
 b = brain("[Tag]\nexplore = 0")
-bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
+bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=600), frames=6)
 check(not any(x & (D | W | TC) for x in bits), "without half a bar: no cancel")
-sup = view(life=800, mt="A", state=3000, ctrl=False)
+sup = view(life=600, mt="A", state=3000, ctrl=False)
 sup["moveHit"], sup["power"] = 2, 1500
 b = brain("[Tag]\nexplore = 0")
-bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
+bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=600), frames=6)
 check(bits[0] & W and bits[0] & HC, "a super that hits, with a bar: hyper cancel (w + its pulse)")
 check(L.eval("function(b) return b.tag_entry_req end")(b) == "super", "and the partner is told to come in with a super")
 b = brain("[Tag]\nexplore = 0\nhyper_cancels = off")
-bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=800), frames=6)
+bits = run(b, 1000, sup, view(pn=1, mt="H", ctrl=False), team(me_life=600), frames=6)
 check(not any(x & (HC | TC) for x in bits), "Tag.hyper_cancels = off: not")
+# v3.23 (seen in real tag matches): no cancels at full life, nor to a partner that is not clearly fresher
+b = brain("[Tag]\nexplore = 0")
+L.eval("function(b) b.p.tg_cancel_t, b.p.tg_cancel_tn, b.p.tg_dhc_t = 0.2, 5, 0.3 end")(b)
+full = view(life=950, mt="A", state=210, ctrl=False)
+full["moveHit"], full["power"] = 1, 1500
+bits = run(b, 1000, full, view(pn=1, mt="H", ctrl=False), team(me_life=950), frames=6)
+supf = view(life=950, mt="A", state=3000, ctrl=False)
+supf["moveHit"], supf["power"] = 2, 1500
+bits += run(b, 1300, supf, view(pn=1, mt="H", ctrl=False), team(me_life=950), frames=6)
+check(not any(x & (W | D | TC | HC) for x in bits), "at nearly full life: no tag cancel and no hyper cancel, even learned as good")
+b = brain("[Tag]\nexplore = 0")
+L.eval("function(b) b.p.tg_cancel_t, b.p.tg_cancel_tn = 0.2, 5 end")(b)
+bits = run(b, 1000, hit, view(pn=1, mt="H", ctrl=False), team(me_life=600, mates=((4, 650),)), frames=6)
+check(not any(x & (W | D | TC) for x in bits), "a partner hardly fresher (65% for 60%): no tag cancel")
 b = brain("[Tag]\nexplore = 0")
 o = L.table_from({"t": 2000, "roundState": 2, "dist": 40, "disty": 0, "me": view(), "opp": view(pn=1, x=340),
                   "team": team(), "entry": "attack"}, recursive=True)
@@ -253,7 +276,7 @@ e.L.execute("STATE[2].life = 1000")
 for i in range(400):
     e.step(1)
     n4 += 1 if e.maps(4).get("aai_tw") else 0
-check(n4 >= 1, "and once 8 s have passed it may switch back to the now healthier P2 (%d)" % n4)
+check(n4 >= 1, "and once 6 s have passed (low on life) it may switch back to the now healthier P2 (%d)" % n4)
 
 print("== installer ==")
 import install

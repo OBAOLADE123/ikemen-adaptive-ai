@@ -160,7 +160,8 @@ def write_settings(values, overrides=None, path=None):
 
 
 # (section, key) -> a previous shipped default that has since changed
-OLD_DEFAULTS = {("breaker", "min_hits"): "4", ("breaker", "chance"): "0.5", ("breaker", "hold_frames"): "10"}
+OLD_DEFAULTS = {("breaker", "min_hits"): "4", ("breaker", "chance"): "0.5", ("breaker", "hold_frames"): "10",
+                ("tag", "cooldown"): "8", ("tag", "explore"): "0.15"}
 
 
 REFRESH_COMMENTS = ("tag",)

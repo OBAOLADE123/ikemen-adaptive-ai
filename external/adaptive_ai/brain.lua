@@ -1746,10 +1746,10 @@ local function tag_bit(order, me_pn, to_pn)
 	return fwd <= back and BIT.w or BIT.d
 end
 
-function B:tag_best_mate(o)
+function B:tag_best_mate(o, any)
 	local best, br = nil, -1
 	for _, m in ipairs(o.team.mates) do
-		if m.standby and m.alive and m.life > 0 then
+		if (m.standby or any) and m.alive and m.life > 0 then
 			local pr = m.life / math.max(1, m.lifeMax)
 			if pr > br then best, br = m, pr end
 		end
@@ -1757,13 +1757,19 @@ function B:tag_best_mate(o)
 	return best, br
 end
 
+function B:gates_ok_or_nil(a, o)
+	return not a.rq or self:gates_ok(a.rq, o)
+end
+
 -- neutral situations (control, on the ground): switch out
 function B:tag_situation(o)
 	local T, TC = o.team, self.c.tag
-	if not T or T.waiting == 0 or tag_off(TC) then return nil end
+	-- no partner on Ikemen's tag bench: a character with a tag system of its own (Simul) calls its partner in with it
+	local own = T and T.waiting == 0 and self.pt_tag and self:gates_ok_or_nil(self.pt_tag, o)
+	if not T or (T.waiting == 0 and not own) or tag_off(TC) then return nil end
 	local me = o.me
 	local r = me.life / math.max(1, me.lifeMax)
-	local best, br = self:tag_best_mate(o)
+	local best, br = self:tag_best_mate(o, own)
 	if not best then return nil end
 	local red = type(me.redLife) == "number" and math.max(0, me.redLife - me.life) / math.max(1, me.lifeMax) or 0
 	local op = o.opp
@@ -1779,18 +1785,25 @@ end
 -- during our own attack that hits: tag-cancel into the partner, or hyper-cancel a super
 function B:tag_combo_situation(o)
 	local T, TC = o.team, self.c.tag
-	if not T or T.waiting == 0 or tag_off(TC) then return nil end
+	if not T or T.waiting == 0 or tag_off(TC) then return nil end   -- (not with a character's own tag system)
 	local me, op = o.me, o.opp
 	if me.moveType ~= "A" or me.moveHit <= 0 or op.moveType ~= "H" then return nil end
+	-- Ikemen's tag.zss only lets a switch through on the ground (seen failing in the air in real matches)
+	-- (by its height too: some characters stay stateType S during a jumping special)
+	if me.stateType == "A" or (me.posY or 0) < -1 then return nil end
 	local best, br = self:tag_best_mate(o)
 	if not best then return nil end
 	local super = self.exec and self.exec.a and self.exec.a.cat == "super" or (me.stateNo >= 3000 and me.stateNo <= 3999)
 	if super then
-		if on(TC.hyper_cancels) and me.power >= 1000 then return "dhc", best end
+		local r = me.life / math.max(1, me.lifeMax)
+		if on(TC.hyper_cancels) and me.power >= 1000 and r <= (TC.cancel_life or 0.75) and br >= r + 0.1 then return "dhc", best end
 		return nil
 	end
 	local r = me.life / math.max(1, me.lifeMax)
-	if on(TC.tag_cancels) and me.power >= 500 and br >= math.min(0.5, r) then return "cancel", best end
+	-- worth it only for someone hurt, handing over to a fresher partner: tag cancels at full life were most of the
+	-- switching seen in real tag matches, and what they gained was too small to tell from chance
+	if r > (TC.cancel_life or 0.75) or br < r + 0.1 then return nil end
+	if on(TC.tag_cancels) and me.power >= 500 then return "cancel", best end
 	return nil
 end
 
@@ -1839,6 +1852,13 @@ function B:tag_step(o, k)
 		if w.pulse ~= 0 then return dt < 2 and w.bit or nil end
 		return w.hold + ((dt < 2 or (dt >= 20 and dt < 22)) and w.bit or 0)
 	end
+	for _, r in ipairs(self.tag_pend) do
+		if r.own and not r.tagged and me.stateNo == r.own then
+			r.tagged = true
+			self.tag_ok[r.s] = (self.tag_ok[r.s] or 0) + 1
+			self.tag_fail[r.s] = 0
+		end
+	end
 	if me.moveType == "H" or me.stateType == "L" or o.t < (self.tag_next or 0) then return nil end
 	local s, mate
 	if me.moveType == "A" then
@@ -1849,8 +1869,9 @@ function B:tag_step(o, k)
 	if not s or self.tag_dead[s] then return nil end
 	-- the whole team waits after any switch (the partner that just came in does not switch straight back out)
 	local since = o.team.since_switch or 1e9
-	local cool = 60 * (self.c.tag.cooldown or 8)
-	if since < cool then return nil end
+	local cool = 60 * (self.c.tag.cooldown or 12)
+	-- low life may leave sooner (half the wait): better out than KO'd
+	if since < (s == "low" and cool / 2 or cool) then return nil end
 	if o.t - (self.round_t0 or o.t) < 300 then return nil end -- not in a round's first 5 s
 	-- never right after the other side switched: two switches at once can leave both incoming partners waiting off
 	-- screen for each other
@@ -1859,8 +1880,9 @@ function B:tag_step(o, k)
 	self.tag_next = o.t + ((s == "cancel" or s == "dhc") and 240 or 90)
 	local qt, qs = self:tag_q(s)
 	local arm
-	if self.rng() < (self.c.tag.explore or 0.15) then arm = self.rng() < 0.5 and "tag" or "stay"
-	else arm = qt > qs and "tag" or "stay" end      -- a tie stays: switching has to have shown it pays
+	if self.rng() < (self.c.tag.explore or 0.08) then arm = self.rng() < 0.5 and "tag" or "stay"
+	-- a tie stays, and so does a lead within the noise of a few rounds: switching has to have shown it pays
+	else arm = qt > qs + 0.03 and "tag" or "stay" end
 	local T = o.team
 	if #self.tag_pend < 8 then
 		self.tag_pend[#self.tag_pend + 1] = { s = s, arm = arm, t0 = o.t, life = T.life, opp_life = T.opp_life, ko = T.ko,
@@ -1868,6 +1890,14 @@ function B:tag_step(o, k)
 	end
 	self.tag_last = { s = s, arm = arm, t = o.t }
 	if arm ~= "tag" then return nil end
+	if T.waiting == 0 and self.pt_tag then
+		-- the character's own tag move (Simul): done like a move; it worked when the character enters its state
+		local r = self.tag_pend[#self.tag_pend]
+		if r and r.t0 == o.t then r.own = self.pt_tag.state end
+		self.tag_next = o.t + cool
+		self:begin(self.pt_tag, o, k)
+		return self:run_exec()
+	end
 	local bit, hold, pulse = self:tag_buttons(s, o, mate)
 	self.exec = nil
 	self.tag_next = o.t + cool
@@ -2178,6 +2208,7 @@ function B:set_scan(scan)
 	local moves = {}
 	self.evades = {}
 	self.utils, self.refill_of, self.util_fail, self.util_dead = {}, {}, {}, {}
+	self.pt_tag = nil
 	local watch = {}
 	for _, mv in ipairs(scan.moves) do
 		for _, g in ipairs(mv.rq or {}) do watch[g[1]] = true end
@@ -2190,6 +2221,17 @@ function B:set_scan(scan)
 			if a.ut == "refill" and a.uv then self.refill_of[a.uv] = a end
 			self.utils[#self.utils + 1] = a
 			self.byid[a.id] = self.byid[a.id] or a
+			info.listed = info.listed + 1
+		elseif mv.cat == "partner" then
+			-- the character's own tag system (Simul teams): its tag move is used only by the tag decisions; assists
+			-- are left alone
+			if mv.ptr == "tag" and not self.pt_tag then
+				local a = { id = mv.id, cat = "partner", steps = SC.steps(mv.raw, T.motion_hold, T.button_hold), stance = {},
+					name = mv.cmd, rq = mv.rq, state = mv.state, scan = true }
+				for k2 in pairs(mv.stanceset) do a.stance[k2] = true end
+				self.pt_tag = a
+				self.byid[a.id] = a
+			end
 			info.listed = info.listed + 1
 		elseif mv.cat == "evade" then
 			if not self.byid[mv.id] then

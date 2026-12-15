@@ -4,7 +4,8 @@
 #    Ikemen's own random AI switching does not run either, so the adaptive AI presses these when it decides to tag.
 #  * tag cancel / hyper cancel: for one frame the AI asks for a switch out of an attack / a super that hit; this takes
 #    half a bar / a bar and gives control, so tag.zss lets the switch through (the partner then opens with an attack /
-#    a super).
+#    a super). On the ground only (tag.zss refuses a switch in the air), and the meter is only taken once the switch
+#    has happened.
 # The ideas for these come from tag systems such as BurningSoul's addtag.
 # If Ikemen GO reports an error in this file, reinstall with --no-tag (the rest of the AI keeps working).
 
@@ -17,12 +18,62 @@ ignoreHitPause if !isHelper && map(aai_on) = 1 {
 	if map(aai_td) = 1 {
 		assertInput{flag: d}
 	}
-	if map(aai_tc) = 1 && roundState = 2 && moveType = A && power >= 500 {
-		powerAdd{value: -500}
+	if map(aai_tc) = 1 && roundState = 2 && moveType = A && power >= 500 && pos y >= 0 {
+		map(aai_zcost) := 500;
+		map(aai_zwait) := 20;
 		ctrlSet{value: 1}
 	}
-	if map(aai_hc) = 1 && roundState = 2 && moveType = A && power >= 1000 {
-		powerAdd{value: -1000}
+	if map(aai_hc) = 1 && roundState = 2 && moveType = A && power >= 1000 && pos y >= 0 {
+		map(aai_zcost) := 1000;
+		map(aai_zwait) := 20;
 		ctrlSet{value: 1}
+	}
+}
+
+# the meter of a tag / hyper cancel is taken once the switch has happened (real matches showed tag.zss turning some
+# down, e.g. in a super's hit pause, after the meter was already gone)
+ignoreHitPause if !isHelper && map(aai_zcost) > 0 {
+	if standby || stateNo = const(StateTagLeavingScreen) {
+		powerAdd{value: -map(aai_zcost)}
+		map(aai_zcost) := 0;
+	} else if map(aai_zwait) <= 0 {
+		map(aai_zcost) := 0;
+	} else {
+		mapAdd{map: "aai_zwait"; value: -1}
+	}
+}
+
+#===============================================================================
+# Nobody left on the field (v3.23). Ikemen GO's tag.zss brings the next partner in after a KO, but that partner only
+# becomes the team leader on the first frame of its jump-in. If it is hit on that frame (a long super still running
+# over the KO) it never does: it fights on as a "partner", tag.zss sends it back out, and its side stays empty until
+# the time runs out. Found by running real tag matches. This fixes it for every team, Adaptive AI or not.
+#===============================================================================
+[StateDef -2]
+
+ignoreHitPause if !isHelper && teamMode = Tag && roundState = 2 && alive && playerNo != teamLeader
+	&& numPartner > 0 && player(teamLeader),alive = 0 {
+	if stateNo != const(StateTagWaitingOutside) && stateNo != const(StateTagJumpingIn) && stateNo != const(StateTagEnteringScreen) {
+		# fighting on the field (or just sent out again): take over as the leader
+		tagIn{leader: playerNo}
+		if stateNo = const(StateTagLeavingScreen) {
+			selfState{value: const(StateStand); ctrl: 1}
+		}
+	} else if stateNo = const(StateTagWaitingOutside)
+		&& player(teamLeader),stateNo = const(StateDownedGetHit_lyingDefeated) && player(teamLeader),time >= 90 {
+		# the leader has been lying KO'd for 1.5 s and nobody came in: the first partner still standing jumps in
+		let first = 1;
+		for i = 1; numPartner; 1 {
+			if partner($i - 1),alive && partner($i - 1),playerNo != teamLeader && partner($i - 1),playerNo < playerNo {
+				let first = 0;
+			}
+			if partner($i - 1),alive && partner($i - 1),stateNo != partner($i - 1),const(StateTagWaitingOutside) {
+				let first = 0;
+			}
+		}
+		if $first {
+			tagIn{stateno: const(StateTagJumpingIn)}
+			tagIn{leader: playerNo}
+		}
 	}
 }

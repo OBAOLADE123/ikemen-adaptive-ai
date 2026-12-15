@@ -427,7 +427,8 @@ def strip_ai_cond(text):
 # 6: utility moves, variable gates (v3.17)
 # 7: moves read in a hub state carry hub=<state> (only usable there: Ms. Marvel's Binary mode, v3.22)
 # 8: a smaller mode (two buttons) whose moves come back to it is a hub too (v3.22.1)
-SCAN_VERSION = 8
+# 9: a character's own tag system: team moves (cat=partner, ptr=tag|assist), no longer taken for evades (v3.23)
+SCAN_VERSION = 9
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -562,6 +563,9 @@ def buffer_refs(lines):
     return out
 
 
+RE_PARTNER = re.compile(r"\bnumpartner\b|\bpartner\s*,", re.I)
+
+
 def analyse_group(lines):
     lines = [strip_ai_cond(ln) for ln in lines]
     text = " && ".join(lines)
@@ -578,7 +582,9 @@ def analyse_group(lines):
     stnos = {int(x) for x in RE_STNO.findall(text)}
     ranges = [(int(lo), int(hi)) for lo, hi in RE_STNO_RANGE.findall(text)]
     has_ctrl = bool(re.search(r"(?<![!\w.,])\s*ctrl\b(?!\s*=\s*0)", text, re.I))
-    return dict(cmds=cmds, stance="".join(c for c in "SCA" if c in stance), explicit=explicit, power=power, stnos=stnos,
+    # needs a team-mate (a character's own tag system: `NumPartner`, `Partner,StateNo = 100512`)
+    partner = bool(RE_PARTNER.search(text))
+    return dict(cmds=cmds, partner=partner, stance="".join(c for c in "SCA" if c in stance), explicit=explicit, power=power, stnos=stnos,
                 has_ctrl=has_ctrl, gates=var_gates(lines),
                 ranges=ranges, contact=bool(RE_CONTACT.search(text)), bufs=buffer_refs(lines))
 
@@ -974,6 +980,32 @@ def self_damage(start, states, opp_states, drains, life, skip=()):
                 if hs is not None:
                     todo.append((hs, depth + 1, True))
     return round(min(1.0, total), 3)
+
+
+def partner_role(states, start, depth=3):
+    """A team move of a character's own tag system: does the character come back to its stand by itself (an assist
+    call: 100700 -> 0 when its animation ends) or does it leave for good (a tag: 100510 -> 100511 -> 100512, where it
+    waits until its partner calls it back)? Follows ChangeStates that do not wait on the partner or the round."""
+    seen, front = {start}, [start]
+    for _ in range(depth):
+        nxt = []
+        for sno in front:
+            for kv in states.get(sno, {}).get("ctrls", []):
+                d = dict(kv)
+                if d.get("type", "").lower() not in ("changestate", "selfstate"):
+                    continue
+                text = " ".join(" ".join(g) for g in groups_of(kv))
+                if RE_PARTNER.search(text) or re.search(r"\broundstate\b|\bwin\b|\blose\b", text, re.I):
+                    continue
+                to = state_value(d.get("value", ""), sno)
+                if to is None or to in seen:
+                    continue
+                if 0 <= to < 1000:
+                    return "assist"
+                seen.add(to)
+                nxt.append(to)
+        front = nxt
+    return "tag"
 
 
 def find_hubs(states):
@@ -1673,12 +1705,13 @@ def scan_character(def_path):
                     mv["stance"], mv["explicit"] = g["stance"], True
             mv["cost"] = min(mv["cost"], g["power"]) if mv["cost"] and g["power"] else max(mv["cost"], g["power"])
             mv["gates"] = mv["gates"] & g.get("gates", set())
+            mv["pt"] = mv.get("pt", False) and g.get("partner", False)
             if neutral:
                 mv["co"] = 0
             continue
         mv = dict(cmd=primary[0], state=g["to"], steps=steps, stance=g["stance"] if g["explicit"] else "S",
                   explicit=g["explicit"], cost=g["power"], co=0 if neutral else 1, gates=set(g.get("gates", set())),
-                  helper=g.get("helper", False))
+                  helper=g.get("helper", False), pt=g.get("partner", False))
         if g.get("hub") is not None:
             mv["hub"] = g["hub"]
         by_key[key] = mv
@@ -1800,7 +1833,11 @@ def scan_character(def_path):
             # and power-up modes that cost a bar or more (Custom Combo, MAX mode); drop taunts, charging, transforms
             nbtn = sum(1 for b, k, _n in mv["steps"] if k == "b")
             dirs_only = [b for b, k, _n in mv["steps"] if k != "b"]
-            if nbtn and max(mv["cost"], fx["cost"]) >= 1000 and "S" in mv["stance"]:
+            if mv.get("pt") and nbtn:
+                # the character's own tag system (087-B's Tag Team template and the like, for Simul teams): calling the
+                # partner in (pt=tag: this one leaves) or for an assist (pt=assist: this one stays). Never an evade.
+                mv["cat"], mv["ptr"] = "partner", partner_role(states, mv["state"])
+            elif nbtn and max(mv["cost"], fx["cost"]) >= 1000 and "S" in mv["stance"]:
                 mv["cat"], mv["buff"] = "super", 1
             elif fx["inv"] and nbtn and "S" in mv["stance"]:
                 mv["cat"], mv["dir"] = "evade", fx["vx"] or (1 if any(b & 15 == 8 for b, k, _n in mv["steps"]) else 0)
@@ -1817,7 +1854,7 @@ def scan_character(def_path):
             if mv.get("buff"):
                 mv.update(rf=90, rb=0, su=mv.get("su") or 10)   # used up close: it only pays off if attacks follow
             slug = re.sub(r"[^a-z0-9]+", "_", mv["cmd"].lower().replace("buf:", "")).strip("_") or "move"
-            mid = "sc_" + {"evade": "evade_", "move": "dash_"}.get(mv["cat"], "mode_") + slug[:20]
+            mid = "sc_" + {"evade": "evade_", "move": "dash_", "partner": "team_"}.get(mv["cat"], "mode_") + slug[:20]
             while mid in ids:
                 mid += "_"
             ids.add(mid)
@@ -2047,7 +2084,7 @@ def write_scan(scan, path):
         fields = ["state=%d" % mv["state"], "cat=%s" % mv["cat"], "stance=%s" % mv["stance"], "cost=%d" % mv["cost"],
                   "co=%d" % mv.get("co", 0), "steps=%s" % steps_str(mv["steps"]), "cmd=%s" % enc(mv["cmd"])]
         for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff", "sd",
-                  "ut", "uv", "ux", "uz", "hub"):
+                  "ut", "uv", "ux", "uz", "hub", "ptr"):
             if mv.get(k) is not None:
                 fields.append("%s=%s" % (k, mv[k]))
         if mv.get("gates"):

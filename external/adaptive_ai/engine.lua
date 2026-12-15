@@ -159,7 +159,7 @@ local function snap()
 		moveHit = moveHit(), moveGuarded = moveGuarded(), moveContact = moveContact(),
 		inGuardDist = inGuardDist(), backEdge = backEdgeDist(), frontEdge = frontEdgeDist(),
 		canRecover = safe(canRecover) or false, guardflag = type(gf) == "string" and gf or "",
-		posX = safe(posX) or 0, pn = safe(playerNo) or 0,
+		posX = safe(posX) or 0, posY = safe(posY) or 0, pn = safe(playerNo) or 0,
 		autoguard = truthy(safe(isAsserted, "autoguard")),
 		dizzy = truthy(safe(dizzy)), redLife = safe(redLife),
 	}

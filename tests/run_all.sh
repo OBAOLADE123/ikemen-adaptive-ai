@@ -23,6 +23,7 @@ python3 test_utility.py
 python3 test_tag.py
 python3 test_prompts.py
 python3 test_native_learn.py
+python3 test_team_real.py
 python3 test_hub.py
 python3 evaluate.py
 python3 stalemate_eval.py 8
