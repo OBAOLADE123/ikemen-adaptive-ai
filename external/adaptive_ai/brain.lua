@@ -1069,6 +1069,14 @@ function B:round_end(result, cause)
 	end
 	if not self:learning_on() then self.trail = {} self.passive = {} return end
 	self.dirty = true
+	-- the option picked in the intro (Reiko's style): a win counts for it, a loss against it
+	if self.pk_pressed ~= nil then
+		local k = self.pk_pressed
+		local r = (result == "win" and 1) or (result == "draw" and 0.5) or 0
+		local n = (p["pk_n" .. k] or 0) + 1
+		p["pk_n" .. k] = n
+		p["pk_q" .. k] = (p["pk_q" .. k] or 0.5) + (r - (p["pk_q" .. k] or 0.5)) / math.min(n, 12)
+	end
 	p.rounds = p.rounds + 1
 	if result == "win" then p.wins = p.wins + 1 end
 	if self.opp_p then
@@ -2005,6 +2013,47 @@ function B:tag_assist_step(o, s, mate)
 	return hold
 end
 
+-- ---------------------------------------------------------- a choice in the intro (v3.25.3)
+-- Characters such as Reiko Hikari let the player pick a style before the fight: up / down through the options, Start
+-- to lock it in (scan meta pk=1). Ikemen's CPU gets a random one from its random buttons; the Adaptive AI pressed
+-- nothing and always kept the first. Now each round it moves down 0-4 times and presses Start, and learns which
+-- choice wins most (per character, all opponents together). Called by the engine while the intro runs (dt = frames
+-- since it began).
+local PICK_ARMS = 5
+function B:picker_bits(dt, rno)
+	if not self.picker or not dt then return nil end
+	-- once per match, in its first round: the choice stays for the match (Reiko keeps her style, Link his objects),
+	-- and every round of the match counts for it
+	if (rno or 1) > 1 then return nil end
+	local PC = self.c.prompts or {}
+	if PC.intro_choice == "off" or PC.intro_choice == 0 then return nil end
+	local p = self.p
+	if dt == 0 or not self.pk_arm or (self.pk_t and dt < self.pk_t) then
+		local best, bv = 0, -1
+		local untried = {}
+		for k = 0, PICK_ARMS - 1 do
+			if (p["pk_n" .. k] or 0) == 0 then untried[#untried + 1] = k end
+			local v = p["pk_q" .. k] or 0.5
+			if v > bv then best, bv = k, v end
+		end
+		if #untried > 0 then best = untried[1]
+		elseif self.rng() < (tonumber(PC.explore) or 0.2) then best = math.floor(self.rng() * PICK_ARMS) % PICK_ARMS end
+		self.pk_arm, self.pk_pressed = best, nil
+	end
+	self.pk_t = dt
+	local k, t0 = self.pk_arm, 20
+	for i = 0, k - 1 do
+		local at = t0 + i * 16
+		if dt >= at and dt < at + 2 then return BIT.D end
+	end
+	local ts = t0 + k * 16 + 8
+	if dt >= ts and dt < ts + 2 then
+		self.pk_pressed = k
+		return BIT.s
+	end
+	return nil
+end
+
 -- the partner that just came in through a tag cancel / hyper cancel opens with an attack / a super
 function B:entry_step(o, k)
 	local e = o.entry
@@ -2321,6 +2370,7 @@ function B:set_scan(scan)
 	-- Uno Tag System: its tag and assist commands, when they are buttons pressed together (scan meta utt / uta)
 	local mt = scan.meta or {}
 	self.uno_btn = mt.ut == 1 and { tag = tonumber(mt.utt) or 0, assist = tonumber(mt.uta) or 0 } or nil
+	self.picker = mt.pk == 1
 	local watch = {}
 	for _, mv in ipairs(scan.moves) do
 		for _, g in ipairs(mv.rq or {}) do watch[g[1]] = true end

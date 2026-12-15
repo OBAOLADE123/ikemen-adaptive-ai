@@ -432,7 +432,8 @@ def strip_ai_cond(text):
 # 11: at=1 - the character's common states (stcommon) are add004's, with its tag system for Simul teams (v3.25)
 # 12: ut=1 (+ utt / uta buttons) - Uno Tag System (type-R / -S / -K) patched into the character (v3.25.1)
 # 13: bit-flag gates on variables, rq ops b / B / z (Link's items, v3.25.2)
-SCAN_VERSION = 13
+# 14: pk=1 - the character offers a choice (style, items) in its intro: up / down, then Start (Reiko Hikari, v3.25.3)
+SCAN_VERSION = 14
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -602,7 +603,14 @@ GATE_OPS = {"=": "e", "!=": "n", ">=": "g", ">": "G", "<=": "l", "<": "L"}
 RE_BITGATE = re.compile(r"^\s*\(*\s*var\s*\(\s*(\d+)\s*\)\s*&\s*(\d+)\s*\)*\s*(?:(!=|=|>)\s*(-?\d+))?\s*\)*\s*$", re.I)
 
 
+RE_NOTBIT = re.compile(r"^\s*!\s*\(\s*var\s*\(\s*(\d+)\s*\)\s*&\s*(\d+)\s*\)\s*$", re.I)
+
+
 def _bit_gate(term):
+    term = re.sub(r";.*$", "", term)
+    mn = RE_NOTBIT.match(term)
+    if mn and int(mn.group(2)) > 0:
+        return (int(mn.group(1)), "z", int(mn.group(2)))
     m = RE_BITGATE.match(term)
     if not m or term.count("(") != term.count(")"):
         return None
@@ -1631,6 +1639,22 @@ def button_bits(raw):
     return bits or None
 
 
+RE_PK_UPDN = re.compile(r'\b(?:parent|root)\s*,\s*command\s*=\s*"(?:hold)?(up|down)"', re.I)
+RE_PK_OK = re.compile(r'\b(?:parent|root)\s*,\s*command\s*=\s*"(?:start|s)"', re.I)
+
+
+def intro_pickers(states):
+    """States (a helper's) that let the player pick an option before the fight: up / down change it and Start locks it
+    in, read from the player's own commands (Reiko Hikari's style select, Link's object menu). -> sorted state numbers"""
+    out = []
+    for sno, st in states.items():
+        text = " ".join(" ".join(" ".join(g) for g in groups_of(c)) for c in st.get("ctrls", []))
+        dirs = {m.group(1).lower() for m in RE_PK_UPDN.finditer(text)}
+        if dirs == {"up", "down"} and RE_PK_OK.search(text):
+            out.append(sno)
+    return sorted(out)
+
+
 def uno_tag(commands, states):
     """Uno Tag System (UnoShe / TurtleUno, put into a character by Uno Tag Team Patcher; Simul teams): the member
     not fighting stands by in states 1251110-1251115, its own "palit" command (z+c by default) switches, "turtleuno"
@@ -2081,6 +2105,10 @@ def scan_character(def_path):
     # inputs a move waits for after it started (follow-ups, button prompts)
     fol = parse_followups(states, commands, buf, sorted(have))
     fol = [x for x in fol if x[1] != x[0] and x[1] not in have]   # cancels into other moves are combo routes, not prompts
+    picks = intro_pickers(states)
+    if picks:
+        notes.append("offers a choice before the fight (state %d: up / down, then Start): the Adaptive AI tries each "
+                     "and learns which wins most" % picks[0])
     uno = uno_tag(commands, states)
     if uno:
         notes.append("uses Uno Tag System: in Simul teams the Adaptive AI switches with its tag command%s"
@@ -2093,7 +2121,7 @@ def scan_character(def_path):
         notes.append("reads its buttons in a helper (state %s): the AI level is set to 0 while Adaptive AI plays it" % kh[0])
     meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds, ag=1 if ai_gate else 0, a4=1 if f.get("_early") else 0,
                 kh=1 if kh else 0, at=1 if add004_tag(f.get("stcommon")) else 0,
-                ut=1 if uno else 0, utt=(uno or {}).get("tag", 0), uta=(uno or {}).get("assist", 0), ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
+                pk=1 if picks else 0, ut=1 if uno else 0, utt=(uno or {}).get("tag", 0), uta=(uno or {}).get("assist", 0), ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
     meta.update(power_features(moves, edges, consts["life"]))
     return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes, followups=fol)
 
@@ -2189,6 +2217,8 @@ def write_scan(scan, path):
         L[1] += " kh=1"
     if scan["meta"].get("at"):
         L[1] += " at=1"
+    if scan["meta"].get("pk"):
+        L[1] += " pk=1"
     if scan["meta"].get("ut"):
         L[1] += " ut=1 utt=%d uta=%d" % (scan["meta"].get("utt") or 0, scan["meta"].get("uta") or 0)
     for k in ("ao", "ar", "am"):

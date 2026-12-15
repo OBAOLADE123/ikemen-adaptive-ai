@@ -1,4 +1,4 @@
-"""Characters with adjustable options (v3.25.2): Link (RMX, Silencer, Eikichi & Mike Werewolf), whose Custom.txt picks
+"""Characters with adjustable options (v3.25.2 - v3.25.3): Reiko Hikari (Kamek), whose style is picked in her intro, and Link (RMX, Silencer, Eikichi & Mike Werewolf), whose Custom.txt picks
 the items he starts with (a bit per item in var(57)), and can put up a menu in his intro to choose them.
 Run: python tests/test_options.py
 
@@ -57,7 +57,7 @@ check(bow and (57, "b", 8) in bow[0].get("gates", set()), "the item move keeps i
 out = os.path.join(tmp, "lk.scan")
 aai_scan.write_scan(sc, out)
 txt = open(out).read()
-check("rq=57b8" in txt and "sv=13" in txt, "and in the scan file (scan version 13)")
+check("rq=57b8" in txt and "sv=%d" % aai_scan.SCAN_VERSION in txt, "and in the scan file")
 
 print("== brain / Lua ==")
 L = sim.make_lua()
@@ -85,6 +85,55 @@ valid = L.eval("""function(b, v57)
 check(valid(b, 0) == "no" and valid(b, 131071) == "yes", "the brain leaves an item move alone without the item, uses it with it")
 w = L.eval("function(b) local t = {} for _, n in ipairs(b.watch_vars or {}) do t[#t + 1] = n end return table.concat(t, ',') end")(b)
 check("57" in w.split(","), "and has the engine read var(57) (%s)" % w)
+
+print("== a choice in the intro (Reiko Hikari's style) ==")
+check(g(["!(var(25) & 128) ; No EX moves in K-Style"]) == {(25, "z", 128)}, "!(var(25) & 128): the bit must be clear")
+check(g(["var(25) & 1024 ;only if allowed by style"]) == {(25, "b", 1024)}, "a comment after the condition is ignored")
+pick_st = {13000: {"ctrls": [
+    [("type", "VarAdd"), ("trigger1", 'Parent, command = "up"'), ("v", "25"), ("value", "-1")],
+    [("type", "VarAdd"), ("trigger1", 'Parent, command = "down"'), ("v", "25"), ("value", "1")],
+    [("type", "ParentVarSet"), ("trigger1", "RoundState = 2"), ("trigger2", 'Parent, command = "start" || Parent, command = "a"'),
+     ("var(59)", "var(25)")]]}, 200: {"ctrls": [[("type", "ChangeState"), ("trigger1", 'command = "up"'), ("value", "0")]]}}
+check(aai_scan.intro_pickers(pick_st) == [13000], "up / down and Start read from the player in one state: a picker")
+check(aai_scan.intro_pickers({200: pick_st[200]}) == [], "a move on up: not a picker")
+hold = {19995: {"ctrls": [[("type", "VarSet"), ("trigger1", 'root, command = "holdup"'), ("trigger2", 'root, command = "holddown"'), ("var(1)", "1")],
+                          [("type", "ParentVarSet"), ("trigger1", 'root, command = "start"'), ("var(17)", "0")]]}}
+check(aai_scan.intro_pickers(hold) == [19995], "holdup / holddown + Start (Link's object menu) too")
+
+pb = L.eval("function(b, dt, rno) return b:picker_bits(dt, rno) or 0 end")
+setpk = L.eval("function(b, on) b.picker = on end")
+endr = L.eval("function(b, res) b:round_end(res, 'ko') end")
+getp = L.eval("function(b, k) return b.p[k] or -1 end")
+b = brain_cfg = L.eval("new_brain")(CFG, 5, "")
+b.match_start(b, "foe")
+setpk(b, True)
+seq = [pb(b, t, 1) for t in range(0, 140)]
+downs = [t for t, x in enumerate(seq) if x == 2]
+starts = [t for t, x in enumerate(seq) if x == 1024]
+check(not downs and starts and min(starts) >= 20, "first match: the first option as it is (no down), then Start")
+for _ in range(2):
+    endr(b, "loss")
+check(getp(b, "pk_n0") == 2 and getp(b, "pk_q0") < 0.5, "both rounds of that match count for it (2 losses)")
+seq = [pb(b, t, 1) for t in range(0, 140)]
+check(sum(1 for x in seq if x == 2) == 2 and sum(1 for x in seq if x == 1024) == 2,
+      "next match: the next untried option (one down = 2 frames, then Start)")
+check(all(pb(b, t, 2) == 0 for t in range(0, 140)), "not again in round 2 (the choice stays for the match)")
+endr(b, "win")
+for k in range(2, 5):
+    seq = [pb(b, t, 1) for t in range(0, 200)]
+    check(sum(1 for x in seq if x == 2) == 2 * k, "option %d: %d downs" % (k, k))
+    endr(b, "loss")
+wins = 0
+for _ in range(20):
+    seq = [pb(b, t, 1) for t in range(0, 200)]
+    wins += 1 if sum(1 for x in seq if x == 2) == 2 else 0
+    endr(b, "win" if sum(1 for x in seq if x == 2) == 2 else "loss")
+check(wins >= 14, "then mostly the option that won (%d of 20)" % wins)
+b2 = L.eval("new_brain")(CFG + "\n[Prompts]\nintro_choice = off\n", 5, "")
+setpk(b2, True)
+check(all(pb(b2, t, 1) == 0 for t in range(0, 200)), "Prompts.intro_choice = off: nothing pressed")
+b3 = L.eval("new_brain")(CFG, 5, "")
+check(all(pb(b3, t, 1) == 0 for t in range(0, 200)), "a character without a picker: nothing pressed")
 
 print("== engine: an intro that never ends ==")
 from ikemen_stub import Env

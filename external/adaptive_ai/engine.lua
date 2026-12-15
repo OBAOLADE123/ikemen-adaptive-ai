@@ -1035,6 +1035,11 @@ function E.step()
 							local bits, rec = br:tick(obs)
 							local ib = E.intro_bits()
 							if ib then bits = ib end
+							-- a choice the character offers in its intro (Reiko's style): picked and learned by the brain
+							if rs == 1 and E.rs1_t0 and not ib then
+								local pb = br:picker_bits(E.tick - E.rs1_t0, rno)
+								if pb then bits = pb end
+							end
 							-- add004: a team button press goes out through the team's first player (next frame)
 							if br.route_t == obs.t and obs.team and obs.team.a4_root and obs.team.a4_root ~= pn then
 								E.side_cmd[sidenum] = { bits = bits, t = E.tick, to = obs.team.a4_root }

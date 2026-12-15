@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.2)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.3)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -124,7 +124,8 @@ control, so learning that carries between matches is not possible there. Run you
   (plus its assists and counter tags) and PotS's Active Tag; add004's tag system and the Uno Tag System in Simul teams
   (switches, tag cancels, strikers / assists); characters' own tag moves in Simul (`[Tag]` settings).
 * **Characters with options:** moves gated on the character's variables - ammo, stances, modes and bit flags (items) -
-  are only used while they can come out; an intro that waits for a button (a character's option menu) gets Start.
+  are only used while they can come out; a choice offered in the intro (a style) is tried and learned; an intro that
+  waits for a button (a character's option menu) gets Start.
   Demo mode is off (`disabled_modes = demo`); `frozen_modes` plays without learning or saving.
 * **Match simulator:** `python tools/simulate.py "path/to/Ikemen GO"` (or the GUI *Simulate* tab) runs batches of real
   CPU-vs-CPU matches, reports KOs versus time-outs per character and can tune settings for characters whose rounds keep
@@ -153,6 +154,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.25.3
+*Update now*, then **rescan** (scan version 14: characters that offer a choice in their intro are marked). New setting
+`Prompts.intro_choice` (on) is added by the update.
+
 ### To v3.25.2
 *Update now*, then **rescan** (scan version 13: moves gated on bit flags in a variable, such as Link's items, are
 marked). New setting `Prompts.intro_wait` (15 s) is added by the update.
@@ -325,7 +330,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_options.py` (18: characters with options - moves gated on bit flags such as Link's items, scanner and Lua; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_options.py` (33: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -381,7 +386,8 @@ and add004 characters). Checked there
   and Allen plus Batman and Superman; add004 (the MUGEN `common1.cns` from `mugen_a4b_20210813`, next to the characters
   or in `data/`) in Simul matches with add004 versions of Cyber Blue and Regina and add004's sample Kung Fu Man and Ryu.
   See v3.25. The Uno Tag System (types R, S and K) on Kung Fu Man copies patched the way its patcher does: see v3.25.1.
-  PotS's Active Tag (`activetag.zss`, 08.11.2026) on 1.0, and Link with his options: see v3.25.2.
+  PotS's Active Tag (`activetag.zss`, 08.11.2026) on 1.0, and Link with his options: see v3.25.2. Reiko Hikari's
+  style select: see v3.25.3.
 
 Still not checked in the game: Youmu-Chan's characters (v3.9); how teaching feels with a real person rather than a
 script; Windows-only paths (the GUI, `Start Adaptive AI.bat`); Ikemen GO versions other than 1.0 and that nightly;
@@ -391,6 +397,22 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.25.3 - choosing a character's options at the start of the match (Reiko Hikari)
+Reiko Hikari by Kamek (the original and the edited-code version from the Discord), tried in Ikemen GO 1.0.
+* **Her style select.** Before the fight Reiko shows a picker (C, A, D, K or the secret X style): up / down move through
+  it, Start locks it in. Ikemen's own CPU ends up with a random style from its random buttons; the Adaptive AI pressed
+  nothing, so she was always X-style.
+* Now the scanner marks characters with such a picker (a state that reads up and down and Start from its player:
+  `pk=1`, scan version 14, in the scan's notes). In the intro of a match's first round the AI moves down 0 - 4 times and
+  presses Start, tries every option once, then mostly takes the one that won most (per character; each round of the
+  match counts for the choice, which stays for the whole match). In 8 matches she was given all five styles and then
+  settled on what won. `Prompts.intro_choice = off` turns it off.
+* **Her styles' moves** are gated on bits of `var(25)` - `var(25) & 1024`, and `!(var(25) & 128)` for "no EX moves in
+  K-style". The bit gates of v3.25.2 now also read the `!( ... )` form and ignore a comment after the condition, so the
+  AI only uses the moves the chosen style has.
+* The same picker rule also finds Link's object menu (v3.25.2), which now gets an answer at once instead of after 15 s.
+* Dark Reiko (Etna) and BBH's alternative sounds are sound packs only - nothing to change for them.
 
 ### v3.25.2 - PotS's Active Tag; characters with options (Link)
 Both from the Discord, tried in Ikemen GO 1.0.
