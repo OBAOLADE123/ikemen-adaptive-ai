@@ -431,7 +431,8 @@ def strip_ai_cond(text):
 # 10: kh=1 - buttons read in a keyctrl helper (input buffer): AI level set to 0 for it (v3.24)
 # 11: at=1 - the character's common states (stcommon) are add004's, with its tag system for Simul teams (v3.25)
 # 12: ut=1 (+ utt / uta buttons) - Uno Tag System (type-R / -S / -K) patched into the character (v3.25.1)
-SCAN_VERSION = 12
+# 13: bit-flag gates on variables, rq ops b / B / z (Link's items, v3.25.2)
+SCAN_VERSION = 13
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -596,9 +597,31 @@ RE_GATE = re.compile(r"^\s*\(?\s*var\s*\(\s*(\d+)\s*\)\s*(>=|<=|!=|=|>|<)\s*(-?\
 GATE_OPS = {"=": "e", "!=": "n", ">=": "g", ">": "G", "<=": "l", "<": "L"}
 
 
+# bit flags in a variable (v3.25.2): `(var(57) & 8) != 0` - Link's items, one bit each, set by its options / shop.
+# op b = (var & mask) != 0, B = (var & mask) = mask, z = (var & mask) = 0
+RE_BITGATE = re.compile(r"^\s*\(*\s*var\s*\(\s*(\d+)\s*\)\s*&\s*(\d+)\s*\)*\s*(?:(!=|=|>)\s*(-?\d+))?\s*\)*\s*$", re.I)
+
+
+def _bit_gate(term):
+    m = RE_BITGATE.match(term)
+    if not m or term.count("(") != term.count(")"):
+        return None
+    n, mask, op, val = int(m.group(1)), int(m.group(2)), m.group(3), m.group(4)
+    if mask <= 0:
+        return None
+    if op is None or (op in ("!=", ">") and int(val) == 0):
+        return (n, "b", mask)
+    if op == "=" and int(val) == 0:
+        return (n, "z", mask)
+    if op == "=" and int(val) == mask:
+        return (n, "B", mask)
+    return None
+
+
 def var_gates(lines):
     """Simple conditions on the character's own variables that every line of a trigger group requires:
-    `var(48) >= 3` (ammo), `var(3) = 0` (which stand is out). -> {(n, op, value)}; op as in GATE_OPS.
+    `var(48) >= 3` (ammo), `var(3) = 0` (which stand is out), `(var(57) & 8) != 0` (an item owned, as a bit).
+    -> {(n, op, value)}; op as in GATE_OPS, or b / B / z for bit flags.
     Lines with || are skipped (the condition is not required then); redirected vars (helper(1),var(3)) never match."""
     out = set()
     for ln in lines:
@@ -608,11 +631,18 @@ def var_gates(lines):
             m = RE_GATE.match(term)
             if m:
                 out.add((int(m.group(1)), GATE_OPS[m.group(2)], int(m.group(3))))
+                continue
+            bg = _bit_gate(term)
+            if bg:
+                out.add(bg)
     return out
 
 
 def gate_ok(g, val):
     n, op, v = g
+    if op in ("b", "B", "z"):
+        x = int(val) & v
+        return x != 0 if op == "b" else (x == v if op == "B" else x == 0)
     return {"e": val == v, "n": val != v, "g": val >= v, "G": val > v, "l": val <= v, "L": val < v}[op]
 
 
@@ -1807,7 +1837,9 @@ def scan_character(def_path):
         sig = (steps_str(mv["steps"]), mv["stance"], mv["co"], mv.get("hub"))
         prev = seen_in.get(sig)
         if prev is not None and mv["co"] == 0 and any(
-                g[1] == "e" and h[1] == "e" and g[0] == h[0] and g[2] != h[2] for g in prev["gates"] for h in mv["gates"]):
+                g[0] == h[0] and ((g[1] == "e" and h[1] == "e" and g[2] != h[2]) or
+                                  (g[1] in "bB" and h[1] in "bB" and g[2] != h[2]))
+                for g in prev["gates"] for h in mv["gates"]):
             kept_m.append(mv)                       # one input, a different move per stand / mode (var(3) = 0 / 1 / 2)
             continue
         if sig in seen_in and mv["co"] == 0:

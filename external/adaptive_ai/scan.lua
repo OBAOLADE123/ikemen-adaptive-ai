@@ -24,14 +24,30 @@ end
 -- (e =, n !=, g >=, G >, l <=, L <; "m" marks a negative value)
 function S.parse_gates(str)
 	local out = {}
-	for n, op, neg, v in tostring(str):gmatch("(%d+)([enGgLl])(m?)(%d+)") do
+	for n, op, neg, v in tostring(str):gmatch("(%d+)([enGgLlbBz])(m?)(%d+)") do
 		out[#out + 1] = { tonumber(n), op, (neg == "m" and -1 or 1) * tonumber(v) }
 	end
 	return #out > 0 and out or nil
 end
 
+-- a AND b for whole numbers (Lua 5.1 / gopher-lua have no bit operators); negative values as 32-bit two's complement
+local function band(a, b)
+	a, b = math.floor(a) % 4294967296, math.floor(b) % 4294967296
+	local r, bit = 0, 1
+	while a > 0 and b > 0 do
+		local x, y = a % 2, b % 2
+		if x == 1 and y == 1 then r = r + bit end
+		a, b, bit = (a - x) / 2, (b - y) / 2, bit * 2
+	end
+	return r
+end
+S.band = band
+
 function S.gate_ok(g, v)
 	local op, w = g[2], g[3]
+	-- bit flags (v3.25.2): b = any of the mask's bits set, B = all of them, z = none
+	if op == "b" then return band(v, w) ~= 0 elseif op == "B" then return band(v, w) == w
+	elseif op == "z" then return band(v, w) == 0 end
 	if op == "e" then return v == w elseif op == "n" then return v ~= w elseif op == "g" then return v >= w
 	elseif op == "G" then return v > w elseif op == "l" then return v <= w else return v < w end
 end

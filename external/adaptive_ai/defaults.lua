@@ -246,6 +246,7 @@ return {
 		mode = "on",
 		wait_frames = 75,
 		explore = 0.2,
+		intro_wait = 15,
 	},
 	tag = {
 		mode = "on",

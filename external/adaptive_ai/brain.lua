@@ -1810,14 +1810,19 @@ function B:tag_combo_situation(o)
 	return nil
 end
 
--- VPFG (and PotS's Active Tag it is built on) only: being hit, a counter tag (its tag gauge and a bar of power) gets
--- the partner in to break the combo
+-- VPFG and PotS's Active Tag only: being hit, a counter tag gets the partner in to break the combo. VPFG: its gauge
+-- and a bar of power; PotS's Active Tag (v3.25.2): the team's tag gauge full, no power.
 function B:tag_hit_situation(o)
 	local T, TC = o.team, self.c.tag
 	if not T or not T.vp or T.waiting == 0 or tag_off(TC) or not on(TC.vp_counter or 1) then return nil end
 	local me = o.me
-	if me.moveType ~= "H" or me.power < 1000 then return nil end
-	if T.vp_gauge and T.vp_cost and T.vp_gauge < T.vp_cost then return nil end
+	if me.moveType ~= "H" then return nil end
+	if T.vpa then
+		if me.power < 1000 then return nil end
+		if T.vp_gauge and T.vp_cost and T.vp_gauge < T.vp_cost then return nil end
+	elseif not T.pots_ready then
+		return nil
+	end
 	local r = me.life / math.max(1, me.lifeMax)
 	local best, br = self:tag_best_mate(o)
 	if not best or r > (TC.cancel_life or 0.75) or br < r + 0.1 then return nil end

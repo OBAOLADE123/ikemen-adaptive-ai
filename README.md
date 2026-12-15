@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.2)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -123,6 +123,8 @@ control, so learning that carries between matches is not possible there. Run you
 * **Tag teams:** switches, tag / hyper cancels and their learning on Ikemen GO's own tag mode, VPFG's universal tag
   (plus its assists and counter tags) and PotS's Active Tag; add004's tag system and the Uno Tag System in Simul teams
   (switches, tag cancels, strikers / assists); characters' own tag moves in Simul (`[Tag]` settings).
+* **Characters with options:** moves gated on the character's variables - ammo, stances, modes and bit flags (items) -
+  are only used while they can come out; an intro that waits for a button (a character's option menu) gets Start.
   Demo mode is off (`disabled_modes = demo`); `frozen_modes` plays without learning or saving.
 * **Match simulator:** `python tools/simulate.py "path/to/Ikemen GO"` (or the GUI *Simulate* tab) runs batches of real
   CPU-vs-CPU matches, reports KOs versus time-outs per character and can tune settings for characters whose rounds keep
@@ -151,6 +153,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.25.2
+*Update now*, then **rescan** (scan version 13: moves gated on bit flags in a variable, such as Link's items, are
+marked). New setting `Prompts.intro_wait` (15 s) is added by the update.
+
 ### To v3.25.1
 *Update now*, then **rescan** (scan version 12: characters patched with the Uno Tag System are marked).
 
@@ -319,7 +325,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_team_systems.py` (44: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_options.py` (18: characters with options - moves gated on bit flags such as Link's items, scanner and Lua; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -375,6 +381,7 @@ and add004 characters). Checked there
   and Allen plus Batman and Superman; add004 (the MUGEN `common1.cns` from `mugen_a4b_20210813`, next to the characters
   or in `data/`) in Simul matches with add004 versions of Cyber Blue and Regina and add004's sample Kung Fu Man and Ryu.
   See v3.25. The Uno Tag System (types R, S and K) on Kung Fu Man copies patched the way its patcher does: see v3.25.1.
+  PotS's Active Tag (`activetag.zss`, 08.11.2026) on 1.0, and Link with his options: see v3.25.2.
 
 Still not checked in the game: Youmu-Chan's characters (v3.9); how teaching feels with a real person rather than a
 script; Windows-only paths (the GUI, `Start Adaptive AI.bat`); Ikemen GO versions other than 1.0 and that nightly;
@@ -384,6 +391,28 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.25.2 - PotS's Active Tag; characters with options (Link)
+Both from the Discord, tried in Ikemen GO 1.0.
+* **PotS's Active Tag** (`activetag.zss`, put in place of `data/tag.zss`): recognised as VPFG's tag is (VPFG's is built
+  on it), without VPFG's assists. In 2 tag matches (Batman / Superman vs Wonder Woman / Supergirl) 32 of 33 switches were
+  the AI's own; the field stays empty about 3.4 s after a KO - Active Tag's own fixed hand-over time. Its **counter tag**
+  needs the team's tag gauge full and no power (VPFG's needs a bar): the AI now reads that gauge, and counter-tags only
+  then (1 of 7 tries got through - the rest were mostly against supers, which Active Tag refuses; learned like the rest).
+  (`Lua map()` turned out to work in Ikemen GO 1.0 too, so all of this works there, not only on nightly builds.)
+* **Link** (RMX & Silencer) and **Link 0.95** (with Mike Werewolf's options in `Custom.txt`): both play fine with the
+  default options (all items). The options showed two problems:
+  * **Items as bit flags.** Each item is one bit of `var(57)` (`(var(57) & 8) != 0` in the move's triggers). The scanner
+    did not read such conditions, so with no items (Custom.txt's default) the AI kept trying item moves - and as the
+    input then came out as another move, they even seemed to work (118 of 249 tries "came out"). The scanner now reads
+    bit flags (`rq=57b8`: bit set, `B` all bits, `z` clear; scan version 13) and the AI only uses a move while its bit is
+    set, so items bought in Link's shop are picked up as they come. Without items: 0 tries of item moves, and 4 of 4
+    rounds won against Kung Fu Man instead of 2 of 4.
+  * **An intro that never ends.** With "choose your objects" (`var(17) = -2`) Link shows a menu in his intro and waits
+    for Start. Ikemen's own CPU gets past it by pressing buttons at random, which the Adaptive AI switches off: the
+    round stayed in its intro forever. Now, after `Prompts.intro_wait` seconds (15) of intro the AI taps Start every 2 s
+    (and a, from 10 s later). Link's round then started after 15 s. `0` turns it off.
+  * Not checked: Link's shop between Arcade matches (Ikemen's Arcade mode cannot be started from the command line here).
 
 ### v3.25.1 - the Uno Tag System
 The Uno Tag System files from the Discord (UnoShe / TurtleUno: type-R 4.1, type-S 4.1, type-K 1.4.1 and Uno Tag Team

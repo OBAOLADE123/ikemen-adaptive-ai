@@ -585,7 +585,7 @@ E.bench_state = bench_state
 -- benched already but cannot be called back yet: only one waiting outside can.
 local TAG_ST_LO, TAG_ST_HI, TAG_ST_WAIT = 6565600, 6565621, 6565611
 E.TAG_ST_WAIT = TAG_ST_WAIT
--- a character map, where this Ikemen build lets Lua read one (nightly builds; 1.0 has no map() in Lua)
+-- a character map (Lua map() - checked in 1.0 and a nightly build; nil where a build has none)
 local function cmap(name)
 	if type(map) ~= "function" then return nil end
 	return safe(map, name)
@@ -615,6 +615,9 @@ function E.teams(pn)
 						alive = alive() ~= false, red = safe(redLife), st = st, vp = vp, vpa = vpa, a4 = a4t_of(q), uno = uno_of(q),
 						tm = string.lower(tostring(safe(teamMode) or "")),
 						vp_gauge = vp and cmap("_pots_dash_gauge") or nil, vp_cost = vp and cmap("_potstag_cfg_cost_counter") or nil,
+						-- PotS's Active Tag: the team's tag gauge, kept on its first player (full = a counter tag)
+						pots_gauge = vp and cmap("_potstag_taggauge") or nil, pots_max = vp and cmap("_potstag_taggaugemax") or nil,
+						pots_cost = vp and cmap("_potstag_cfg_gauge_cost") or nil,
 						power = vp and safe(power) or nil }
 				end
 			end
@@ -632,6 +635,22 @@ function E.teams(pn)
 	end
 	player(pn)
 	return E.teams_v
+end
+
+-- ------------------------------------------------------------------ a round that never starts
+-- Some characters put up a menu during their intro and wait for a button: Link (Mike Werewolf's edit) with its option
+-- "choose your objects" waits for Start. Ikemen's own CPU gets there by pressing buttons at random; the Adaptive AI
+-- switches that off, so the round stayed in its intro forever (v3.25.2). After Prompts.intro_wait seconds of intro,
+-- Start is tapped every 2 s, and from 10 s later a now and then too.
+function E.intro_bits()
+	local w = tonumber(E.cfg.prompts and E.cfg.prompts.intro_wait) or 15
+	if w <= 0 or E.rs ~= 1 or not E.rs1_t0 then return nil end
+	local dt = E.tick - E.rs1_t0 - w * 60
+	if dt < 0 then return nil end
+	local ph = dt % 120
+	if ph < 2 then return BIT.s end
+	if dt >= 600 and ph >= 60 and ph < 62 then return BIT.a end
+	return nil
 end
 
 -- ------------------------------------------------------------------ add004: buttons pressed for a teammate
@@ -677,6 +696,10 @@ function E.team_view(pn, sidenum)
 		if m.pn == pn then
 			v.self_standby = m.benched
 			v.vp_gauge, v.vp_cost = m.vp_gauge, m.vp_cost
+		end
+		if m.pots_max and m.pots_max > 0 and (not v.pots_root or m.pn < v.pots_root) then
+			v.pots_root = m.pn
+			v.pots_ready = (m.pots_gauge or 0) >= m.pots_max * (m.pots_cost or 100) / 100
 		end
 		if not m.benched and m.alive and m.life > 0 then v.out = v.out + 1 end
 		v.life = v.life + math.max(0, m.life)
@@ -822,6 +845,7 @@ function E.step()
 	local mode = tostring(safe(gameMode) or "")
 	local rs, rno = roundState(), roundNo()
 	E.rs = rs
+	if rs == 1 then E.rs1_t0 = E.rs1_t0 or E.tick else E.rs1_t0 = nil end
 	local over = safe(matchOver) or false
 	local mno = safe(matchNo) or 0
 
@@ -1009,6 +1033,8 @@ function E.step()
 							br:tick_observer(obs)
 						else
 							local bits, rec = br:tick(obs)
+							local ib = E.intro_bits()
+							if ib then bits = ib end
 							-- add004: a team button press goes out through the team's first player (next frame)
 							if br.route_t == obs.t and obs.team and obs.team.a4_root and obs.team.a4_root ~= pn then
 								E.side_cmd[sidenum] = { bits = bits, t = E.tick, to = obs.team.a4_root }
