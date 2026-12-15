@@ -5,6 +5,46 @@
 
 [StateDef -4]
 
+# Helpers that read the buttons (input-buffer helpers: LB Chizuru's buffering.kofy and other KOF-style engines
+# decide every move from a helper's `command`) do not see what the root asserts, so give it to them as well. A
+# human's keys reach such helpers the same way. Found in Ikemen GO itself: before this, 0 of 49 asserted presses
+# reached LB Chizuru's buffer; after, 49 of 49 (v3.24).
+ignoreHitPause if isHelper && root,map(aai_on) = 1 {
+	if root,map(aai_u) = 1 {
+		assertInput{flag: U}
+	}
+	if root,map(aai_d) = 1 {
+		assertInput{flag: D}
+	}
+	if root,map(aai_bk) = 1 {
+		assertInput{flag: B}
+	}
+	if root,map(aai_fw) = 1 {
+		assertInput{flag: F}
+	}
+	if root,map(aai_a) = 1 {
+		assertInput{flag: a}
+	}
+	if root,map(aai_b) = 1 {
+		assertInput{flag: b}
+	}
+	if root,map(aai_c) = 1 {
+		assertInput{flag: c}
+	}
+	if root,map(aai_x) = 1 {
+		assertInput{flag: x}
+	}
+	if root,map(aai_y) = 1 {
+		assertInput{flag: y}
+	}
+	if root,map(aai_z) = 1 {
+		assertInput{flag: z}
+	}
+	if root,map(aai_s) = 1 {
+		assertInput{flag: s}
+	}
+}
+
 ignoreHitPause if !isHelper && map(aai_on) = 1 {
 	# Stop the engine's random button mashing on controlled players
 	if map(aai_nojam) = 1 {

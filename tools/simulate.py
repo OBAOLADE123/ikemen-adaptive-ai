@@ -276,7 +276,10 @@ def build_cmd(a, exe, p1, p2, partners=None):
     if a.time:
         cmd += ["-time", str(a.time)]
     if a.tmode and a.tmode != "single" and partners:
-        cmd += ["-tmode1", a.tmode, "-tmode2", a.tmode, "-p3", partners[0], "-p4", partners[1], "-p3.ai", str(a.ai), "-p4.ai", str(a.ai)]
+        # Ikemen's main.lua reads -tmode1/-tmode2 as numbers (tonumber): 0 single, 1 simul, 2 turns, 3 tag. A name gave
+        # nil there and the match never started (found running Ikemen GO 1.0 in v3.23.1).
+        tm = str(TMODE_NUM[a.tmode])
+        cmd += ["-tmode1", tm, "-tmode2", tm, "-p3", partners[0], "-p4", partners[1], "-p3.ai", str(a.ai), "-p4.ai", str(a.ai)]
     if a.fast:
         cmd.append("-speedtest")
     elif a.speed is not None:
@@ -315,6 +318,9 @@ def run_batch(a, folder, exe, pairs, partners, log):
     rows = parse_rounds(read_from(rp, r0))
     faults = read_from(fp, f0)
     return rows, faults, launched, failed
+
+
+TMODE_NUM = {"single": 0, "simul": 1, "turns": 2, "tag": 3}
 
 
 def main(argv=None):

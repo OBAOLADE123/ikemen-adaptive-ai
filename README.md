@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.23)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.24)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -148,6 +148,12 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.24
+*Update now*, then **rescan** (scan version 10: characters that read their buttons in a helper are marked).
+
+### To v3.23.1
+*Update now*. No rescan needed.
+
 ### To v3.23
 *Update now*, then **rescan** (scan version 9: characters with a tag system of their own get their team moves marked).
 The update moves `[Tag] cooldown` from 8 to 12 and `explore` from 0.15 to 0.08 if you never changed them, and adds
@@ -301,7 +307,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_team_real.py` (17: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_tag.py` (52: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_tag.py` (52: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -318,33 +324,81 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
 
 The simulator is a simple fake fighting game, so every simulator figure below is indicative; real characters will differ.
 
-## Not verified
-The pack was developed without running the real game: no Go build of Ikemen GO or display was available. API usage was
-checked against the engine source and the Lua code against the same VM, but treat the first launch of each version as a
-smoke test. Unconfirmed: Random Test and watch menus, real characters' movelists (formats vary), how complete the scan is on
-unusual characters (it is regex based and the simulator's scan is perfect by construction), and `StateDef -4` compiling in
-your build (it mirrors the engine's own `training.zss`).
-* v3.9: combo breakers were written from VPFG's Combo Breaker module and follow-ups from kfm_zss and the scanned
-  characters; Retro Suika and Youmu-Chan's characters were not available to test, so whether Suika's prompts are
-  "command" checks inside the move (what the scanner looks for) is not confirmed.
-* v3.8: the AI-level switch (`NativeAI.silence`) relies on Ikemen's `setAILevel`, checked against the Ikemen GO source and
-  the test stub, not in a running game. While it is active, that player's own keys / pad also reach the character, as for a
-  human player: leave them alone. `NativeAI.silence = flag` turns it off.
-* v3.7: teaching was tested in the simulator with a scripted player standing in for a human. How quickly it feels right
-  with a real player and a real character is the open question; send the status file if it copies the wrong things.
-* v3.6: input buffers were checked on LB Chizuru's files (34 moves found, with the inputs her command file expects) and on a
-  synthetic test character, not in a running game.
-* v3.4: `AttackMulSet` behaviour was checked in the Ikemen GO source (the multiplier resets to 1 every round and the
-  character's `[Data] attack` is applied separately, so the handicap does not erase it), not in a running game.
-* v3.3: the `NoAILevel`/`NoAICheat` flags and `gameOption("Options.AutoGuard")` exist in current Ikemen GO source, but which
-  release added them is unknown (see `--no-native-flags`). `timeRemaining()` units are measured at run time, not assumed.
-  `simulate.py` was tested against a fake Ikemen executable; its command-line flags come from Ikemen's own help text, but
-  whether `-speedtest` runs external mods in your build is untested (use `--speed 9` if not).
+## Checked in the real game (Ikemen GO 1.0)
+Since v3.23 the pack is tested in Ikemen GO itself (the Linux builds of 1.0 and of a nightly from December 2026, run on a
+virtual screen, with keys sent the way a keyboard sends them), with Kung Fu Man (kfm, kfm720, kfm_zss, kfm_zaxis), the
+VSD DC characters Batman, Superman, Wonder Woman and Supergirl, Retro Suika RSR+ and LB Chizuru. Checked there
+(v3.23.1 - v3.24):
+* **Nightly build:** the pack installs and runs the same as on 1.0 (single matches, tag teams, `simulate.py`).
+* **Retro Suika's button prompts (v3.9):** they are `command` checks inside her specials, as the scanner assumed. In 10
+  rounds the AI gave the follow-up input in 106 of 125 specials (85 %, the `Combos.followup_chance` default), in all
+  of her prompt specials, ground and air.
+* **LB Chizuru's input buffer (v3.6):** the scan found her moves, but in the game almost none of them came out - see
+  v3.24. Fixed there: from 3.1 to 12.9 attacks per 1000 frames, most moves now coming out 62-85 % of the
+  times they are tried, and she went from 0 to 4 rounds won out of 10 against Retro Suika.
+* **Loading:** the mod, `adaptive_ai.zss`, `adaptive_ai_native.zss` and `adaptive_ai_tag.zss` load without errors;
+  `StateDef -4` compiles and runs.
+* **Menus:** VS from the command line, **Random Test** and **Watch mode** (CPU match) all start the AI: the status file
+  shows the mode (`randomtest`, `watch`), the AI plays, and rounds are logged, including Random Test's team matches.
+* **Scanned moves:** of the 275 moves the AI used 5 times or more across those 7 characters, 271 came out in the game.
+  The other 4: Batman's counter (needs an attack to counter), Kung Fu Man's F+x (a built-in guess that never turned into a move for him), and Kung Fu
+  Man's throw from his movelist, which does land but is counted under the scanned throw. Movelists (`movelist.dat`)
+  were read for all of them.
+* **Built-in AI switch (`NativeAI.silence = auto`):** for most characters it is the `NoAILevel` flag; the AI level
+  reads 0 in triggers, and a fighter played this way did not react to that player's keys (30 s of tapping a button: no
+  extra attacks). For characters that need the AI level itself at 0 (`a4=1` or `kh=1` in their scan: State -4 input
+  readers, input-buffer helpers) Ikemen's `setAILevel` is used, and then **that player's keys do reach the
+  character** (13 extra attacks in the same test): leave that player's controls alone during AI-vs-AI matches.
+* **`NoAILevel` / `NoAICheat`** flags work in 1.0 (Ikemen's random CPU tag switching stays off), and so does
+  `gameOption("Options.AutoGuard")` (on and off both read right). `timeRemaining()` counts frames in 1.0.
+* **Damage handicap (`AttackMulSet`):** a multiplier of 50 % halved the damage of the same moves (standing y: 29 instead
+  of 56, Kung Fu Man vs Kung Fu Man).
+* **Teaching:** a scripted player on P1 (real key presses: walking in and pressing standing y) taught Kung Fu Man in one
+  3-round match (73 examples). In the next 6 AI rounds standing y went from 1.7 % to 17.7 % of his attacks.
+* **`tools/simulate.py`:** `--fast` (Ikemen's `-speedtest`) runs the mod (2 rounds in 7 s), and so does `--speed 9`.
+  `--tmode` was broken (fixed in v3.23.1, see the changelog).
+* **Tag and Simul teams:** see v3.23.
+
+Still not checked in the game: Youmu-Chan's characters (v3.9); how teaching feels with a real person rather than a
+script; Windows-only paths (the GUI, `Start Adaptive AI.bat`); Ikemen GO versions other than 1.0 and that nightly.
 
 If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_faults.log` and `save/adaptive_ai_rounds.csv`;
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.24 - characters that read their buttons in a helper (LB Chizuru), nightly build, Retro Suika
+Tested in Ikemen GO (1.0 and a nightly build) with Retro Suika RSR+ and LB Chizuru, sent from the Discord.
+* **LB Chizuru hardly attacked.** All her moves are decided from an input-buffer helper (`buffering.kofy`: a helper
+  made with `keyctrl = 1` that reads `command` and stores what was pressed). The mod asserted its inputs on the
+  character only, and the helper never saw them: forcing a button press every 24 frames gave 0 attacks out of 49 (Kung
+  Fu Man: 49 of 49). Two things were needed, both checked in the game:
+  * `adaptive_ai.zss` now gives every direction and button to the character's helpers as well (a human's keys reach
+    such helpers the same way). With that, 49 presses gave 49 attacks.
+  * Such a helper only gets those inputs with the player's AI level itself at 0; with the `NoAILevel` flag alone it got
+    the engine's own AI inputs (10 of 49, wrong moves). The scanner now marks characters with a keyctrl helper that
+    reads commands (`kh=1`, scan version 10, noted in the scan's notes) and `NativeAI.silence = auto` sets their AI level
+    to 0 while the mod plays them, as it already did for State -4 input readers.
+  Result in 10 rounds against Retro Suika: Chizuru attacked about 4 times as often (12.9 attacks per 1000 frames
+  instead of 3.1), her moves came out 62-85 % of the times they were tried instead of 15-37 %, and she won 4 rounds
+  instead of 0.
+* **Correction:** v3.23.1 said a player's keys did not reach a character played by the mod. That holds for the
+  `NoAILevel` flag (most characters), not for characters whose AI level is set to 0 (`a4` / `kh`): their player's keys
+  do reach them. The README says which now.
+* **Retro Suika's prompts** (v3.9's open question) work as the scanner assumed: follow-up inputs in 85 % of her
+  prompt specials.
+* **Nightly build:** the pack runs on it as on 1.0, tag teams included.
+
+### v3.23.1 - the open "not verified" items, checked in Ikemen GO 1.0
+Most of the README's "Not verified" list was run in the real game; see "Checked in the real game" for what was found.
+Two fixes came out of it:
+* **`tools/simulate.py --tmode simul|turns|tag` hung:** it passed the team mode by name (`-tmode1 tag`), and Ikemen's
+  `main.lua` reads a number, so the match never started. It now passes 1 / 2 / 3.
+* **"built-in AI acted N times" was counted wrongly** in the round log, simulate.py's report and status.txt. With the
+  character's AI level at 0 (which the game confirmed), the attacks counted there were buttons left in the command
+  buffer by combo breakers and prompts, not the built-in AI. They are now counted only while the character's AI level
+  is on, and status.txt lists the states (`built-in-AI-attacks=N/M (states 200x4 ...)`).
+* `test_team_real.py` covers both (22 checks).
 
 ### v3.23 - tag teams tested in real Ikemen GO matches
 The experimental tag support was fixed by running real matches: Ikemen GO 1.0 (Linux build) with Batman, Superman, Wonder

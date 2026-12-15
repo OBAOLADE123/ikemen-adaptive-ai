@@ -198,5 +198,34 @@ b = brain("[Tag]\nmode = off")
 bits = run(b, 1000, view(life=200), simul())
 check(not any(x & C_ and x & Z_ for x in bits), "Tag.mode = off: no tag")
 
+print("== tools/simulate.py team matches (v3.23.1) ==")
+import simulate
+from types import SimpleNamespace
+for mode, num in (("simul", "1"), ("turns", "2"), ("tag", "3")):
+    a = SimpleNamespace(ai=8, rounds=2, stage="", time=0, tmode=mode, fast=True, speed=None, nosound=True, windowed=True)
+    cmd = simulate.build_cmd(a, "ikemen", "kfm", "kfm", ("kfm", "kfm"))
+    check(cmd[cmd.index("-tmode1") + 1] == num and cmd[cmd.index("-tmode2") + 1] == num,
+          "--tmode %s passes -tmode1/-tmode2 %s (Ikemen reads a number; the name hung the match)" % (mode, num))
+
+print("== built-in AI attacks are only counted while its AI level is on (v3.23.1) ==")
+b = brain()
+cnt = L.eval("""function(b, ailv)
+  b.native_n = 0
+  local me1 = { stateNo = 0, stateType = "S", moveType = "I", ctrl = true, time = 0, life = 1000, lifeMax = 1000, power = 0,
+    powerMax = 3000, facing = 1, moveHit = 0, moveGuarded = 0, moveContact = 0, inGuardDist = false, backEdge = 200,
+    frontEdge = 200, canRecover = false, guardflag = "", posX = 0, vars = {}, autoguard = false, pn = 1, ailv = ailv }
+  local op = { stateNo = 0, stateType = "S", moveType = "I", ctrl = true, time = 0, life = 1000, lifeMax = 1000, power = 0,
+    powerMax = 3000, facing = -1, moveHit = 0, moveGuarded = 0, moveContact = 0, inGuardDist = false, backEdge = 200,
+    frontEdge = 200, canRecover = false, guardflag = "", posX = 200, vars = {}, autoguard = false, pn = 2 }
+  for i = 1, 200 do
+    local me = {} for k, v in pairs(me1) do me[k] = v end
+    if i % 50 == 25 then me.stateNo, me.moveType, me.ctrl = 200, "A", false end
+    b.exec = nil b.last_begin_t = nil
+    pcall(b.tick, b, { t = 5000 + i, roundState = 2, dist = 200, disty = 0, me = me, opp = op })
+  end
+  return b.native_n end""")
+check(cnt(b, 0) == 0, "AI level 0 (switched off by the mod): a buffered button is not the built-in AI")
+check(cnt(b, 8) >= 2, "AI level on (keep / flag): still counted")
+
 print("\n%d / %d" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

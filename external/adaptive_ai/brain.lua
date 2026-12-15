@@ -2096,8 +2096,14 @@ function B:tick_core(o)
 	self:track_stalemate(o)
 	self:track_turtle(o, k)
 	-- attacks that start without being asked for = the character's own built-in AI at work (see NativeAI.mode)
-	if me.moveType == "A" and self.prev_mt and self.prev_mt ~= "A" and me.stateType ~= "L" then
-		if self.exec or (self.last_begin_t and o.t - self.last_begin_t <= 25) then self.own_n = self.own_n + 1 else self.native_n = self.native_n + 1 end
+	-- (with the character's AI level at 0 - NativeAI.silence, checked in Ikemen GO 1.0 - an attack the AI did not ask
+	-- for is a buffered button from a combo breaker or a prompt, not the built-in AI)
+	if me.moveType == "A" and self.prev_mt and self.prev_mt ~= "A" and me.stateType ~= "L" and (me.ailv == nil or me.ailv > 0) then
+		if self.exec or (self.last_begin_t and o.t - self.last_begin_t <= 25) then self.own_n = self.own_n + 1 else
+			self.native_n = self.native_n + 1
+			self.native_st = self.native_st or {}
+			self.native_st[me.stateNo] = (self.native_st[me.stateNo] or 0) + 1
+		end
 	end
 	self.prev_mt = me.moveType
 	local dd = self:director(o)
@@ -2389,6 +2395,15 @@ function B:set_movelist(parsed)
 	end
 end
 
+function B:native_states_str()
+	local t = {}
+	for st, n in pairs(self.native_st or {}) do t[#t + 1] = { st, n } end
+	table.sort(t, function(a, b) return a[2] > b[2] end)
+	local out = {}
+	for i = 1, math.min(4, #t) do out[#out + 1] = t[i][1] .. "x" .. t[i][2] end
+	return #out > 0 and (" (states " .. table.concat(out, " ") .. ")") or ""
+end
+
 function B:status_line()
 	local tot = self.native_n + self.own_n
 	return string.format("skill=%s(%.2f) behavior=%s algorithm=%s matches=%d rounds=%d timeouts=%d push=%.2f rating=%d/%d handicap=%+.2f dirty=%s frozen=%s scan=%s%s%s",
@@ -2396,7 +2411,7 @@ function B:status_line()
 		self.p.matches or 0, self.p.rounds or 0, self.p.timeouts or 0, self:push_now(), math.floor((self.p.elo or RATING0) + 0.5), self.p.elo_n or 0,
 		self.hc or 0, tostring(self.dirty), tostring(self.frozen),
 		(self.scan_info and self.scan_info.listed > 0) and (self.scan_info.listed .. " moves") or "none (run the character scan)",
-		(not self.observer and tot >= 5 and self.native_n > 0) and string.format(" built-in-AI-attacks=%d/%d", self.native_n, tot) or "",
+		(not self.observer and tot >= 5 and self.native_n > 0) and string.format(" built-in-AI-attacks=%d/%d%s", self.native_n, tot, self:native_states_str()) or "",
 		self.observer and (self.native_mode and string.format(" NATIVE AI (watching: %d of its attacks learned this match, %d in all, %d rounds)",
 			self.nat_learned or 0, self.p.nat_seen or 0, self.p.nat_rounds or 0) or " OBSERVER") or "")
 		.. string.format(" taught=%d%s", #self.p._ts.list, (self.teach_n or 0) > 0 and (" used=" .. self.teach_n) or "")

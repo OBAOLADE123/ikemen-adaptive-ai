@@ -428,7 +428,8 @@ def strip_ai_cond(text):
 # 7: moves read in a hub state carry hub=<state> (only usable there: Ms. Marvel's Binary mode, v3.22)
 # 8: a smaller mode (two buttons) whose moves come back to it is a hub too (v3.22.1)
 # 9: a character's own tag system: team moves (cat=partner, ptr=tag|assist), no longer taken for evades (v3.23)
-SCAN_VERSION = 9
+# 10: kh=1 - buttons read in a keyctrl helper (input buffer): AI level set to 0 for it (v3.24)
+SCAN_VERSION = 10
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -980,6 +981,25 @@ def self_damage(start, states, opp_states, drains, life, skip=()):
                 if hs is not None:
                     todo.append((hs, depth + 1, True))
     return round(min(1.0, total), 3)
+
+
+def keyctrl_input_helpers(states):
+    """States of helpers made with keyctrl = 1 that read commands (an input-buffer helper: LB Chizuru's
+    buffering.kofy, KOF-style engines). In Ikemen GO such a helper only gets the inputs the mod gives when the player's
+    AI level is 0 - with the NoAILevel flag alone it gets the engine's AI inputs (checked in Ikemen GO, v3.24)."""
+    out = []
+    for sno, st in states.items():
+        for kv in st.get("ctrls", []):
+            d = {k.lower(): v for k, v in kv}
+            if d.get("type", "").lower() != "helper" or not re.fullmatch(r"\s*1\s*", d.get("keyctrl", "") or ""):
+                continue
+            hs = state_value(d.get("stateno", ""), sno)
+            if hs is None or hs in out or hs not in states:
+                continue
+            text = " ".join(" ".join(" ".join(g) for g in groups_of(c)) for c in states[hs].get("ctrls", []))
+            if re.search(r"\bcommand\s*!?=", text, re.I):
+                out.append(hs)
+    return sorted(out)
 
 
 def partner_role(states, start, depth=3):
@@ -1981,8 +2001,11 @@ def scan_character(def_path):
     # inputs a move waits for after it started (follow-ups, button prompts)
     fol = parse_followups(states, commands, buf, sorted(have))
     fol = [x for x in fol if x[1] != x[0] and x[1] not in have]   # cancels into other moves are combo routes, not prompts
+    kh = keyctrl_input_helpers(states)
+    if kh:
+        notes.append("reads its buttons in a helper (state %s): the AI level is set to 0 while Adaptive AI plays it" % kh[0])
     meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds, ag=1 if ai_gate else 0, a4=1 if f.get("_early") else 0,
-                ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
+                kh=1 if kh else 0, ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
     meta.update(power_features(moves, edges, consts["life"]))
     return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes, followups=fol)
 
@@ -2074,6 +2097,8 @@ def write_scan(scan, path):
         L[1] += " ag=1"
     if scan["meta"].get("a4"):
         L[1] += " a4=1"
+    if scan["meta"].get("kh"):
+        L[1] += " kh=1"
     for k in ("ao", "ar", "am"):
         if scan["meta"].get(k):
             L[1] += " %s=%d" % (k, scan["meta"][k])

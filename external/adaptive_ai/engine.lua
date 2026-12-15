@@ -159,7 +159,7 @@ local function snap()
 		moveHit = moveHit(), moveGuarded = moveGuarded(), moveContact = moveContact(),
 		inGuardDist = inGuardDist(), backEdge = backEdgeDist(), frontEdge = frontEdgeDist(),
 		canRecover = safe(canRecover) or false, guardflag = type(gf) == "string" and gf or "",
-		posX = safe(posX) or 0, posY = safe(posY) or 0, pn = safe(playerNo) or 0,
+		posX = safe(posX) or 0, posY = safe(posY) or 0, pn = safe(playerNo) or 0, ailv = safe(aiLevel),
 		autoguard = truthy(safe(isAsserted, "autoguard")),
 		dizzy = truthy(safe(dizzy)), redLife = safe(redLife),
 	}
@@ -498,7 +498,9 @@ local function want_level_off(sl)
 	if mode == "flag" or type(setAILevel) ~= "function" then return false end
 	if mode == "level" then return true end
 	local sc = sl.idkey and E.scans[sl.idkey]
-	return (sc and sc.meta and sc.meta.a4 == 1) or false
+	-- (kh: buttons read in a keyctrl helper - such a helper only gets the mod's inputs with the AI level itself at 0;
+	-- with the NoAILevel flag alone it got the engine's AI inputs: LB Chizuru, checked in Ikemen GO, v3.24)
+	return (sc and sc.meta and (sc.meta.a4 == 1 or sc.meta.kh == 1)) or false
 end
 
 local function level_off(sl, off)
