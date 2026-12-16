@@ -90,13 +90,17 @@ print("== a choice in the intro (Reiko Hikari's style) ==")
 check(g(["!(var(25) & 128) ; No EX moves in K-Style"]) == {(25, "z", 128)}, "!(var(25) & 128): the bit must be clear")
 check(g(["var(25) & 1024 ;only if allowed by style"]) == {(25, "b", 1024)}, "a comment after the condition is ignored")
 pick_st = {13000: {"ctrls": [
+    [("type", "AssertSpecial"), ("trigger1", "Time < 300"), ("flag", "intro")],
     [("type", "VarAdd"), ("trigger1", 'Parent, command = "up"'), ("v", "25"), ("value", "-1")],
     [("type", "VarAdd"), ("trigger1", 'Parent, command = "down"'), ("v", "25"), ("value", "1")],
     [("type", "ParentVarSet"), ("trigger1", "RoundState = 2"), ("trigger2", 'Parent, command = "start" || Parent, command = "a"'),
      ("var(59)", "var(25)")]]}, 200: {"ctrls": [[("type", "ChangeState"), ("trigger1", 'command = "up"'), ("value", "0")]]}}
 check(aai_scan.intro_pickers(pick_st) == [13000], "up / down and Start read from the player in one state: a picker")
 check(aai_scan.intro_pickers({200: pick_st[200]}) == [], "a move on up: not a picker")
-hold = {19995: {"ctrls": [[("type", "VarSet"), ("trigger1", 'root, command = "holdup"'), ("trigger2", 'root, command = "holddown"'), ("var(1)", "1")],
+watch = {9741: {"ctrls": [c for c in pick_st[13000]["ctrls"] if dict(c).get("type") != "AssertSpecial"]}}
+check(aai_scan.intro_pickers(watch) == [], "reading up / down / Start without holding the intro (Game.com Chameleon's "
+      "human-or-CPU watcher): not a picker")
+hold = {19995: {"ctrls": [[("type", "AssertSpecial"), ("trigger1", "1"), ("flag", "intro")], [("type", "VarSet"), ("trigger1", 'root, command = "holdup"'), ("trigger2", 'root, command = "holddown"'), ("var(1)", "1")],
                           [("type", "ParentVarSet"), ("trigger1", 'root, command = "start"'), ("var(17)", "0")]]}}
 check(aai_scan.intro_pickers(hold) == [19995], "holdup / holddown + Start (Link's object menu) too")
 

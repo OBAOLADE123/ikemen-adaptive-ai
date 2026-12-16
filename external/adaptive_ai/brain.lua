@@ -484,9 +484,21 @@ function B:super_ok(a, o, k, m)
 	return self.rng() < chance and k.oc ~= 6 and k.db <= 2
 end
 
+-- an attack that cannot hit this opponent lying on the ground (not yet getting up): no hitflag D in the scan, not seen
+-- hitting a downed opponent, not a projectile (v3.25.4)
+function B:passes_over(a, op)
+	if not ATTACK[a.cat] or not op or op.stateType ~= "L" or op.stateNo == 5120 then return false end
+	local m = self.p.macros[a.id]
+	return not (m and (m.dn == 1 or (m.dnh or 0) > 0 or m.proj == 1))
+end
+
 function B:valid(a, o, k, mode)
 	local m = self.p.macros[a.id]
-	if m and m.dead then return false end
+	if m and (m.dead or m.trap) then return false end
+	-- the opponent lying on the ground (not yet getting up): MUGEN / Ikemen only let attacks with hitflag D hit it, so the
+	-- rest pass over it (v3.25.4). Those, projectiles and moves seen hitting a downed opponent stay; others wait for
+	-- the opponent to start getting up (an attack begun then can still meet it as it stands).
+	if self:passes_over(a, o.opp) then return false end
 	-- moves that cost their user life (found by the scan, or noticed in play): only when it can afford them, and not
 	-- again and again (a life-draining mode used over and over killed Kirbey's Manda)
 	local sd = math.max(a.sd or 0, m and m.sdl or 0)
@@ -665,7 +677,13 @@ function B:score(a, o, k)
 			if cat == "throw" then s = s + 0.5 * pblk else s = s - 0.2 * pblk * (1 - tl) end
 		end
 		if k.oc == 6 and cat ~= "throw" then s = s - 0.35 end
-		if k.oc == 8 then s = s + 0.15 end
+		-- the opponent lying down: most attacks pass over it (v3.25.4 - they used to get a bonus here, so characters
+		-- swung at downed opponents). Only those that hit a lying opponent (hitflag D, or seen hitting one) are worth it;
+		-- the rest wait for the opponent to get up (closing in scores higher in the meantime).
+		if k.oc == 8 then
+			if m and (m.dn == 1 or (m.dnh or 0) > 0) then s = s + 0.2
+			elseif o.opp.stateNo ~= 5120 then s = s - (C.positioning.downed_penalty or 0.6) end
+		end
 		if o.me.power < R.meter_low_fraction * o.me.powerMax and m and (m.pg or 0) > 0 then
 			s = s + R.meter_building_bonus * math.min(1, m.pg / R.bar_size * 3)
 		end
@@ -900,6 +918,7 @@ function B:begin(a, o, k)
 		local e = { k = k, id = a.id }
 		if #ps < 60 then ps[#ps + 1] = e else ps[1 + math.floor(self.rng() * 60)] = e end
 	end
+	self.last_begun, self.last_begun_t = a, o.t
 	if ATTACK[a.cat] then
 		self.last_begin_t = o.t
 		self.rstat.atk = self.rstat.atk + 1
@@ -913,7 +932,7 @@ function B:begin(a, o, k)
 		sp0 = spacing(self, k.d), oback0 = o.opp.backEdge, mback0 = me.backEdge,
 		attack = ATTACK[a.cat] or false, started = false, hit = 0, guard = 0, dealt = 0, taken = 0,
 		expires = o.t + total + self.c.timing.eval_window, opp_air = false,
-		hv0 = self:hint_vals(me), case = tcase,
+		hv0 = self:hint_vals(me), case = tcase, op_down = (o.opp.stateType == "L"),
 	}
 	self.open[#self.open + 1] = rec
 	if self.logf then self.logf(string.format("t=%d %s ctx=%d d=%d", o.t, a.id, k.c1, k.d)) end
@@ -921,6 +940,12 @@ end
 
 function B:run_exec()
 	local e = self.exec
+	-- an attack still being entered when the opponent hits the floor (chosen while it was falling): dropped before its
+	-- button, unless it can hit a lying opponent (v3.25.4)
+	if self.op_down and e.i == #e.a.steps and self:passes_over(e.a, self.op_down) then
+		self.exec = nil
+		return 0
+	end
 	local bits = e.a.steps[e.i][1]
 	e.left = e.left - 1
 	if e.left <= 0 then
@@ -979,6 +1004,9 @@ function B:finalize(rec, o)
 	if rec.attack and rec.started and not obs then
 		local out = (rec.hit > 0) and "h" or (rec.guard > 0) and "b" or "w"
 		self:note_guard(out)
+		-- started against a lying opponent and hit: a move that hits downed opponents (not in its hitflag, or a
+		-- projectile / helper that does)
+		if rec.op_down and out == "h" and learn then m.dnh = (m.dnh or 0) + 1 end
 		local rs = self.rstat
 		if out == "h" then rs.hit = rs.hit + 1 elseif out == "b" then rs.blk = rs.blk + 1 else rs.whf = rs.whf + 1 end
 		if out == "b" then m.chip = ema(m.chip, rec.dealt, 0.3) elseif out == "h" and m.chip then m.chip = m.chip * 0.97 end
@@ -2258,6 +2286,21 @@ function B:tick_core(o)
 		end
 	end
 	self.prev_mt = me.moveType
+	self.op_down = (o.opp.stateType == "L" and o.opp.stateNo ~= 5120) and o.opp or nil
+	-- a move that left the character in its win pose while the fight goes on: Game.com Chameleon's Babality and
+	-- Friendship go to the win pose (state 180: untouchable, no control until the round is over) whether they killed or
+	-- not - with an opponent that survived them, the round stood still (v3.25.4; adaptive_ai.zss lets the character
+	-- out after a second). That move is never used again.
+	if me.stateNo >= 180 and me.stateNo <= 189 and not me.ctrl then
+		if not self.stuck_seen and self.last_begun and o.t - (self.last_begun_t or -1e9) <= 300 and self:learning_on() then
+			local m = self:macro(self.last_begun.id)
+			m.trap = 1
+			self.dirty = true
+		end
+		self.stuck_seen = true
+	else
+		self.stuck_seen = nil
+	end
 	local dd = self:director(o)
 	self.skill = self.skill_base * (dd and dd.skill_mult or 1)
 
@@ -2466,6 +2509,7 @@ function B:set_scan(scan)
 			if mv.total and mv.total > 0 then m.dur = m.dur or mv.total end
 			if mv.gain and mv.gain > 0 then m.pg = m.pg or mv.gain end
 			if mv.aa == 1 then m.aa = 1 end
+			if mv.dn == 1 then m.dn = 1 end
 			if mv.proj == 1 then m.proj = 1 end
 			if not m.rn then
 				if mv.proj == 1 then m.range, m.rsd, m.rn = 200, 140, 2

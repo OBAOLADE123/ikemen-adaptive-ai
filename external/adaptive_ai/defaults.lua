@@ -117,6 +117,7 @@ return {
 		aggression = 0.5,
 		patience = 0.5,
 		jump_rate = 0.5,
+		downed_penalty = 0.6,
 	},
 	timing = {
 		reaction_frames = 6,
@@ -248,6 +249,7 @@ return {
 		explore = 0.2,
 		intro_wait = 15,
 		intro_choice = "on",
+		stuck_release = 20,
 	},
 	tag = {
 		mode = "on",

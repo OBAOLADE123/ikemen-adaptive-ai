@@ -433,7 +433,8 @@ def strip_ai_cond(text):
 # 12: ut=1 (+ utt / uta buttons) - Uno Tag System (type-R / -S / -K) patched into the character (v3.25.1)
 # 13: bit-flag gates on variables, rq ops b / B / z (Link's items, v3.25.2)
 # 14: pk=1 - the character offers a choice (style, items) in its intro: up / down, then Start (Reiko Hikari, v3.25.3)
-SCAN_VERSION = 14
+# 15: dn=1 - attacks that hit an opponent lying down (hitflag D, v3.25.4)
+SCAN_VERSION = 15
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -1650,7 +1651,10 @@ def intro_pickers(states):
     for sno, st in states.items():
         text = " ".join(" ".join(" ".join(g) for g in groups_of(c)) for c in st.get("ctrls", []))
         dirs = {m.group(1).lower() for m in RE_PK_UPDN.finditer(text)}
-        if dirs == {"up", "down"} and RE_PK_OK.search(text):
+        # (a menu holds the intro open; a helper that watches every input to tell a human from the CPU - Game.com
+        # Chameleon's state 9741 - reads up / down / Start too but holds nothing)
+        flags = " ".join(str(dict(c).get("flag", "")) + " " + str(dict(c).get("flag2", "")) for c in st.get("ctrls", []))
+        if dirs == {"up", "down"} and RE_PK_OK.search(text) and re.search(r"\bintro\b", flags, re.I):
             out.append(sno)
     return sorted(out)
 
@@ -2001,6 +2005,9 @@ def scan_character(def_path):
         mv["dmg"] = round(min(1.0, dmg / max(1, consts["life"])), 4)     # more than a whole life bar counts as one
         mv["hits"] = fx["hitdefs"]
         mv["proj"] = 1 if fx["proj"] else 0
+        # hitflag D: hits an opponent lying on the ground (OTG); other attacks pass over a downed opponent (v3.25.4)
+        if "D" in (fx.get("hitflag") or "").replace("-", "").replace("+", ""):
+            mv["dn"] = 1
         mv["anim"] = fx["anim"] if fx["anim"] is not None else -1
         mv["gain"] = fx["getpower"] if fx["getpower"] is not None else 0
         attr2 = fx["attr"].split(",")[1] if "," in fx["attr"] else ""
@@ -2230,7 +2237,7 @@ def write_scan(scan, path):
     for mv in scan["moves"]:
         fields = ["state=%d" % mv["state"], "cat=%s" % mv["cat"], "stance=%s" % mv["stance"], "cost=%d" % mv["cost"],
                   "co=%d" % mv.get("co", 0), "steps=%s" % steps_str(mv["steps"]), "cmd=%s" % enc(mv["cmd"])]
-        for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "anim", "gain", "dir", "buff", "sd",
+        for k in ("su", "act", "total", "rf", "rb", "y1", "y2", "hits", "proj", "aa", "dn", "anim", "gain", "dir", "buff", "sd",
                   "ut", "uv", "ux", "uz", "hub", "ptr"):
             if mv.get(k) is not None:
                 fields.append("%s=%s" % (k, mv[k]))

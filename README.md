@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.3)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.4)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -126,6 +126,9 @@ control, so learning that carries between matches is not possible there. Run you
 * **Characters with options:** moves gated on the character's variables - ammo, stances, modes and bit flags (items) -
   are only used while they can come out; a choice offered in the intro (a style) is tried and learned; an intro that
   waits for a button (a character's option menu) gets Start.
+* **No wasted swings at a downed opponent:** only attacks that can hit a lying opponent (hitflag D, projectiles, or seen
+  doing it) while it is down; a character stuck out of the fight mid-round (left in its win pose by its own move) is let
+  out, and that move is not used again.
   Demo mode is off (`disabled_modes = demo`); `frozen_modes` plays without learning or saving.
 * **Match simulator:** `python tools/simulate.py "path/to/Ikemen GO"` (or the GUI *Simulate* tab) runs batches of real
   CPU-vs-CPU matches, reports KOs versus time-outs per character and can tune settings for characters whose rounds keep
@@ -154,6 +157,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v3.25.4
+*Update now*, then **rescan** (scan version 15: attacks that hit a lying opponent are marked). New settings
+`Prompts.stuck_release` (20) and `Positioning.downed_penalty` (0.6) are added by the update.
+
 ### To v3.25.3
 *Update now*, then **rescan** (scan version 14: characters that offer a choice in their intro are marked). New setting
 `Prompts.intro_choice` (on) is added by the update.
@@ -330,7 +337,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_options.py` (33: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_stuck_downed.py` (19: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
@@ -397,6 +404,34 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v3.25.4 - a character stuck in its win pose mid-round; attacks on a downed opponent
+Both found in Ikemen GO 1.0.
+* **Game.com Chameleon** (Adamlexus; from the Discord: "he'll finish an opponent by performing a Fatality, Brutality,
+  Babality or Friendship, and he'll be stuck aura farming with no way of getting harmed"). His Babality and Friendship
+  go to his win pose (state 180) when their animation ends, whether they killed or not; state 180 makes him untouchable
+  and gives control back only once the round is over. Against an opponent that lived through it the round stood still.
+  Reproduced with a Babality that misses: 150 frames in his win pose mid-round (until the opponent's dizziness ended it
+  by luck - with infinite time it would not end).
+  * `adaptive_ai.zss` now lets an AI-controlled character out of its win pose (states 180-189) after 1 s while the
+    round still runs, with no control and the opponent still standing; and out of any one state after
+    `Prompts.stuck_release` seconds (20; `0` = off; never hit states or while being hit). After the change: 60 frames,
+    then back in the fight.
+  * The move that put it there is marked a trap and never used again (the move begun within the 5 s before).
+  * In normal play the AI did his finishers rarely (a Friendship once in 6 matches, which killed and ended the round
+    properly); his own CPU (with its AI level on) picks one at random after "Finish him".
+  * Also: his human-or-CPU input watcher (state 9741) was taken for an intro picker (v3.25.3); a picker now has to hold
+    the intro open (AssertSpecial intro), which Reiko's style select and Link's object menu do.
+* **Attacks on a downed opponent** (your note: most characters still attack a downed opponent). MUGEN and Ikemen only
+  let attacks with hitflag D hit an opponent lying on the ground, but the AI even scored attacks higher then. In kfm vs
+  kfm720 (6 matches) 12 % of attacks started against a lying opponent. Now:
+  * The scanner marks attacks with hitflag D (`dn=1`, scan version 15); the AI also learns which moves hit a lying
+    opponent in play (projectiles and helpers that do).
+  * While the opponent lies (not yet getting up) only those attacks are chosen; others score lower
+    (`Positioning.downed_penalty`) and wait. Once it starts getting up (state 5120) attacks are fine again - begun then
+    they meet it as it stands.
+  * A special or super still being entered when the opponent hits the floor is dropped before its button.
+  * Result: about 5 % (down from 12 %); what is left starts in the frame the opponent lands. Against Batman, 0 of 96.
 
 ### v3.25.3 - choosing a character's options at the start of the match (Reiko Hikari)
 Reiko Hikari by Kamek (the original and the edited-code version from the Discord), tried in Ikemen GO 1.0.

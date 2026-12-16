@@ -28,6 +28,7 @@ python3 test_input_helpers.py
 python3 test_hub.py
 python3 test_team_systems.py
 python3 test_options.py
+python3 test_stuck_downed.py
 python3 evaluate.py
 python3 stalemate_eval.py 8
 if command -v xvfb-run >/dev/null 2>&1 && python3 -c "import tkinter" 2>/dev/null; then xvfb-run -a python3 test_gui.py; else echo "(GUI test skipped: no tkinter/xvfb)"; fi
