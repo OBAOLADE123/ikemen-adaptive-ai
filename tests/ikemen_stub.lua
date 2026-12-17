@@ -40,6 +40,7 @@ function getMovelist() return MOVELIST[CUR] or "" end
 function var(n) return (S().vars and S().vars[n]) or 0 end
 function fvar(n) return (S().fvars and S().fvars[n]) or 0 end
 function mapSet(k, v) MAPS[CUR] = MAPS[CUR] or {} MAPS[CUR][k] = v end
+function map(k) return (MAPS[CUR] or {})[k] end
 function p2BodyDistX() return STATE[CUR].dist or 100 end
 function p2BodyDistY() return 0 end
 function hitDefVar(k) return S().guardflag end

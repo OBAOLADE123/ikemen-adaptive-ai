@@ -8,6 +8,9 @@
 --
 -- Slots are Ikemen "player indexes": P1 side = 1,3,5,7.. and P2 side = 2,4,6,8..
 -- Everything that can fail (disk, parsing, drawing) is isolated so one problem never stops the others.
+-- first: other Ikemen GO builds name their Lua triggers differently (compat.lua)
+local okc, COMPAT = pcall(require, "external.adaptive_ai.compat")
+if not okc then COMPAT = { aliased = {}, error = tostring(COMPAT) } end
 local U = require("external.adaptive_ai.util")
 local Brain = require("external.adaptive_ai.brain")
 local ML = require("external.adaptive_ai.movelist")
@@ -28,6 +31,7 @@ local MAPS = {
 	{ "aai_tw", BIT.w }, { "aai_td", BIT.d },  -- tag: data/adaptive_ai_tag.zss turns these into the w / d buttons
 	{ "aai_tc", BIT.tc }, { "aai_hc", BIT.hc }, -- tag cancel / hyper cancel pulses (meter and control for the switch)
 }
+E.compat = COMPAT
 
 local function truthy(v) return v == true or v == 1 or v == "1" or v == "true" end
 
@@ -391,6 +395,11 @@ function E.write_status()
 				f and string.format("   FAILING x%d: %s", f.n, tostring(f.err)) or "")
 		end
 		L[#L + 1] = string.format("queue: %d waiting, %s", #E.queue, E.job and ("saving " .. E.job.key) or "idle")
+		if #E.releases > 0 then
+			L[#L + 1] = ""
+			L[#L + 1] = "-- let out of stuck states (adaptive_ai.zss; Prompts.stuck_release)"
+			for _, r in ipairs(E.releases) do L[#L + 1] = r end
+		end
 		write_atomic(log_path("status.txt"), U.concat(L, "\n") .. "\n")
 	end)
 	E.status_t = E.tick
@@ -515,7 +524,21 @@ local function level_off(sl, off)
 	end
 end
 
+-- adaptive_ai.zss let this character out of a state it was stuck in (map aai_rls = that state + 1): console + status
+E.releases = {}
+function E.note_release(sl, st)
+	local line = string.format("tick %d: %s let out of state %d", E.tick, tostring(sl.name), st)
+	print("[AdaptiveAI] " .. line)
+	E.releases[#E.releases + 1] = line
+	if #E.releases > 12 then table.remove(E.releases, 1) end
+end
+
 local function publish(sl, bits, recover, on)
+	local rl = E.cmap and E.cmap("aai_rls")
+	if rl and rl > 0 then
+		mapSet("aai_rls", 0)
+		E.note_release(sl, rl - 1)
+	end
 	-- "keep" leaves the built-in AI running, but some characters (input-buffer systems such as Vans' KOF characters)
 	-- refuse all commands while AILevel > 0: their scan says so (ag=1) and the built-in AI is silenced for them anyway
 	local sc = sl.native == "keep" and sl.idkey and E.scans[sl.idkey]

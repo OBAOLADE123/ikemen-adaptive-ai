@@ -96,6 +96,16 @@ check("stateNo >= 180 && stateNo <= 189 && time >= 60" in z and "selfState{value
 check("map(aai_stk) > 0 && time >= map(aai_stk) * 60" in z and "!(stateNo >= 5000 && stateNo <= 5999)" in z,
       "and out of any one state after Prompts.stuck_release s (not hit states, not being hit)")
 check("roundState = 2 && alive && ctrl = 0 && moveType != H" in z, "only mid-round, without control, not being hit")
+import re as _re
+code = ""
+for fn in ("adaptive_ai.zss", "adaptive_ai_native.zss", "adaptive_ai_tag.zss"):
+    for ln in open(os.path.join(sim.ROOT, "data", fn), encoding="utf-8"):
+        code += ln.split("#", 1)[0]
+check(not _re.search(r"mugenVersion|ikemenVersion|assertCommand", code, _re.I),
+      "(v3.25.5) no version triggers in the pack's state files - Ikemen builds write them differently and a build "
+      "that cannot read one refuses the file (DCvsSNK Type-R's nightly of 2025.11.21: no character could be selected)")
+check("assertInput{flag: x; flag2: y; flag3: z}" in z and "assertInput{flag: a; flag2: b; flag3: c}" in z,
+      "fall recovery presses the buttons instead, for every character")
 from ikemen_stub import Env
 e = Env()
 e.set_slots([dict(pn=1, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, posX=100),
@@ -103,6 +113,22 @@ e.set_slots([dict(pn=1, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, pos
 e.G.RS = 2
 e.step(5)
 check(e.maps(1).get("aai_stk") == 20, "the engine publishes Prompts.stuck_release (20) for the zss: %s" % e.maps(1).get("aai_stk"))
+# v4.0.1: cinematic supers and grabs (Slamgief's Final Atomic Buster, Morshu's supers; from the Discord)
+check("&& enemyNear,alive && numTarget = 0 {" in z, "(v4.0.1) never while the character holds someone (a grab, a super)")
+check("if stateOwner,id = id {\n\t\t\t\tif enemyNear,ctrl {" in z,
+      "(v4.0.1) in its own state: only once the nearest opponent is in control (the fight waits on it)")
+check("} else if stateOwner,ctrl {" in z, "(v4.0.1) in another player's state: only once that player is in control")
+check("time >= 60 && enemyNear,alive && stateOwner,id = id {" in z, "(v4.0.1) the win-pose rule: own states only")
+check("map(aai_rec) = 1 && canRecover && stateOwner,id = id" in z,
+      "(v4.0.1) no fall recovery inside another player's state (the grab decides)")
+check(z.count('mapSet{map: "aai_rls"; value: stateNo + 1}') == 3 and z.count("selfState{value: 0; ctrl: 1}") == 3,
+      "(v4.0.1) every release is reported to the Lua (map aai_rls)")
+e.G.MAPS[1]["aai_rls"] = 3008
+e.step(2)
+eng = e.L.eval("package.loaded['external.adaptive_ai.engine']")
+rel = [eng.releases[i] for i in range(1, len(eng.releases) + 1)]
+check(e.maps(1).get("aai_rls") == 0 and rel and "Hero let out of state 3007" in rel[-1],
+      "(v4.0.1) the engine notes each release (console and status file) and clears the map: %s" % rel)
 e2 = Env("[Prompts]\nstuck_release = 0\n")
 e2.set_slots([dict(pn=1, name="Hero", **{"def": "chars/hero/hero.def"}, ai=6, posX=100),
               dict(pn=2, name="Foe", **{"def": "chars/foe/foe.def"}, ai=0, posX=600)])

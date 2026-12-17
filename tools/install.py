@@ -4,6 +4,8 @@
     python tools/install.py "C:/Games/Ikemen_GO"            install
     python tools/install.py "C:/Games/Ikemen_GO" --uninstall
     python tools/install.py "C:/Games/Ikemen_GO" --no-native-flags   for Ikemen builds that reject NoAILevel/NoAICheat
+    python tools/install.py "C:/Games/Ikemen_GO" --fix-mods   also rewrite other mods' MUGEN/Ikemen version checks
+                                                              for this build (keeps .aai-bak copies)
 Later updates can come straight from GitHub:  python tools/aai_update.py "C:/Games/Ikemen_GO"  (or the GUI's Home tab).
 """
 import argparse
@@ -20,7 +22,8 @@ TAG_ZSS = "data/adaptive_ai_tag.zss"           # the tag buttons w / d (Ikemen G
 NATIVE_ZSS = "data/adaptive_ai_native.zss"   # silences characters' built-in AI (needs a recent Ikemen GO build)
 OUR_ORDER = [ZSS, NATIVE_ZSS, TAG_ZSS]          # listed first in [Common] States, in this order
 CORE = [
-    "external/adaptive_ai/util.lua", "external/adaptive_ai/defaults.lua", "external/adaptive_ai/movelist.lua",
+    "external/adaptive_ai/compat.lua", "external/adaptive_ai/util.lua", "external/adaptive_ai/defaults.lua",
+    "external/adaptive_ai/movelist.lua",
     "external/adaptive_ai/persist.lua", "external/adaptive_ai/scan.lua", "external/adaptive_ai/teach.lua",
     "external/adaptive_ai/brain.lua", "external/adaptive_ai/engine.lua", "external/mods/adaptive_ai.lua", ZSS, NATIVE_ZSS, TAG_ZSS,
 ]
@@ -181,7 +184,7 @@ def remove_addtag(dest):
         ". Tag cancels, hyper cancels and assists are now the adaptive AI's own, on Ikemen GO's tag mode."
 
 
-def install(dest, scan=False, native_flags=True, tag=None):
+def install(dest, scan=False, native_flags=True, tag=None, fix_mods=False):
     dest = os.path.abspath(dest)
     if not os.path.isdir(os.path.join(dest, "external")):
         sys.exit("'%s' does not look like an Ikemen GO folder (no 'external' directory)." % dest)
@@ -224,6 +227,7 @@ def install(dest, scan=False, native_flags=True, tag=None):
             print("Registered", TAG_ZSS, "(lets the AI switch partners in tag team matches).")
         else:
             print("Left out", TAG_ZSS, "(this Ikemen GO has no TagShiftFwd command in data/common.cmd; --tag adds it anyway).")
+    compat_report(dest, fix_mods)
     if scan:
         import aai_scan
         print("Scanning characters (reads their files, changes nothing)...")
@@ -232,6 +236,27 @@ def install(dest, scan=False, native_flags=True, tag=None):
     else:
         print("Tip: run  python tools/aai_scan.py \"%s\"  (or the GUI 'Character scan' tab) so the AI knows each character's real moves." % dest)
     print("Start Ikemen GO, play a CPU match and watch the console for '[AdaptiveAI] module loaded'.")
+
+
+def compat_report(dest, fix_mods=False):
+    """after installing: check the build and its other mods for what stops the Adaptive AI (tools/aai_compat.py)"""
+    try:
+        import aai_compat
+        if fix_mods:
+            for f, n, left in aai_compat.fix_other_mods(dest):
+                print("Rewrote %d version check(s) in %s for this Ikemen build%s." % (n, f, (" (%d left for you)" % left)
+                                                                                   if left else ""))
+        rep = aai_compat.check(dest)
+        with open(os.path.join(dest, "save", "adaptive_ai_compat.txt"), "w", encoding="utf-8") as f:
+            f.write(aai_compat.text(rep) + "\n")
+        print("Compatibility check:", aai_compat.summary(rep), "(save/adaptive_ai_compat.txt)")
+        for lvl, msg in rep:
+            if lvl == aai_compat.PROBLEM:
+                print("  PROBLEM:", msg)
+        return rep
+    except Exception as e:  # the check never stops an install
+        print("Compatibility check skipped:", e)
+        return []
 
 
 def uninstall(dest):
@@ -253,6 +278,8 @@ if __name__ == "__main__":
     ap.add_argument("ikemen_dir")
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--scan", action="store_true", help="also scan every character in chars/ (recommended)")
+    ap.add_argument("--fix-mods", action="store_true", help="rewrite other mods' MUGEN/Ikemen version checks for this "
+                                                             "build (keeps .aai-bak copies)")
     ap.add_argument("--no-native-flags", action="store_true",
                     help="do not register data/adaptive_ai_native.zss (for Ikemen builds without NoAILevel/NoAICheat)")
     g = ap.add_mutually_exclusive_group()
@@ -260,4 +287,4 @@ if __name__ == "__main__":
                    "if data/common.cmd has no TagShiftFwd command")
     g.add_argument("--no-tag", dest="tag", action="store_false", help="never register the tag buttons file")
     a = ap.parse_args()
-    uninstall(a.ikemen_dir) if a.uninstall else install(a.ikemen_dir, a.scan, not a.no_native_flags, a.tag)
+    uninstall(a.ikemen_dir) if a.uninstall else install(a.ikemen_dir, a.scan, not a.no_native_flags, a.tag, a.fix_mods)

@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v3.25.4)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.0.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -43,7 +43,28 @@ such as the old Speech tab, are dropped). Settings apply at the start of the nex
 * `--scan` also scans every character in `chars/` (see *Character scan* below; strongly recommended).
 * `--no-native-flags` leaves out `adaptive_ai_native.zss`, for Ikemen GO builds that report an error in it (they do not know
   the `NoAILevel` / `NoAICheat` flags). Everything else keeps working.
+* `--fix-mods` also rewrites other mods' MUGEN / Ikemen version checks that this build cannot read (see *Other Ikemen
+  GO builds and mods* below; the original files are kept as `.aai-bak`).
 * `--uninstall` removes the pack; learned data in `save/` is kept.
+* After installing, the installer checks the build and its other mods and prints anything that would stop the AI
+  (also in `save/adaptive_ai_compat.txt`).
+
+### Other Ikemen GO builds and mods (v4.0)
+The pack runs on Ikemen GO 1.0, later nightlies, and the pre-1.0 nightlies that full games such as DCvsSNK Type-R are
+built on. What can still go wrong comes from the **other** mods in a build: Ikemen GO 1.0 changed how state files ask
+for the MUGEN / Ikemen version (`mugenVersion(major) = 0` in 1.0 and later, `mugenVersion < 1.0` before), each kind of
+build stops on the other kind of line, and it then refuses the whole file - so **no character loads**, whichever file
+it was in. Check a build with *Check compatibility* on the GUI's Home tab, or
+
+    python tools/aai_compat.py "path/to/Ikemen GO"              (report; nothing is changed)
+    python tools/aai_compat.py --fix-mods "path/to/Ikemen GO"   (rewrite the other mods' version checks for this build)
+
+It tells the build apart (from its own `common1.cns.zss` / scripts), goes through every file in `[Common] States`, and
+reports the line the build would stop on, other mods that set AI levels, press buttons or use the Adaptive AI's maps,
+Lua mods that replace triggers or hooks it needs, a missing file of the pack, the last error in `Ikemen.log` (naming
+the file to take out of `[Common] States` when it is another mod's) and an AI that switched itself off. A mod made for
+another build can stop on more than its version checks (VPFG 2.1 on Ikemen 1.0 also stops on `helperid`); then the
+answer is to take that mod's file out of `[Common] States` - the Adaptive AI does not need it.
 * **Replace all files; do not mix with patched copies from v1/v2 or from other sources.**
 
 ### Updating from GitHub (v3.13 and later)
@@ -157,6 +178,17 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.0.1
+*Update now* (or copy `data/adaptive_ai.zss` and `external/adaptive_ai/engine.lua`). Nothing to rescan; no new
+settings.
+
+### To v4.0
+*Update now* (it adds `external/adaptive_ai/compat.lua`), or run `install.py` again - a copy of the files alone misses
+the new file and the compatibility check. Nothing to rescan; no new settings.
+
+### To v3.25.5
+*Update now* (or copy `data/adaptive_ai.zss` over the old one). Nothing to rescan.
+
 ### To v3.25.4
 *Update now*, then **rescan** (scan version 15: attacks that hit a lying opponent are marked). New settings
 `Prompts.stuck_release` (20) and `Positioning.downed_penalty` (0.6) are added by the update.
@@ -337,10 +369,12 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_stuck_downed.py` (19: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_compat.py` (49: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
+  both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
-  instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (71),
+  instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (75),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
 * **Real-VM tests** (`tests/vm/`, build instructions in `tests/vm/README.md`) run on gopher-lua v1.1.0, the Lua VM Ikemen GO
   embeds: per-tick cost, persistence (round trip, slicing, caps, damaged/huge/wrong files, unicode), the engine with four
@@ -396,14 +430,91 @@ and add004 characters). Checked there
   PotS's Active Tag (`activetag.zss`, 08.11.2026) on 1.0, and Link with his options: see v3.25.2. Reiko Hikari's
   style select: see v3.25.3.
 
+**Pre-1.0 builds (v4.0):** DCvsSNK Type-R as shipped (its data, scripts, settings and VPFG 2.1 mods) on the Linux build
+of the same Ikemen GO nightly (2025.11.21), with Type-R's DC characters and the characters of earlier reports: see v4.0.
+
 Still not checked in the game: Youmu-Chan's characters (v3.9); how teaching feels with a real person rather than a
-script; Windows-only paths (the GUI, `Start Adaptive AI.bat`); Ikemen GO versions other than 1.0 and that nightly;
+script; Windows-only paths (the GUI, `Start Adaptive AI.bat`); Ikemen GO versions other than 1.0, the 2025.11 nightly and the 2026 nightly;
 Uno Tag on characters patched by the real Uno Tag Team Patcher (a Windows program; see v3.25.1); the 2020 Ikemen build of add004 (it does not load on current Ikemen GO, see v3.25).
 
 If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_faults.log` and `save/adaptive_ai_rounds.csv`;
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.0.1 - grabs and cinematic supers cut short; nothing recorded on Type-R
+* From the Discord: Slamgief's supers (and Morshu's) let their victim go early. Reproduced in Ikemen GO (2026
+  nightly) with the release time lowered to 5 s: 6 of 6 of Slamgief's Muscle Bomber supers ended early. It was the
+  **attacker** being let out: the stuck release (v3.25.4) freed an AI character that had been in one state without
+  control for `Prompts.stuck_release` seconds - and in a long super the attacker is exactly that. When he left the
+  super, his victim's states (which check that he is still in it) dropped it back into its own.
+* The release now only runs while the fight is waiting on that character: it holds nobody (`numTarget = 0`), and in a
+  state of its own the nearest opponent is in control; in a state belonging to someone else (a grab, a cinematic
+  super) only once that player is in control again. The win-pose rule (Game.com Chameleon) only applies in the
+  character's own states, and fall recovery is no longer pressed inside another player's state - the grab decides when
+  its victim may recover. `stateOwner`, used for this, exists in every Ikemen GO build since 0.99 (checked in the
+  2025.11 nightly, 1.0 and the 2026 nightly).
+* Same test after the fix (release time still 5 s): all 9 of Slamgief's supers in two matches on the nightly ran to
+  their end, no character was let out in 7 matches with Slamgief, Morshu and Game.com Chameleon on the nightly and
+  the Type-R build, and Chameleon was still never left standing in his win pose mid-round. (On the Type-R build the AI
+  used few supers: its rounds end on the timer after about 17 s.)
+* Each release is now reported: `[AdaptiveAI] <name> let out of state N` in the console and a list at the end of
+  `save/adaptive_ai_status.txt` (GUI: *Logs*), so a wrong one can be found.
+* **Type-R: "the AI in the GUI isn't recording anything".** With v3.25.4/3.25.5 on that build the AI never played:
+  first no character could load (v3.25.5's error), then the AI switched itself off in the first frames because that
+  build spells its Lua triggers in lower case (fixed in v4.0). Nothing was learned, so profiles, the round log and
+  the status file stayed empty. Checked with v4.0.1 on the same build: profiles, `adaptive_ai_rounds.csv` and the
+  status file are written during matches, and the GUI reads them (18 learned profiles, 54 rounds in the test folder).
+  If it still shows nothing, *Check compatibility* on the Home tab says why (for example, an AI that switched itself
+  off, with its first error).
+* Tests: `test_stuck_downed.py` 28.
+
+### v4.0 - other Ikemen GO builds and the mods in them
+After v3.25.5 the Type-R build from the report was run as shipped - its own data, scripts, settings and VPFG 2.1 mods -
+on the Linux build of the same Ikemen GO nightly (2025.11.21, built from its source), with the pack installed the way
+a user installs it. The version-check error was gone, and **the next thing behind it was worse**:
+* **The AI never played on that build.** Ikemen GO 1.0 renamed its Lua triggers (`stateNo`, `roundState`, `moveType`...);
+  older builds have them in lower case (`stateno`, `roundstate`). The engine's calls failed every frame, and after 30
+  errors in a row it switched itself off - characters fought with their own AI, with no error on screen. New
+  `external/adaptive_ai/compat.lua` maps every trigger name the Adaptive AI uses onto the build's own spelling (31 on
+  that build; nothing is replaced, only missing names are added). The console says `older Ikemen GO build - 31 trigger
+  names mapped`, and names any trigger a build has in no spelling at all.
+  `tests/test_compat.py` keeps the list complete against the function lists of three builds.
+* **Other mods break builds the same way.** VPFG 2.1 (Type-R's mods) stops Ikemen GO 1.0 and the 2026 nightlies with
+  `data/VPFG_2.1/action.zss:1875: Missing '(' after mugenversion` - the reverse of the v3.25.5 error. The pack's own
+  state files no longer ask for any version (checked by the tests); for everyone else's there is the new
+  **compatibility check** (`tools/aai_compat.py`, *Check compatibility* on the Home tab, and after every install): it
+  finds such lines for the build in front of it, rewrites them on request (`--fix-mods`; `mugenVersion < 1.0` becomes
+  `mugenVersion(major) < 1` and back, minor versions included, `.aai-bak` copies kept, line endings and comments
+  untouched), and also reports mods that fight over AI levels or buttons, Lua mods that replace triggers or the hook
+  system, missing pack files, and the last `Ikemen.log` error with the file to take out when it is another mod's.
+  The Home tab shows a one-line summary.
+* **The installer** now copies `compat.lua` (an engine without it keeps running: it is loaded under `pcall`), runs
+  the check and writes `save/adaptive_ai_compat.txt`; `--fix-mods` is new. A missing file extension in
+  `[Common] States` (Type-R lists `data/VPFG_2.1/autostagecamera`) is no longer reported as a warning - Ikemen finds it.
+* **Stress test, Type-R build (2025.11 nightly + VPFG 2.1, unmodified):** 18 matches, 51 rounds - single, Simul, Tag
+  and Turns; VSD DC characters (Batman, Superman, Wonder Woman, Supergirl), Kung Fu Man, Link and Link with his
+  options, Reiko, Game.com Chameleon, Cyber Blue and Regina (add004), Uno Tag Kung Fu Man types R and S, LB Chizuru,
+  VPFG's James and Allen in VPFG 2.1's active tag. 0 Lua errors, 0 faults, every round played to its end; 8 of 9 tag
+  switches with VPFG's tag were the AI's own. The only failure was a character's own file (Retro Suika RSR+ does not
+  load on that build: `hypers.cns:1542: 20g movetime`).
+* **Same mods on newer builds:** with `--fix-mods`, VPFG 2.1's three files with version checks load on Ikemen GO 1.0 and
+  the 2026 nightly, and the next line they stop on is `shadowassist.zss:455: helperid` - VPFG 2.1 was made for older
+  builds, and the check now says to take such a file out of `[Common] States`. With VPFG 2.1 out and Type-R's other
+  common files in: 6 matches, 20 rounds on 1.0 and the 2026 nightly, 0 errors, real fights in each (65-85 different
+  states per character).
+* Tests: `test_compat.py` 49 (new), `test_gui.py` 75.
+
+### v3.25.5 - "No comparison operator" in adaptive_ai.zss on older Ikemen GO builds
+* Reported with DCvsSNK Type-R (its engine is an Ikemen GO nightly of 2025.11.21): selecting any character stopped
+  with `data/adaptive_ai.zss:101: No comparison operator, Token = '(' String = 'major) = 0'`.
+* The fall-recovery lines checked the character's MUGEN version as `mugenVersion(major) = 0`, the way Ikemen GO 1.0
+  and later nightlies write it. Builds from before that write `mugenVersion < 1.0` and cannot read the new form - and a
+  build that cannot read one line refuses the whole file, so no character loads.
+* The pack's state files now use no version triggers at all: fall recovery presses x + y + z, then a + b + c, for every
+  character (what a player does; it answers each character's "recovery" command and WinMugen characters' own systems
+  alike). Checked again in Ikemen GO 1.0 and a 2026 nightly. Everything else in the three files was checked against
+  that build's own state files (constants, tag states, `noailevel`, redirections, loops).
 
 ### v3.25.4 - a character stuck in its win pose mid-round; attacks on a downed opponent
 Both found in Ikemen GO 1.0.

@@ -297,6 +297,21 @@ check(os.path.isfile(os.path.join(ik3, "external", "mods", "adaptive_ai.lua")) a
       "Install / update from the Home tab installs into the chosen folder")
 check(os.path.abspath(app.cfg_path) == os.path.abspath(os.path.join(ik3, "adaptive_ai.cfg")), "afterwards the GUI edits that folder's adaptive_ai.cfg")
 check("Installed: yes" in app.home_info.get(), "the Home tab reports the install (%s)" % app.home_info.get().splitlines()[0][:60])
+# ---- Check compatibility: another mod's version check written for the other kind of build is rewritten on Yes
+check("Compatibility with this build" in app.home_info.get(), "the Home tab has a compatibility line")
+os.makedirs(os.path.join(ik3, "data", "VPFG"), exist_ok=True)
+open(os.path.join(ik3, "data", "common1.cns.zss"), "w").write("if mugenVersion(major) = 0 {}\n")
+open(os.path.join(ik3, "data", "VPFG", "a.zss"), "w").write("if mugenVersion < 1.0 {}\n")
+ini3 = os.path.join(ik3, "save", "config.ini")
+t3 = open(ini3).read()
+open(ini3, "w").write(t3.replace("data/functions.zss", "data/functions.zss, data/VPFG/a.zss"))
+app.refresh_home()
+check("PROBLEM" not in app.home_info.get() and "1 problem" in app.home_info.get(), "... which names the problem (%s)" %
+      [l for l in app.home_info.get().splitlines() if "Compat" in l][0][:90])
+app.run_compat()
+check("mugenVersion(major) < 1" in open(os.path.join(ik3, "data", "VPFG", "a.zss")).read() and
+      os.path.isfile(os.path.join(ik3, "data", "VPFG", "a.zss.aai-bak")), "Check compatibility rewrites it (backup kept)")
+check("no problems" in app.home_info.get(), "... and the Home tab line clears")
 # ---- updates from GitHub (fake): the start-up check reports, Update now installs, the switch is remembered
 app.update_auto_check()            # what the GUI does 1.5 s after it starts on an Ikemen GO folder
 pump(lambda: "9.99" in app.update_msg.get() and not app.update_busy, 10)

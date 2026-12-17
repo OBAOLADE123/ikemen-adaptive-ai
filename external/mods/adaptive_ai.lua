@@ -22,3 +22,9 @@ hook.add("loop", "adaptive_ai", function()
 	end
 end)
 print("[AdaptiveAI] module loaded")
+if E.compat and E.compat.note then
+	local okn, note = pcall(E.compat.note)
+	if okn and note then
+		print("[AdaptiveAI] " .. note)
+	end
+end

@@ -540,6 +540,7 @@ class App(tk.Tk):
         ttk.Button(r, text="Browse...", command=self.browse_folder).pack(side="left", padx=4)
         ttk.Button(r, text="Install / update", command=lambda: self.run_install(False)).pack(side="left", padx=(12, 0))
         ttk.Button(r, text="Uninstall", command=lambda: self.run_install(True)).pack(side="left", padx=4)
+        ttk.Button(r, text="Check compatibility", command=self.run_compat).pack(side="left", padx=4)
         ttk.Button(r, text="Simple view", command=lambda: self.set_view("simple")).pack(side="right", padx=4)
         self.home_info = tk.StringVar(value="")
         ttk.Label(box, textvariable=self.home_info, justify="left").pack(anchor="w", padx=6, pady=(0, 6))
@@ -679,7 +680,44 @@ class App(tk.Tk):
             n = len(rounds)
             to = sum(1 for r in rounds if r.get("cause") == "timeout")
             lines.append("Round log: %d rounds, %.0f%% ended on the timer (see Simulate -> Summarise for details)" % (n, 100.0 * to / n))
+        if installed:
+            try:
+                import aai_compat
+                rep = aai_compat.check(d)
+                bad = [m for l, m in rep if l == aai_compat.PROBLEM]
+                lines.append("Compatibility with this build and its other mods: %s%s" % (
+                    aai_compat.summary(rep), (" - " + bad[0].splitlines()[0][:110] + "  (press Check compatibility)")
+                    if bad else ""))
+            except Exception:
+                pass
         self.home_info.set("\n".join(lines))
+
+    def run_compat(self):
+        """tools/aai_compat.py: what in this build or its other mods stops the Adaptive AI; offers --fix-mods"""
+        import aai_compat
+        d = self.folder()
+        if not os.path.isdir(d):
+            messagebox.showerror("Compatibility", "Choose your Ikemen GO folder first.")
+            return
+        rep = aai_compat.check(d)
+        fixable = [m for l, m in rep if l == aai_compat.PROBLEM and "--fix-mods" in m]
+        txt = aai_compat.text(rep)
+        if fixable and messagebox.askyesno("Compatibility", txt[-2500:] + "\n\nOther mods ask for the MUGEN / Ikemen "
+                                           "version in a way this build cannot read. Rewrite those checks now? "
+                                           "(the original files are kept as .aai-bak)"):
+            done = aai_compat.fix_other_mods(d)
+            rep = aai_compat.check(d)
+            txt = "Rewrote: %s\n\n%s" % (", ".join("%s (%d)" % (f, n) for f, n, _ in done) or "nothing",
+                                          aai_compat.text(rep))
+            messagebox.showinfo("Compatibility", txt[-2500:])
+        elif not fixable:
+            messagebox.showinfo("Compatibility", txt[-2500:])
+        try:
+            with open(os.path.join(d, "save", "adaptive_ai_compat.txt"), "w", encoding="utf-8") as f:
+                f.write(aai_compat.text(rep) + "\n")
+        except OSError:
+            pass
+        self.refresh_home()
 
     def round_rows(self):
         try:
