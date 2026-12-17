@@ -227,6 +227,11 @@ def install(dest, scan=False, native_flags=True, tag=None, fix_mods=False):
             print("Registered", TAG_ZSS, "(lets the AI switch partners in tag team matches).")
         else:
             print("Left out", TAG_ZSS, "(this Ikemen GO has no TagShiftFwd command in data/common.cmd; --tag adds it anyway).")
+    flt = os.path.join(dest, "save", "adaptive_ai_faults.log")
+    if os.path.isfile(flt) and os.path.getsize(flt) > 0:
+        # its errors are from the version installed before; kept for reference, out of the way of the new one's
+        os.replace(flt, os.path.join(dest, "save", "adaptive_ai_faults.old.log"))
+        print("Moved the faults log of the previous version to save/adaptive_ai_faults.old.log.")
     compat_report(dest, fix_mods)
     if scan:
         import aai_scan

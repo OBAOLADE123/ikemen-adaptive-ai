@@ -69,6 +69,18 @@ function E.fault(msg)
 		if E.fault_lines > 400 then mode, E.fault_lines = "wb", 1 end
 		local f = io.open(log_path("faults.log"), mode)
 		if f then
+			if not E.fault_header or mode == "wb" then
+				-- once a session: which pack and which build the lines below come from (v4.0.2)
+				E.fault_header = true
+				local v = "?"
+				pcall(function()
+					local vf = io.open("adaptive_ai.version", "rb")
+					if vf then v = (vf:read("*l") or "?"):gsub("%s+$", "") vf:close() end
+				end)
+				local note = E.compat and E.compat.note and select(2, pcall(E.compat.note)) or nil
+				f:write(string.format("== Adaptive AI %s, session started %s%s\n", v,
+					os.date and os.date("%Y-%m-%d %H:%M:%S") or "?", note and (" (" .. tostring(note) .. ")") or ""))
+			end
 			f:write(string.format("[tick %d | %s] %s\n", E.tick, os.date and os.date("%Y-%m-%d %H:%M:%S") or "?", msg))
 			f:close()
 		end

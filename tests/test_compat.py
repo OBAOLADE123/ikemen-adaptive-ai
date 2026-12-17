@@ -9,7 +9,9 @@ Run: python tests/test_compat.py
   uses onto the build's own spelling; without it the AI switched itself off after 30 errors and never played.
 tests/data/ikemen_lua_*.txt are the Lua function names each build registers (read from their source).
 """
+import contextlib
 import glob
+import io
 import os
 import re
 import shutil
@@ -183,6 +185,56 @@ try:
           "the installer runs the check and writes save/adaptive_ai_compat.txt")
 finally:
     shutil.rmtree(d, ignore_errors=True)
+
+# ------------------------------------------------------------------ v4.0.2: a faults log from the version before
+import datetime
+FAULTS = ("[tick 1 | 2026-12-17 14:28:09] runtime error (1 in a row, 1 total): .\\external\\adaptive_ai\\engine.lua:849: "
+          "attempt to call a non-function object\nstack traceback:\n\t...\n"
+          "[tick 30 | 2026-12-17 15:01:22] too many errors in a row - Adaptive AI is switched off for this session\n")
+d = tempfile.mkdtemp()
+try:
+    os.makedirs(os.path.join(d, "save"))
+    os.makedirs(os.path.join(d, "external", "adaptive_ai"))
+    open(os.path.join(d, "save", "adaptive_ai_faults.log"), "w").write(FAULTS)
+    eng = os.path.join(d, "external", "adaptive_ai", "engine.lua")
+    open(eng, "w").write("-- x")
+    t = datetime.datetime(2026, 12, 17, 15, 50).timestamp()
+    os.utime(eng, (t, t))
+    r = []
+    AC.check_logs(d, r)
+    check(r and r[0][0] == AC.INFO and "from the version installed before" in r[0][1] and "fixed in v4.0" in r[0][1],
+          "a faults log older than the installed files is info, not a PROBLEM (the Type-R report): %s" % r[0][1][:90])
+    t = datetime.datetime(2026, 12, 17, 14, 0).timestamp()
+    os.utime(eng, (t, t))
+    r = []
+    AC.check_logs(d, r)
+    check(r and r[0][0] == AC.PROBLEM and "15:01:22" in r[0][1], "a newer one is still a PROBLEM, with its time")
+    open(os.path.join(d, "save", "adaptive_ai_faults.log"), "w").write(
+        "== Adaptive AI 4.0.2, session started 2026-12-17 16:00:00\n" + FAULTS.replace("14:28", "16:00").replace("15:01", "16:01"))
+    r = []
+    AC.check_logs(d, r)
+    check(r and "Adaptive AI 4.0.2 switched itself off" in r[0][1], "... naming the version that wrote it")
+    open(os.path.join(d, "save", "config.ini"), "w").write("[Common]\nStates = data/functions.zss\n")
+    open(os.path.join(d, "save", "adaptive_ai_faults.log"), "w").write(FAULTS)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        install.install(d)
+    check(not os.path.exists(os.path.join(d, "save", "adaptive_ai_faults.log")) and
+          open(os.path.join(d, "save", "adaptive_ai_faults.old.log")).read() == FAULTS,
+          "installing moves the old faults log aside (save/adaptive_ai_faults.old.log)")
+finally:
+    shutil.rmtree(d, ignore_errors=True)
+from ikemen_stub import Env
+e = Env()
+e.set_slots([dict(pn=1, name="Hero", ai=6, posX=100), dict(pn=2, name="Foe", ai=0, posX=600)])
+e.step(2)
+eng = e.L.eval("package.loaded['external.adaptive_ai.engine']")
+eng.fault("test fault")
+eng.fault("second")
+fl = open(os.path.join(e.tmp, "adaptive_ai_faults.log"), encoding="utf-8").read().splitlines()
+check(fl[0].startswith("== Adaptive AI ") and "session started" in fl[0] and fl[1].endswith("test fault")
+      and fl[2].endswith("second") and sum(1 for l in fl if l.startswith("==")) == 1,
+      "the faults log starts each session with the pack version (once): %s" % fl[0])
 
 print("\n%d/%d passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

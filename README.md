@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.0.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.0.2)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -178,6 +178,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.0.2
+*Update now* or `install.py` (the installer now moves the old faults log aside). Nothing to rescan; no new settings.
+
 ### To v4.0.1
 *Update now* (or copy `data/adaptive_ai.zss` and `external/adaptive_ai/engine.lua`). Nothing to rescan; no new
 settings.
@@ -369,9 +372,9 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_compat.py` (49: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
-  both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
+  both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (75),
@@ -441,6 +444,25 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.0.2 - an old faults log reported as a problem
+* From the Type-R build: after updating, *Check compatibility* still said "the Adaptive AI switched itself off after
+  errors" (`engine.lua:849: attempt to call a non-function object`). That log was written by the version installed
+  before (its last entry: 15:01, before the update): it is the lower-case trigger error that v4.0 fixed, and engine.lua
+  in v4.0 and later has no call on that line. Nothing in the log came from the new version - but the check read the
+  whole file as current.
+* The check now compares the time the AI switched itself off with the time the installed files were written: an
+  older log is reported as information ("from the version installed before", with its first error and, for this
+  error, that v4.0 fixed it), a newer one is still a PROBLEM and names the pack version that wrote it.
+* The installer (and so *Update now*) moves the previous faults log to `save/adaptive_ai_faults.old.log`, and every
+  session's first fault line now starts with the pack version and the build note, e.g.
+  `== Adaptive AI 4.0.2, session started ... (older Ikemen GO build - 31 trigger names mapped ...)`.
+* The `Ikemen.log` error in the same report (`menu.lua:635: attempt to index ... 'commandlist'`, from
+  `randomtest.lua`) is not the Adaptive AI's: Ikemen's pause menu opened *Command List* in a Random Test match, which
+  sets up no command lists. The check now says so and how to stop that crash in `external/script/menu.lua`.
+* Checked on the Linux build of the same nightly with the faults log from the report: the installer moved it aside,
+  a match played with no faults, and the check reports no problems.
+* Tests: `test_compat.py` 54.
 
 ### v4.0.1 - grabs and cinematic supers cut short; nothing recorded on Type-R
 * From the Discord: Slamgief's supers (and Morshu's) let their victim go early. Reproduced in Ikemen GO (2026

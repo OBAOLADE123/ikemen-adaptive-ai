@@ -311,13 +311,41 @@ def check_logs(d, report):
                            err.replace("\n", "\n    ") + "\n  Update the pack (or report this error with your "
                            "Ikemen.log); meanwhile 'install.py --no-native-flags' leaves out the newer-build features"))
         else:
-            report.append((INFO, "Ikemen.log holds an error not in the Adaptive AI's files: %s" %
-                           err.splitlines()[0][:160] if err else "Ikemen.log is there (no error text)"))
+            hint = ""
+            if re.search(r"menu\.lua:\d+:.*'commandlist'", err):
+                hint = (" - the pause menu's Command List opened in a match that set up no command lists (Random "
+                        "Test does not). Not the Adaptive AI: a first line 't = t or {name = \"\", tbl = {movelistLine = 1}}' "
+                        "in menu.f_commandlistRender (external/script/menu.lua) stops that crash")
+            report.append((INFO, "Ikemen.log holds an error not in the Adaptive AI's files: %s%s" %
+                           (err.splitlines()[0][:160], hint) if err else "Ikemen.log is there (no error text)"))
     flt = _read(os.path.join(d, "save", "adaptive_ai_faults.log"))
     if "switched off" in flt:
-        first = re.search(r"runtime error[^\n]*\n?([^\n]*)", flt)
-        report.append((PROBLEM, "the Adaptive AI switched itself off after errors (save/adaptive_ai_faults.log): %s" %
-                       (first.group(0).strip()[:300] if first else "see the file")))
+        # the last time it switched itself off, and the first error of that session
+        offs = [m for m in re.finditer(r"\[tick \d+ \| ([0-9-]+ [0-9:]+)\] too many errors in a row", flt)]
+        when = offs[-1].group(1) if offs else None
+        start = flt.rfind("== Adaptive AI", 0, offs[-1].start()) if offs else -1
+        cut = flt[max(start, 0):offs[-1].start()] if offs else flt
+        errs = re.findall(r"runtime error \(1 in a row[^\n]*\n?", cut) or re.findall(r"runtime error[^\n]*\n?", cut)
+        first = (errs[-1] if errs else "see the file").strip()[:300]
+        ver = re.findall(r"== Adaptive AI (\S+),", flt[:offs[-1].start()] if offs else flt)
+        try:
+            import datetime
+            t_off = datetime.datetime.strptime(when, "%Y-%m-%d %H:%M:%S") if when else None
+            t_inst = datetime.datetime.fromtimestamp(max(os.path.getmtime(os.path.join(d, f)) for f in OUR_LUA
+                                                         if os.path.isfile(os.path.join(d, f))))
+            old = t_off is not None and t_off < t_inst
+        except (ValueError, OSError):
+            old, t_inst = False, None
+        lower = "attempt to call a non-function object" in first and "engine.lua" in first
+        if old:
+            report.append((INFO, "save/adaptive_ai_faults.log is from the version installed before: the Adaptive AI "
+                                 "switched itself off on %s, and the files now installed are from %s. Its first "
+                                 "error: %s%s" % (when, t_inst.strftime("%Y-%m-%d %H:%M"), first.splitlines()[0][:200],
+                                                   " - the lower-case trigger names of builds before Ikemen GO 1.0, "
+                                                   "fixed in v4.0 (compat.lua)" if lower else "")))
+        else:
+            report.append((PROBLEM, "the Adaptive AI%s switched itself off after errors%s (save/adaptive_ai_faults.log)"
+                                    ": %s" % (" " + ver[-1] if ver else "", " on " + when if when else "", first)))
 
 
 def check(d):
