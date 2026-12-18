@@ -211,9 +211,32 @@ local function onoff(v)
 end
 B.onoff = onoff
 
+-- Sparring (v4.1): against a human player the handicap is the character's own handicap against people, kept so it
+-- wins about Sparring.target of those rounds (Balance measures characters against each other, CPU vs CPU only).
+function B:sparring_on()
+	local SP, BL = self.c.sparring, self.c.balance
+	-- a handicap set by hand for the character (Balance.handicap, Roster tab) stays in force against people too
+	if BL and onoff(BL.mode) ~= "off" and tonumber(BL.handicap) then return false end
+	return self.vs_human and SP ~= nil and onoff(SP.mode) == "on"
+end
+
+function B:set_vs_human(v)
+	v = v and true or false
+	if v ~= (self.vs_human or false) then
+		self.vs_human = v
+		self:compute_handicap()
+	end
+end
+
 function B:compute_handicap()
 	local BL = self.c.balance
 	local h = 0
+	if self:sparring_on() then
+		local SP = self.c.sparring
+		local mx = U.clamp(tonumber(SP.max_handicap) or 0.8, 0, 1)
+		self.hc = U.clamp(tonumber(self.p.spar_h) or 0, -mx, mx)
+		return self.hc
+	end
 	if BL and onoff(BL.mode) ~= "off" then
 		local fixed = tonumber(BL.handicap)
 		if fixed then
@@ -231,6 +254,11 @@ end
 
 -- Damage multiplier for Balance.damage (published to the character as map aai_atk at the start of every round).
 function B:damage_mult()
+	if self:sparring_on() then
+		local d = tonumber(self.c.sparring.damage) or 0
+		if d <= 0 then return 1 end
+		return U.clamp(1 - d * (self.hc or 0), 0.3, 2)
+	end
 	local BL = self.c.balance
 	if not BL or onoff(BL.mode) == "off" or (BL.damage or 0) <= 0 then return 1 end
 	return U.clamp(1 - BL.damage * (self.hc or 0), 0.3, 2)
@@ -1094,6 +1122,17 @@ function B:round_end(result, cause)
 	if self.observer then
 		if self.native_mode and self:learning_on() then p.nat_rounds = (p.nat_rounds or 0) + 1 self.dirty = true end
 		return
+	end
+	-- Sparring: a round against a person moves this character's handicap against people (won: hold back a little more)
+	if self:sparring_on() and not self.frozen and (result == "win" or result == "loss" or result == "draw") then
+		local SP = self.c.sparring
+		local r = (result == "win" and 1) or (result == "loss" and 0) or 0.5
+		local mx = U.clamp(tonumber(SP.max_handicap) or 0.8, 0, 1)
+		p.spar_h = U.clamp((tonumber(p.spar_h) or 0) + (tonumber(SP.speed) or 0.12) * (r - (tonumber(SP.target) or 0.6)), -mx, mx)
+		p.spar_n = math.min(100000, (tonumber(p.spar_n) or 0) + 1)
+		p.spar_w = math.min(100000, (tonumber(p.spar_w) or 0) + r)
+		self.dirty = true
+		self:compute_handicap()
 	end
 	if not self:learning_on() then self.trail = {} self.passive = {} return end
 	self.dirty = true
@@ -2620,6 +2659,9 @@ function B:status_line()
 		.. string.format(" taught=%d%s", #self.p._ts.list, (self.teach_n or 0) > 0 and (" used=" .. self.teach_n) or "")
 		.. (self.tag_last and string.format(" last-tag=%s/%s@%d", self.tag_last.s, self.tag_last.arm, self.tag_last.t) or "")
 		.. ((self.tag_empty or 0) > 0 and string.format(" empty-field-switches=%d", self.tag_empty) or "")
+		.. (((self.p.spar_n or 0) > 0 or self.vs_human) and string.format(" vs-people=%s handicap %+.2f after %d round(s), won %d%%",
+			self.vs_human and "now" or "no", tonumber(self.p.spar_h) or 0, self.p.spar_n or 0,
+			math.floor(100 * (self.p.spar_w or 0) / math.max(1, self.p.spar_n or 0) + 0.5)) or "")
 end
 
 -- ---------------------------------------------------------- reporting
@@ -2642,6 +2684,10 @@ function B:report()
 	lines[#lines + 1] = string.format("rounds ended by KO=%d  by time-out=%d  learned extra aggression=%.2f", p.kos or 0, p.timeouts or 0, p.push or 0)
 	lines[#lines + 1] = string.format("balance: rating %d after %d rated round(s) (1500 = average)  handicap %+.2f  damage x%.2f",
 		math.floor((p.elo or RATING0) + 0.5), p.elo_n or 0, self.hc or 0, self:damage_mult())
+	if (p.spar_n or 0) > 0 then
+		lines[#lines + 1] = string.format("against people (Sparring): handicap %+.2f after %d round(s), won %d%% of them",
+			tonumber(p.spar_h) or 0, p.spar_n, math.floor(100 * (p.spar_w or 0) / math.max(1, p.spar_n) + 0.5))
+	end
 	local ids = {}
 	for id, m in pairs(p.macros) do ids[#ids + 1] = id end
 	table.sort(ids)

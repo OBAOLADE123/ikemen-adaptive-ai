@@ -127,17 +127,46 @@ end
 -- A character is identified by its .def path (folder_file), so two different
 -- characters with the same display name never share a profile.
 function E.identity_raw(pn, fallback_name)
+	-- the names the character in this slot goes by now (the select screen knows a character by its displayname)
+	local now = {}
+	local here = safe(playerNo)
+	for _, f in ipairs((here == nil or here == pn) and { displayName, name } or {}) do
+		local v = safe(f)
+		if v ~= nil and tostring(v) ~= "" then now[string.lower(tostring(v))] = true end
+	end
+	if fallback_name then now[string.lower(tostring(fallback_name))] = true end
+	local function is_now(e)
+		local n = safe(getCharName, e.ref)
+		return n ~= nil and now[string.lower(tostring(n))] == true
+	end
 	local def = safe(function()
-		for side = 1, 2 do
+		local mine = (pn % 2 == 1) and 1 or 2
+		local by_pn
+		for _, side in ipairs({ mine, 3 - mine }) do
 			local sel = start and start.p and start.p[side] and start.p[side].t_selected
 			if sel then
 				for _, e in ipairs(sel) do
-					if e.pn == pn and e.ref ~= nil then return getCharFileName(e.ref) end
+					if e.pn == pn and e.ref ~= nil then
+						if is_now(e) then return getCharFileName(e.ref) end
+						by_pn = by_pn or e
+					end
 				end
 			end
 		end
+		-- Turns (and Ikemen's Survival-style modes): every member of a team plays as the team's first player, one after
+		-- another, but the select screen gave each its own player number (1, 3, 5... / 2, 4, 6...). The member out now
+		-- is the one whose name it has (v4.1: every member used to get the first member's profile).
+		for _, side in ipairs({ mine, 3 - mine }) do
+			local sel = start and start.p and start.p[side] and start.p[side].t_selected
+			if sel then
+				for _, e in ipairs(sel) do
+					if e.ref ~= nil and is_now(e) then return getCharFileName(e.ref) end
+				end
+			end
+		end
+		if by_pn then return getCharFileName(by_pn.ref) end
 		-- some modes do not fill in `pn`: fall back to the slot's position (odd = P1 side, even = P2 side)
-		local sel = start.p[(pn % 2 == 1) and 1 or 2].t_selected
+		local sel = start.p[mine].t_selected
 		local e = sel and sel[math.ceil(pn / 2)]
 		if e and e.ref ~= nil and e.pn == nil then return getCharFileName(e.ref) end
 	end)
@@ -912,6 +941,16 @@ function E.step()
 	E.pump_io((rs >= 3 and over) and 4 or 1)
 
 	local settling = E.tick <= (E.settle_until or 0) -- just after a match change: let our old flags expire first
+	-- which sides have a person playing (Sparring: the AI keeps its own handicap against people)
+	E.human_side = { false, false }
+	if not settling then
+		for q = 1, MAX_SLOTS do
+			if player(q) and not isHelper() and slot_ai(q, E.slots[q]) == 0 then
+				local sd = safe(teamSide) or ((q % 2 == 1) and 1 or 2)
+				if sd == 1 or sd == 2 then E.human_side[sd] = true end
+			end
+		end
+	end
 	for pn = 1, MAX_SLOTS do
 		local sl = E.slots[pn]
 		if settling then
@@ -1022,6 +1061,7 @@ function E.step()
 						sl.why = nil
 						local br = sl.brain
 						br.frozen = frozen
+						br:set_vs_human(kind == "ai" and E.human_side[3 - sidenum])
 						br:set_skill(ai > 0 and ai or 8)
 						-- Balance.damage: damage multiplier, handed to the character only around the start of each round
 						-- (Ikemen resets the multiplier every round; applying it once leaves characters' own mid-round changes alone)
@@ -1047,6 +1087,11 @@ function E.step()
 						enemyNear(eidx)
 						local opp = snap()
 						opp.key = identity(opp.pn, opp.name)
+						-- Sparring.own_profile: what works against a person playing this character is learned apart
+						if br.vs_human and br.c.sparring and Brain.onoff(br.c.sparring.own_profile) == "on" and opp.pn
+							and slot_ai(opp.pn, E.slots[opp.pn]) == 0 then
+							opp.key = "you_" .. opp.key
+						end
 						if eidx ~= 0 then dist = (opp.posX - me.posX) * me.facing - 30 end
 						player(pn)
 						if rs == 2 then

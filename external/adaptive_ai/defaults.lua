@@ -40,6 +40,14 @@ return {
 		prior = 0,
 		damage = 0.25,
 	},
+	sparring = {
+		mode = "on",
+		target = 0.6,
+		speed = 0.12,
+		max_handicap = 0.8,
+		damage = 0.25,
+		own_profile = "on",
+	},
 	learning = {
 		enabled = 1,
 		learning_rate = 0.2,

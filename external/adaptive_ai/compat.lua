@@ -8,7 +8,7 @@ local C = {}
 
 -- every engine trigger the Adaptive AI calls by a name with capitals (tests/test_compat.py keeps this list complete)
 C.NAMES = {
-	"aiLevel", "backEdge", "backEdgeDist", "canRecover", "enemyNear", "frontEdge", "frontEdgeDist", "gameMode",
+	"aiLevel", "backEdge", "backEdgeDist", "canRecover", "displayName", "enemyNear", "frontEdge", "frontEdgeDist", "gameMode",
 	"gameOption", "getCharFileName", "getMovelist", "hitDefVar", "inGuardDist", "isAsserted", "isHelper", "lifeMax",
 	"mapSet", "matchNo", "matchOver", "moveContact", "moveGuarded", "moveHit", "moveType", "p2BodyDistX", "p2BodyDistY",
 	"playerNo", "posX", "posY", "powerMax", "redLife", "roundNo", "roundState", "setAILevel", "stateNo", "stateType",

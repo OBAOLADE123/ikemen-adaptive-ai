@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.0.2)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -116,6 +116,11 @@ control, so learning that carries between matches is not possible there. Run you
 * **Balance** (`[Balance]`, on by default): every character gets a rating from its own results and a handicap from it.
   Strong characters are held back (slower reactions, shorter combos, fewer supers, stricter anti-spam, up to 25% less
   damage), weak ones are helped. See the v3.4 changelog for details.
+* **Sparring** (`[Sparring]`, on by default, v4.1): against people the AI stays a little better than you instead of
+  running away from you. Every character keeps its own handicap against people and moves it after each round it plays
+  against one, so it wins about `target` (60%) of them however much it has learned; it also learns what works against
+  the characters people play apart from what works against them as CPUs, so your habits and weak spots get their own
+  record. Balance still decides CPU-vs-CPU matches.
 * **Guard stalemates and time-outs** (`[Guard]`, `[Stalemate]`): recognises opponents that block everything (including
   Ikemen's Auto Guard option), closes in and throws, handles shields and stances, pushes for a KO as the round timer runs
   down, and learns from rounds that time out.
@@ -178,6 +183,12 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.1
+*Update now* or `install.py` - the installer adds the new `[Sparring]` settings to your `adaptive_ai.cfg` without
+touching your values. Nothing to rescan. **Sparring is on by default**: against a person, a character now holds back
+once it starts winning more than 60% of its rounds against people. For the old behaviour (an AI that only gets
+stronger against you) set `Sparring.mode = off`, or `target = 0.9`.
+
 ### To v4.0.2
 *Update now* or `install.py` (the installer now moves the old faults log aside). Nothing to rescan; no new settings.
 
@@ -372,7 +383,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
@@ -444,6 +455,39 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.1 - Turns mode profiles; sparring against people
+* **Turns mode used the first character's profile for the whole team** (MP: "slot 1 p1 Godzilla key=mtg_mtg"): every
+  member after the first played, learned and saved as the team's first character, and with its per-character settings
+  (its NativeAI mode, overrides). The profile comes from the character's .def, found on the select screen's list by
+  player number - but the select screen numbers a team 1, 3, 5... in every mode, while in Turns each member plays as
+  the team's first player in turn, so player 1 always found member 1. Now the member is the one on that list whose
+  select-screen name (displayname, else name) is the name of the character playing; when two share a name, or a
+  character renames itself, the player number decides as before. Tag and single matches are unchanged.
+  Checked in Ikemen GO (the 2025.11 nightly of Type-R and the 2026 nightly) with MP's teams - MTG and Godzilla (Evolved)
+  against Kamen Rider Skull and seia, Turns: round 1 `mtg_mtg`, round 2 Godzilla's own profile (it was `mtg_mtg`).
+* **Retro Suika RSR+** (fixed `hypers.cns` from the Discord) loads and plays on the Type-R build now (it did not load
+  there in the v4.0 stress test) and on the 2026 nightly: 3 rounds against DJ ReShia on each, no errors or faults.
+* **Sparring** (new `[Sparring]`, on by default), from the Discord: "I hope it doesn't turn out like CBR where the AI
+  gets too good to the point of you having to reset often... it should be better than you to learn from, it should
+  also take your weak points and run with it". Balance only measured characters against each other (CPU vs CPU);
+  against a person, what the AI learned only ever added up. Now:
+  * every character has its **own handicap against people**, moved after each round it plays against one (won: holds
+    back a little more; lost: less, down to help), aiming at `target` = 0.6 - a little better than you, whatever it
+    has learned and however much you improve. It uses Balance's handicap effects (slower reactions and decisions,
+    dropped combo links, fewer supers, stricter anti-spam, `damage` scaling). In a simulation where the AI started out
+    winning about 85% against the player, it settled at 60% (rounds 200-400); with `target = 0.5`, 50%; against a far
+    better player it gets help instead (about -0.5) and wins about 55-60%. In Ikemen GO (2026 nightly), Kung Fu Man 720
+    against a player 1 left to a person: 2 rounds won, handicap against people +0.10, opponent recorded as `you_kfm_kfm`.
+  * `own_profile`: what works against a character **a person plays** is learned apart from what works against it as a
+    CPU (opponent `you_<character>`), so your habits and weak spots get their own record - the AI goes for what works
+    on you, not on the CPU.
+  * Shown in the status (`vs-people=now handicap +0.24 after 30 round(s), won 63%`) and the learned-data view.
+    Rounds against people are still not rated for Balance; frozen modes (training) move nothing; a handicap you set
+    for a character by hand (Roster tab, `Balance.handicap`) stays in force against people too.
+* Updating adds new settings with their whole explanation (before, only the last comment line above each new setting
+  was copied into your `adaptive_ai.cfg`).
+* Tests: `test_turns.py` 11 and `test_sparring.py` 25 (new).
 
 ### v4.0.2 - an old faults log reported as a problem
 * From the Type-R build: after updating, *Check compatibility* still said "the Adaptive AI switched itself off after

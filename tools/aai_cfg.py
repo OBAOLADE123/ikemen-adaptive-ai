@@ -290,10 +290,14 @@ def upgrade_cfg(user_path, default_path):
                 return i
         return len(lines)
 
+    with open(default_path, encoding="utf-8") as f:
+        full = _comment_blocks(f.read().split("\n"))
     for st in load_settings(default_path):
         if (st.section.lower(), st.key.lower()) in have:
             continue
-        block = (["; " + st.comment] if st.comment else []) + ["%s = %s" % (st.key, st.value)]
+        # the whole explanation above the setting, as shipped (only its last line was copied before v4.1)
+        cm = full.get((st.section.lower(), st.key.lower())) or (["; " + st.comment] if st.comment else [])
+        block = list(cm) + ["%s = %s" % (st.key, st.value)]
         idx = header_index(st.section)
         if idx is None:
             at = first_special()

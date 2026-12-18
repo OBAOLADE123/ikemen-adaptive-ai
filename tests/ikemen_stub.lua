@@ -8,6 +8,9 @@ HOOKS, DRAWN = {}, {}
 hook = { add = function(l, n, f) HOOKS[n] = f end }
 start = { p = { { t_selected = {} }, { t_selected = {} } } }
 function getCharFileName(ref) return DEFS[ref] end
+CHARNAMES = {}
+-- the select screen's name of a character (its displayname, else its name)
+function getCharName(ref) return CHARNAMES[ref] end
 function player(n) if STATE[n] then CUR, OPP = n, nil return true end return false end
 function enemyNear(i)
   local list = {}
@@ -68,9 +71,15 @@ local BASE = { stateNo = 0, stateType = "S", moveType = "I", ctrl = true, time =
   guardflag = "HA", posX = 300, ai = 8 }
 -- list of { pn=, name=, def=, ai=, standby=, alive=, posX=, vars=... }
 function STUB.set_slots(list)
-  STATE, DEFS, MOVELIST = {}, {}, {}
+  STATE, DEFS, MOVELIST, CHARNAMES = {}, {}, {}, {}
   start.p[1].t_selected, start.p[2].t_selected = {}, {}
   for i, sl in ipairs(list) do
+   if sl.sel_only then
+    -- a team member who is not a player now (Turns: waits for its turn) - on the select list only
+    DEFS[i - 1], CHARNAMES[i - 1] = sl.def, sl.selname or sl.name
+    local side = start.p[sl.teamSide or (sl.pn % 2 == 1 and 1 or 2)].t_selected
+    side[#side + 1] = { pn = sl.pn, ref = i - 1 }
+   else
     local d = {}
     for k, v in pairs(BASE) do d[k] = v end
     for k, v in pairs(sl) do d[k] = v end
@@ -79,9 +88,11 @@ function STUB.set_slots(list)
     d.dist = 100
     STATE[sl.pn] = d
     DEFS[i - 1] = sl.def
+    CHARNAMES[i - 1] = sl.selname or sl.name
     local side = start.p[d.teamSide].t_selected
-    side[#side + 1] = { pn = sl.pn, ref = i - 1 }
+    side[#side + 1] = { pn = sl.selpn or sl.pn, ref = i - 1 }
     if sl.movelist then MOVELIST[sl.pn] = sl.movelist end
+   end
   end
 end
 function STUB.step(n) for _ = 1, n or 1 do HOOKS["adaptive_ai"]() end end
