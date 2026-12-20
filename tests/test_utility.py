@@ -444,5 +444,80 @@ n0, n10 = b_frames(0), b_frames(10)
 check(n0 >= n10 + 6, "in a match, the engine reads var(48) and the character reloads when empty (B held %d frames "
       "empty, %d full)" % (n0, n10))
 
+# ------------------------------------------------------------------ v4.1.1: an AI switch is not an input buffer
+# Sakuraka's Minazuki Karen / Cure Aqua (MP: "she doesn't actually perform any actual attacks, just movement, jumping,
+# and the back dash"): commands AI1..AI31 (U,D,U,D,U,D,U,D within 1 tick - nothing a player presses) set var(51) = 1;
+# her built-in AI's moves need var(51) = 1, the player's need var(51) != 1. The scanner took var(51) for an input
+# buffer (KOF-style systems set a variable from a command and check that) and gave every move the AI1 input, which
+# never comes out - every player move was replaced, so only walking, jumping and dashing were left.
+AQUA_CMD = """[Command]
+name = "AI1"
+command = U, D, U, D, U, D, U, D
+time = 1
+[Command]
+name = "AI2"
+command = D, U, D, U, D, U, D, U
+time = 1
+[Command]
+name = "qcb_x"
+command = ~D, DB, B, x
+[Command]
+name = "x"
+command = x
+[Command]
+name = "y"
+command = y
+[Statedef -1]
+[State -1, AI]
+type = VarSet
+triggerall = var(51) != 1
+trigger1 = command = "AI1"
+trigger2 = command = "AI2"
+v = 51
+value = 1
+[State -1, AI jab]
+type = ChangeState
+value = 200
+triggerall = var(51) = 1 && var(50) <= 0
+trigger1 = ctrl && random < 300
+[State -1, AI kick]
+type = ChangeState
+value = 210
+triggerall = var(51) = 1 && var(50) <= 0
+trigger1 = stateno = 200 && movecontact
+[State -1, special]
+type = ChangeState
+value = 1000
+triggerall = var(51) != 1
+triggerall = var(50) <= 0
+triggerall = command = "qcb_x"
+trigger1 = ctrl
+[State -1, jab]
+type = ChangeState
+value = 200
+triggerall = var(51) != 1
+triggerall = var(50) <= 0
+triggerall = command = "x"
+trigger1 = ctrl
+[State -1, kick]
+type = ChangeState
+value = 210
+triggerall = var(51) != 1
+triggerall = var(50) <= 0
+triggerall = command = "y"
+trigger1 = ctrl
+trigger2 = stateno = 200 && movecontact
+"""
+AQUA_CNS = "[Data]\nlife = 1000\n" + "".join(
+    "[Statedef %d]\ntype = S\nmovetype = A\nphysics = S\nanim = %d\nctrl = 0\n%s" % (n, n, hitdef(40)) for n in (200, 210, 1000))
+AQUA_AIR = AIR + "[Begin Action 210]\nClsn1: 1\n Clsn1[0] = 0,-80,60,-20\n0,0, 0,0, 4\n0,0, 0,0, 10\n"
+sc = S.scan_character(char({"c.def": DEF, "c.cmd": AQUA_CMD, "c.cns": AQUA_CNS, "c.air": AQUA_AIR}))
+cmds = {m["state"]: m["cmd"] for m in sc["moves"]}
+check(cmds.get(200) == "x" and cmds.get(210) == "y" and cmds.get(1000) == "qcb_x",
+      "AI-switch variable: the player's own buttons for every move (was buf:AI1 for all): %s" % cmds)
+check(not any("ai" in m["cmd"].lower() for m in sc["moves"]), "no move asks for the AI's own command")
+r = [m for m in sc["moves"] if m["state"] == 200][0]
+check((51, "n", 1) in set(map(tuple, r.get("gates") or [])),
+      "the move keeps its gate var(51) != 1 (true while the built-in AI is off)")
 print("%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

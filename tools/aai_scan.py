@@ -434,7 +434,8 @@ def strip_ai_cond(text):
 # 13: bit-flag gates on variables, rq ops b / B / z (Link's items, v3.25.2)
 # 14: pk=1 - the character offers a choice (style, items) in its intro: up / down, then Start (Reiko Hikari, v3.25.3)
 # 15: dn=1 - attacks that hit an opponent lying down (hitflag D, v3.25.4)
-SCAN_VERSION = 15
+# 16: a variable set only by the character's AI commands (AI1..AI31) is its AI switch, not an input buffer (v4.1.1)
+SCAN_VERSION = 16
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -1262,6 +1263,10 @@ def parse_buffers(secs_list, commands):
                     if re.search(r"p2(body)?dist\s*x\s*<", txt, re.I):
                         continue
                     names = [n for n in RE_CMD.findall(txt) if n.lower() in commands]
+                    if names and all(re.match(r"(ai|cpu|com)[\W_]*\d", n, re.I) for n in names):
+                        # the character's AI switch (var(51) = 1 on command "AI1".."AI31": inputs no player makes) -
+                        # not an input buffer; a move gated on it is the built-in AI's (Cure Aqua, v4.1.1)
+                        continue
                     dirs, btn, used = [], 0, []
                     for n in names:
                         raw = commands[n.lower()].strip()
@@ -2070,6 +2075,9 @@ def scan_character(def_path):
     ai_trig, ai_cmds, ai_gate = native_ai_info(f)
     if ai_trig or ai_cmds:
         notes.append("built-in AI: %d AILevel check(s), %d AI-activation command(s) (see NativeAI.mode)" % (ai_trig, ai_cmds))
+    if ai_cmds and not [m for m in moves if m.get("cat") in ("normal", "special", "super", "throw")]:
+        notes.append("no player moves: this .def's command file holds only the character's built-in AI (an \"_AI\" "
+                     "version?) - it plays itself; for the Adaptive AI use the character's normal .def")
     if f.get("_early"):
         notes.append("its own State -4 checks AILevel (%d line(s), e.g. a POTS-style input reader): the built-in AI is "
                      "switched off through the AI level while the adaptive AI plays" % f["_early"])

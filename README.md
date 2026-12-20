@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -183,6 +183,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.1.1
+*Update now*, then **rescan** (scan version 16). Nothing else changes.
+
 ### To v4.1
 *Update now* or `install.py` - the installer adds the new `[Sparring]` settings to your `adaptive_ai.cfg` without
 touching your values. Nothing to rescan. **Sparring is on by default**: against a person, a character now holds back
@@ -386,7 +389,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
-  installer incl. taking an old addtag set-up out), `test_utility.py` (34: reloads, recharges, transformations, moves gated on variables - scan, brain and engine),
+  installer incl. taking an old addtag set-up out), `test_utility.py` (37: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (75),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -455,6 +458,23 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.1.1 - characters with an AI switch variable (Cure Aqua)
+* From the Discord (MP): Sakuraka's Minazuki Karen / Cure Aqua only walked, jumped and back-dashed - no attacks.
+  Reproduced in Ikemen GO (2026 nightly): 0 frames in any attack in 2 rounds.
+* Her command file turns her built-in AI on with commands `AI1`..`AI31` (inputs no player can make: U,D,U,D,U,D,U,D
+  within one tick), which set `var(51) = 1`; her AI's moves need `var(51) = 1`, the player's `var(51) != 1`. The
+  scanner read `var(51)` as an input buffer (KOF-style characters set a variable from a command and check it instead
+  of the command) and, since the "buffered" input was longer than each move's own button, gave every move the `AI1`
+  input - which never comes out. So all 9 moves it found were the built-in AI's, under an input that does nothing.
+* A variable set only by a character's AI commands is now its AI switch, not an input buffer: Cure Aqua scans with 32
+  attacks and 16 specials/supers on her own buttons, and in the same test spent about half of each round in attacks
+  (3 rounds, no errors). Of the 62 characters in the test folders, three others change: DJ ReShia (CamrenSp) gets 16
+  moves instead of 8 (the same pattern), VP James the same moves under a clearer name, and Kamen Rider Skull's
+  `Skull_AI.def` 0 instead of 9 - its command file holds only its built-in AI (the 9 were that AI's moves under its
+  AI commands, which do nothing when pressed), so it plays itself as before. The scan now says so for such a .def and
+  suggests the character's normal .def (`Skull.def`: 39 attacks, 18 specials/supers).
+* Tests: `test_utility.py` 37.
 
 ### v4.1 - Turns mode profiles; sparring against people
 * **Turns mode used the first character's profile for the whole team** (MP: "slot 1 p1 Godzilla key=mtg_mtg"): every
