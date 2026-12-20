@@ -593,6 +593,11 @@ local function publish(sl, bits, recover, on)
 	mapSet("aai_on", on and 1 or 0)
 	mapSet("aai_nojam", (on and E.cfg.general.replace_builtin_ai == 1) and 1 or 0)
 	mapSet("aai_noai", noai and 1 or 0)
+	-- the variable the character keeps its built-in AI on in (scan: aiv): adaptive_ai.zss sets it back to 0 while
+	-- suppressed - some switch it on in the first frames, before this flag exists, and never off again (v4.1.2)
+	local scm = sl.idkey and E.scans[sl.idkey]
+	local aiv = scm and scm.meta and tonumber(scm.meta.aiv)
+	mapSet("aai_aiv", (noai and aiv and aiv >= 0) and (aiv + 1) or 0)
 	-- seconds in one state, no control, before adaptive_ai.zss lets the character out (Prompts.stuck_release)
 	local stk = on and (tonumber(E.cfg.prompts and E.cfg.prompts.stuck_release) or 20) or 0
 	if sl.stk_pub ~= stk or E.tick % 60 == 0 then sl.stk_pub = stk mapSet("aai_stk", stk) end

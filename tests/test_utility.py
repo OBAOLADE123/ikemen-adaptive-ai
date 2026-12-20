@@ -519,5 +519,114 @@ check(not any("ai" in m["cmd"].lower() for m in sc["moves"]), "no move asks for 
 r = [m for m in sc["moves"] if m["state"] == 200][0]
 check((51, "n", 1) in set(map(tuple, r.get("gates") or [])),
       "the move keeps its gate var(51) != 1 (true while the built-in AI is off)")
+# ------------------------------------------------------------------ v4.1.2: Kurumi Tokisaki by Hikariebun
+# MP: "detects no attacks or supers when scanned". Her command file writes every move as
+#   value = var(7) := 200
+#   triggerall = ((command = "holda" && command != "holdfwd") && (var(59)=0)) || ((var(55)=200) && (var(59)!=0))
+#   trigger1 = (stateno = [0,19]) || (stateno = [20,21]) || STATENO = 120
+# - the state stored in a variable on the way, held buttons, the neutral states named instead of Ctrl, and her built-in
+# AI's choice (var(55)) in place of the input while var(59) is on; her attacks are Projectiles.
+KURUMI_CMD = """[Command]
+name = "holda"
+command = /$a
+time = 1
+[Command]
+name = "holdb"
+command = /$b
+time = 1
+[Command]
+name = "holdy"
+command = /$y
+time = 1
+[Command]
+name = "holdz"
+command = /$z
+time = 1
+[Command]
+name = "holddown"
+command = /$D
+time = 1
+[Command]
+name = "holdfwd"
+command = /$F
+time = 1
+[Command]
+name = "holds"
+command = /$s
+time = 1
+[Statedef -1]
+[State -1, 1000]
+type = changestate
+value = var(7) := 1000
+triggerall = ((command = "holds" && command = "holddown") && (var(59)=0)) || ((var(55)=1000) && (var(59)!=0))
+triggerall = power >= 1500
+trigger1 = (stateno = [0,999]) && (stateno != 300)
+[State -1, 1050]
+type = changestate
+value = var(7) := 1050
+triggerall = 0
+triggerall = ((command = "holds" && command = "holdfwd") && (var(59)=0)) || ((var(55)=1050) && (var(59)!=0))
+trigger1 = (stateno = [0,999])
+[State -1, 300]
+type = changestate
+value = var(7) := 300
+triggerall = ((command = "holdz") && (var(59)=0)) || ((var(55)=300) && (var(59)!=0))
+trigger1 = (stateno = [0,19]) || (stateno = [20,21]) || (stateno = [200,999])
+trigger1 = var(9) := 0 + (fvar(2) >= 1000) * (((command = "holdy") && (var(59)=0)) || ((var(56) > 0) && (var(59)!=0))) || 1
+[State -1, 210]
+type = changestate
+value = var(7) := 210
+triggerall = statetype != A
+triggerall = ((command = "holdb") && (var(59)=0)) || ((var(55)=210) && (var(59)!=0))
+trigger1 = (stateno = [0,19]) || (stateno = [20,21]) || STATENO = 120
+[State -1, 200]
+type = changestate
+value = var(7) := 200
+triggerall = statetype != A
+triggerall = ((command = "holda" && command != "holdfwd") && (var(59)=0)) || ((var(55)=200) && (var(59)!=0))
+trigger1 = (stateno = [0,19]) || (stateno = [20,21]) || STATENO = 120
+"""
+def shot(n, dmg):
+    return ("[Statedef %d]\ntype = S\nmovetype = A\nphysics = S\nanim = %d\nctrl = 0\n"
+            "[State %d, shot]\ntype = Projectile\ntrigger1 = AnimElem = 2\nprojanim = 210\nattr = S, NP\n"
+            "damage = 1+ceil((%d)*fvar(0)),ceil(5*fvar(0))\n" % (n, n, n, dmg))
+KURUMI_CNS = "[Data]\nlife = 1000\n" + shot(200, 30) + shot(210, 50) + shot(300, 70) + shot(1000, 150) + shot(1050, 99)
+KAIR = AIR + "".join("[Begin Action %d]\n0,0, 0,0, 4\n0,0, 0,0, 10\n" % n for n in (210, 300, 1050))
+sc = S.scan_character(char({"c.def": DEF, "c.cmd": KURUMI_CMD, "c.cns": KURUMI_CNS, "c.air": KAIR}))
+mv = {m["state"]: m for m in sc["moves"]}
+check(sorted(mv) == [200, 210, 300, 1000], "a state stored on the way (`value = var(7) := 200`) is the state; "
+      "`triggerall = 0` (switched off) is left out: %s" % sorted(mv))
+check(mv.get(200, {}).get("steps") == [(16, "b", 0)] and mv.get(1000, {}).get("steps") == [(1026, "b", 0)],
+      "held buttons: a for the jab, s + down for the super (%s)" % (mv.get(1000, {}).get("steps"),))
+check(mv.get(300, {}).get("steps") == [(512, "b", 0)],
+      "a line that only stores something (`var(9) := ... holdy ... || 1`) asks for no y: %s" % (mv.get(300, {}).get("steps"),))
+check(all(m["co"] == 0 for m in mv.values()), "`stateno = [0,19] || [20,21]` (the neutral states, not Ctrl): usable "
+      "from neutral, not only as cancels")
+check(abs(mv.get(210, {}).get("dmg", 0) - 0.051) < 1e-9 and mv.get(1000, {}).get("cost") == 1500 and
+      mv.get(1000, {}).get("cat") == "super", "Projectile damage counts (it was 0): jab-shot %.3f, super %.3f"
+      % (mv.get(210, {}).get("dmg", 0), mv.get(1000, {}).get("dmg", 0)))
+check(sc["meta"].get("aiv") == 59, "var(59) is her built-in AI's switch (aiv=59)")
+w = os.path.join(tempfile.mkdtemp(), "k.scan")
+S.write_scan(sc, w)
+check(" aiv=59" in open(w).read().splitlines()[1], "... written to the scan for the engine")
+sc2 = S.scan_character(char({"c.def": DEF, "c.cmd": HOMURA_CMD, "c.cns": HOMURA_CNS, "c.air": AIR}))
+check(sc2["meta"].get("aiv") is None, "no switch where there is none (the Homura fixture)")
+z = open(os.path.join(sim.ROOT, "data", "adaptive_ai.zss"), encoding="utf-8").read()
+check("ignoreHitPause if !isHelper && map(aai_aiv) > 0 && map(aai_noai) = 1 {\n\tif var(map(aai_aiv) - 1) := 0 {" in z
+      and "varSet{" not in z,
+      "adaptive_ai.zss sets it back to 0 while her built-in AI is suppressed")
+# in a match: the engine publishes it only while the built-in AI is suppressed
+from ikemen_stub import Env
+for mode, want in (("suppress", 60), ("keep", 0)):
+    e = Env("[NativeAI]\nmode = %s\n" % mode)
+    open(os.path.join(e.tmp, "adaptive_ai_hero_hero.scan"), "w").write(
+        "AAIS1\nv name=Hero life=1000 front=16 nai=1 aiv=59\n"
+        "s sc_a state=200 cat=normal stance=SC cost=0 co=0 steps=16b cmd=a dmg=0.05\n")
+    e.set_slots([dict(pn=1, name="Hero", **{"def": "chars/hero/hero.def"}, ai=8, posX=300),
+                 dict(pn=2, name="Foe", ai=8, posX=500)])
+    e.G.RS = 2
+    e.step(30)
+    check(e.maps(1).get("aai_aiv") == want, "NativeAI.mode = %s: map aai_aiv = %s (var 59 + 1, or 0)" % (mode, e.maps(1).get("aai_aiv")))
+
 print("%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

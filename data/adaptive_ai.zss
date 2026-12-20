@@ -45,6 +45,18 @@ ignoreHitPause if isHelper && root,map(aai_on) = 1 {
 	}
 }
 
+# The character's own built-in-AI switch (scan: aiv; map aai_aiv = its variable + 1), while its built-in AI is
+# suppressed: back to 0, the value its moves read the player's input at (v4.1.2). Hikariebun's Kurumi Tokisaki turns
+# var(59) on in the first frames of a match - before the Adaptive AI has said it plays her - and never off again, so
+# every input was refused and her own AI played her.
+# (an assignment in a condition: builds before Ikemen GO 1.0 refuse VarSet in ZSS; the condition is 0, so the block
+# under it never runs)
+ignoreHitPause if !isHelper && map(aai_aiv) > 0 && map(aai_noai) = 1 {
+	if var(map(aai_aiv) - 1) := 0 {
+		null{}
+	}
+}
+
 ignoreHitPause if !isHelper && map(aai_on) = 1 {
 	# Stop the engine's random button mashing on controlled players
 	if map(aai_nojam) = 1 {

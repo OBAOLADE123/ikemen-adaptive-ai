@@ -435,7 +435,9 @@ def strip_ai_cond(text):
 # 14: pk=1 - the character offers a choice (style, items) in its intro: up / down, then Start (Reiko Hikari, v3.25.3)
 # 15: dn=1 - attacks that hit an opponent lying down (hitflag D, v3.25.4)
 # 16: a variable set only by the character's AI commands (AI1..AI31) is its AI switch, not an input buffer (v4.1.1)
-SCAN_VERSION = 16
+# 17: ChangeState values like `var(7) := 3500`, hold-button commands, `triggerall = 0`; aiv = the built-in AI's
+#     on/off variable (Kurumi Tokisaki, v4.1.2)
+SCAN_VERSION = 17
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -576,7 +578,9 @@ RE_PARTNER = re.compile(r"\bnumpartner\b|\bpartner\s*,", re.I)
 def analyse_group(lines):
     lines = [strip_ai_cond(ln) for ln in lines]
     text = " && ".join(lines)
-    ctext = " && ".join(first_alt(ln) for ln in lines)   # "holdfwd || holdback": one of them, not both at once
+    # "holdfwd || holdback": one of them, not both at once. A line that only stores something and is always true
+    # (`var(9) := (command = "holdy") || 1`: Kurumi's EX version) asks for none of the commands it mentions (v4.1.2)
+    ctext = " && ".join(first_alt(ln) for ln in lines if not re.search(r":=.*\|\|\s*1\s*(;.*)?$", ln))
     cmds = RE_CMD.findall(ctext)
     pos = {m.group(2).upper() for m in RE_ST.finditer(text) if m.group(1) == "="}
     neg = {m.group(2).upper() for m in RE_ST.finditer(text) if m.group(1) == "!="}
@@ -840,6 +844,10 @@ def state_value(v, current=None):
     v = (v or "").strip()
     if re.fullmatch(r"\d+", v):
         return int(v)
+    # "var(7) := 3500": the state, noted in a variable on the way (Hikariebun's Kurumi Tokisaki, v4.1.2)
+    m = re.fullmatch(r"(?:f|sys|sysf)?var\s*\(\s*\d+\s*\)\s*:=\s*(.+)", v, re.I)
+    if m:
+        return state_value(m.group(1), current)
     m = re.fullmatch(r"if\s*else\s*\((.*),\s*(\d+)\s*,\s*(\d+)\s*\)", v, re.I)
     if m:
         return int(m.group(3))
@@ -960,6 +968,8 @@ def parse_state_minus1(secs, only=-1):
         if typ not in ("changestate", "selfstate") and not helper:
             continue
         for g0 in groups_of(kv):
+            if any(re.fullmatch(r"\s*0\s*(;.*)?", ln) for ln in g0):
+                continue                               # `triggerall = 0`: switched off by its author
             for g in expand_choices(g0):
                 a = analyse_group(g)
                 if not (a["cmds"] or a["bufs"]):
@@ -1472,6 +1482,16 @@ def state_facts(st, states, depth=0, seen=None):
                     f["gain"] = max(f["gain"], v)
         elif t == "projectile":
             f["proj"] = True
+            # its own hit: damage, attr and guard flags are the Projectile's (they were not read before v4.1.2: every
+            # Projectile-only attack scanned as doing no damage - Kurumi Tokisaki's guns, many fireballs)
+            dv = damage_value(d.get("damage", ""))
+            if dv:
+                f["hitdefs"] += 1
+                if not f["damage"]:
+                    f["damage"] = dv
+                    f["attr"] = d.get("attr", f["attr"])
+                    f["guardflag"] = d.get("guardflag", f["guardflag"])
+                    f["hitflag"] = d.get("hitflag", f["hitflag"])
         elif t == "helper" and depth <= 3:
             hs = state_value(d.get("stateno", ""), st.get("no"))
             if hs is not None and hs in states and id(states[hs]) not in seen:
@@ -1691,6 +1711,28 @@ AI_GATE_RE = re.compile(r"!\s*(root\s*,\s*)?ailevelf?\s*(\|\||&&|\{|$)", re.I)
 AI_COMMAND_RE = re.compile(r'^\s*name\s*=\s*"?\s*(ai|cpu|com)[\s_-]*\d*\s*"?\s*(;.*)?$', re.I | re.M)
 
 
+def ai_switch_var(f):
+    """The variable a character keeps its built-in AI on/off in, read by every move (Hikariebun's Kurumi Tokisaki:
+    `((command = "holda" ...) && (var(59) = 0)) || ((var(55) = 200) && (var(59) != 0))` - the player's input when
+    var(59) = 0, the AI's choice when it is not). Such a variable can be switched on in the first frames of a match,
+    before the Adaptive AI has said it plays the character, and some characters never switch it off again: the player's
+    inputs are then refused for good. -> the variable number, or None (v4.1.2)"""
+    count = {}
+    p = f.get("cmd")
+    if not p or not os.path.exists(p):
+        return None
+    for ln in read_text(p).splitlines():
+        code = ln.split(";")[0]
+        if not re.match(r"\s*trigger", code, re.I) or "command" not in code.lower() or "||" not in code:
+            continue
+        for m in re.finditer(r"var\s*\(\s*(\d+)\s*\)\s*=\s*0\b", code, re.I):
+            n = m.group(1)
+            if re.search(r"var\s*\(\s*%s\s*\)\s*!=\s*0" % n, code, re.I):
+                count[int(n)] = count.get(int(n), 0) + 1
+    best = max(count.items(), key=lambda t: t[1]) if count else None
+    return best[0] if best and best[1] >= 3 else None
+
+
 def native_ai_info(f):
     """How much built-in CPU code the character has: AILevel checks and AI-activation commands (old-style AI patches)."""
     trig = cmds = gate = 0
@@ -1825,7 +1867,11 @@ def scan_character(def_path):
                 b, k, c = steps[-1]
                 steps[-1] = (b | bits, k, c)
         # (`Ctrl || (Time < 2 && StateNo = [200, 399])`: usable from neutral as well as a cancel)
-        neutral = g.get("has_ctrl") or (not g["stnos"] and not g["ranges"] and not g["contact"])
+        # Some characters ask for the neutral states themselves instead of Ctrl: `(stateno = [0,19]) || (stateno =
+        # [20,21]) || stateno = 120` (Kurumi Tokisaki) - standing, crouching, walking or in the air: from neutral too
+        free = {0, 11, 20, 50}
+        neutral = g.get("has_ctrl") or (not g["stnos"] and not g["ranges"] and not g["contact"]) or \
+            (free & set(g["stnos"]) or any(lo <= f <= hi for lo, hi in g["ranges"] for f in free))
         key = (primary[0].lower(), g["to"])
         if key in by_key:
             mv = by_key[key]
@@ -2137,6 +2183,11 @@ def scan_character(def_path):
     meta = dict(name=f["name"], life=consts["life"], front=consts["front"], xscale=consts["xscale"], def_path=def_path, nai=ai_trig + ai_cmds, ag=1 if ai_gate else 0, a4=1 if f.get("_early") else 0,
                 kh=1 if kh else 0, at=1 if add004_tag(f.get("stcommon")) else 0,
                 pk=1 if picks else 0, ut=1 if uno else 0, utt=(uno or {}).get("tag", 0), uta=(uno or {}).get("assist", 0), ao=len(ai_only), ar=len(ai_reach), am=len(ai_miss), sv=SCAN_VERSION)
+    aiv = ai_switch_var(f)
+    if aiv is not None:
+        meta["aiv"] = aiv
+        notes.append("built-in AI switch in var(%d) (its moves read the player's input while it is 0): set back to 0 "
+                     "while the Adaptive AI plays it with the built-in AI suppressed" % aiv)
     meta.update(power_features(moves, edges, consts["life"]))
     return dict(meta=meta, moves=moves, edges=sorted(edges), notes=notes, followups=fol)
 
@@ -2226,6 +2277,8 @@ def write_scan(scan, path):
         L[1] += " nai=%d" % scan["meta"]["nai"]
     if scan["meta"].get("ag"):
         L[1] += " ag=1"
+    if scan["meta"].get("aiv") is not None:
+        L[1] += " aiv=%d" % scan["meta"]["aiv"]
     if scan["meta"].get("a4"):
         L[1] += " a4=1"
     if scan["meta"].get("kh"):

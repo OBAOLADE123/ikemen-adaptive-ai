@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.2)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -183,6 +183,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.1.2
+*Update now*, then **rescan** (scan version 17: Projectile damage, Kurumi Tokisaki's command style). Nothing else.
+
 ### To v4.1.1
 *Update now*, then **rescan** (scan version 16). Nothing else changes.
 
@@ -389,7 +392,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
-  installer incl. taking an old addtag set-up out), `test_utility.py` (37: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer),
+  installer incl. taking an old addtag set-up out), `test_utility.py` (48: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (75),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -458,6 +461,34 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.1.2 - Kurumi Tokisaki; Projectile damage
+* From the Discord (MP): Hikariebun's Kurumi Tokisaki scanned with no attacks or supers. Her command file writes
+  every move in a way the scanner did not read, and each of these was enough to lose it:
+  * `value = var(7) := 200` - the state, stored in a variable on the way: now read as state 200;
+  * `trigger1 = (stateno = [0,19]) || (stateno = [20,21]) || stateno = 120` - she names the neutral states instead
+    of `ctrl`, so her moves were taken as cancels only: standing, crouching, walking and air-neutral states now count
+    as neutral;
+  * `var(9) := ... (command = "holdy") ... || 1` - a line that only stores something and is always true: its command
+    is no longer required (it made her shots need y + z);
+  * `triggerall = 0` (a move switched off by its author) is left out.
+  She now scans with 19 moves on her own buttons (held a/b/c/x/z/s, with directions): normals, guns, her z throw and
+  7 meter supers.
+* **Projectile damage was never read.** An attack whose hit is a `Projectile` controller (not a HitDef) scanned as
+  doing no damage, so the AI rated it worthless until it had seen it hit. All of Kurumi's attacks are Projectiles; in
+  the 63 characters of the test folders, Projectile damage now counts for the fireballs and shots of 9 more of them
+  (DJ ReShia, seia, Cyber Blue, Regina, Retro Suika RSR+, Kamen Rider Skull, MTG, Game.com Chameleon, Link with options) and 3 more of Cure Aqua's
+  specials are found. No move was lost anywhere.
+* **Her built-in AI also took over.** Kurumi turns it on from `AILevel` in a helper in the first frames of a match,
+  before the Adaptive AI has switched built-in AIs off (`NativeAI.mode = suppress`), and never turns it off again
+  (`var(59)`); while it is on, her moves take its choices and refuse the player's inputs. The scanner now finds such a
+  switch - a variable every move reads as "player input while 0, the AI's choice while not" (`aiv=59` in the scan) - and
+  `adaptive_ai.zss` sets it back to 0 while her built-in AI is suppressed. Written so builds before 1.0 accept it (they
+  refuse `VarSet` in ZSS).
+* In Ikemen GO - the 2025.11 nightly (Type-R), 1.0 and the 2026 nightly - Kurumi against Kung Fu Man: before, she only
+  jumped and moved (and lost), or her own AI played her; now she uses her normals, shots, throw and supers (1000-1350)
+  from the Adaptive AI's own choices and won every round.
+* Tests: `test_utility.py` 48.
 
 ### v4.1.1 - characters with an AI switch variable (Cure Aqua)
 * From the Discord (MP): Sakuraka's Minazuki Karen / Cure Aqua only walked, jumped and back-dashed - no attacks.
