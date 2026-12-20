@@ -1,0 +1,140 @@
+[Data]
+life = 1200
+power = 3000
+
+[Size]
+xscale = 1
+ground.front = 16
+
+[Statedef 195]
+type = S
+movetype = I
+anim = 195
+
+[Statedef 200]
+type = S
+movetype = A
+physics = S
+anim = 200
+[State 200, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = S, NA
+damage = 24, 2
+guardflag = MA
+hitflag = MAF
+pausetime = 8, 8
+getpower = 40, 20
+
+[Statedef 210]
+type = S
+movetype = A
+anim = 210
+[State 210, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = S, NA
+damage = 40, 4
+guardflag = MA
+
+[Statedef 230]
+type = S
+movetype = A
+anim = 230
+[State 230, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = S, NA
+damage = 60
+guardflag = MA
+
+[Statedef 400]
+type = C
+movetype = A
+anim = 400
+[State 400, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = C, NA
+damage = 22
+guardflag = L
+
+[Statedef 600]
+type = A
+movetype = A
+anim = 600
+[State 600, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = A, NA
+damage = 30
+guardflag = HA
+
+[Statedef 800]
+type = S
+movetype = A
+anim = 800
+[State 800, throw]
+type = HitDef
+trigger1 = Time = 0
+attr = S, NT
+damage = 90
+p1stateno = 810
+p2stateno = 820
+
+[Statedef 1000]
+type = S
+movetype = A
+anim = 1000
+[State 1000, fire]
+type = Helper
+trigger1 = AnimElem = 3
+stateno = 1010
+[State 1000, cancel into super]
+type = ChangeState
+value = 3000
+trigger1 = movecontact
+trigger1 = command = "QCFx2_x"
+
+[Statedef 1010]
+type = A
+movetype = A
+anim = 1011
+[State 1010, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = A, SP
+damage = 55
+guardflag = MA
+
+[Statedef 1100]
+type = S
+movetype = A
+anim = 1100
+[State 1100, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = S, SA
+damage = 80
+hitflag = MAF
+
+[Statedef 1200]
+type = S
+movetype = A
+anim = 1200
+[State 1200, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = S, SA
+damage = 70
+
+[Statedef 3000]
+type = S
+movetype = A
+anim = 3000
+poweradd = -1000
+[State 3000, hit]
+type = HitDef
+trigger1 = Time = 0
+attr = S, HA
+damage = 220

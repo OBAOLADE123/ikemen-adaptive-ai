@@ -1,0 +1,9 @@
+[Info]
+name = "Mini Fighter"
+displayname = "Mini Fighter"
+[Files]
+cmd = mini.cmd
+cns = mini.cns
+st = mini.st
+stcommon = common1.cns
+anim = mini.air

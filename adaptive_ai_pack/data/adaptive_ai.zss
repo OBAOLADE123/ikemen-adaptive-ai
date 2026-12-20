@@ -1,0 +1,143 @@
+# Adaptive AI - input bridge (listed in [Common] States of save/config.ini; tools/install.py does this for you)
+# external/adaptive_ai/engine.lua publishes the wanted inputs in character Maps every frame.
+# AssertInput feeds the character's own command system, so motions (QCF, DP, charge...) work
+# on any character without reading its CMD file.
+
+[StateDef -4]
+
+# Helpers that read the buttons (input-buffer helpers: LB Chizuru's buffering.kofy and other KOF-style engines
+# decide every move from a helper's `command`) do not see what the root asserts, so give it to them as well. A
+# human's keys reach such helpers the same way. Found in Ikemen GO itself: before this, 0 of 49 asserted presses
+# reached LB Chizuru's buffer; after, 49 of 49 (v3.24).
+ignoreHitPause if isHelper && root,map(aai_on) = 1 {
+	if root,map(aai_u) = 1 {
+		assertInput{flag: U}
+	}
+	if root,map(aai_d) = 1 {
+		assertInput{flag: D}
+	}
+	if root,map(aai_bk) = 1 {
+		assertInput{flag: B}
+	}
+	if root,map(aai_fw) = 1 {
+		assertInput{flag: F}
+	}
+	if root,map(aai_a) = 1 {
+		assertInput{flag: a}
+	}
+	if root,map(aai_b) = 1 {
+		assertInput{flag: b}
+	}
+	if root,map(aai_c) = 1 {
+		assertInput{flag: c}
+	}
+	if root,map(aai_x) = 1 {
+		assertInput{flag: x}
+	}
+	if root,map(aai_y) = 1 {
+		assertInput{flag: y}
+	}
+	if root,map(aai_z) = 1 {
+		assertInput{flag: z}
+	}
+	if root,map(aai_s) = 1 {
+		assertInput{flag: s}
+	}
+}
+
+# The character's own built-in-AI switch (scan: aiv; map aai_aiv = its variable + 1), while its built-in AI is
+# suppressed: back to 0, the value its moves read the player's input at (v4.1.2). Hikariebun's Kurumi Tokisaki turns
+# var(59) on in the first frames of a match - before the Adaptive AI has said it plays her - and never off again, so
+# every input was refused and her own AI played her.
+# (an assignment in a condition: builds before Ikemen GO 1.0 refuse VarSet in ZSS; the condition is 0, so the block
+# under it never runs)
+ignoreHitPause if !isHelper && map(aai_aiv) > 0 && map(aai_noai) = 1 {
+	if var(map(aai_aiv) - 1) := 0 {
+		null{}
+	}
+}
+
+ignoreHitPause if !isHelper && map(aai_on) = 1 {
+	# Stop the engine's random button mashing on controlled players
+	if map(aai_nojam) = 1 {
+		assertSpecial{flag: noAIButtonJam}
+	}
+	# Stuck out of the fight while it goes on (v3.25.4): no control, not being hit, the opponent still standing.
+	# * In its own win pose (states 180-189): Game.com Chameleon's Babality and Friendship end there whether they killed
+	#   or not - untouchable, no control until the round is over; with an opponent that lived, the round stood still.
+	#   Let out after 1 s.
+	# * In any one state for Prompts.stuck_release seconds (20; map aai_stk, 0 = off) - only while the fight waits on
+	#   this character (v4.0.1): it holds nobody (numTarget = 0), and in a state of its own the nearest opponent is in
+	#   control; in another player's state (a grab, a cinematic super) that player is done with it (in control).
+	#   Slamgief's Final Atomic Buster and Morshu's supers hold their opponent for many seconds: letting the attacker
+	#   out dropped the victim from the super (its states fall back to its own when the attacker leaves the super).
+	if roundState = 2 && alive && ctrl = 0 && moveType != H && numEnemy > 0 {
+		if stateNo >= 180 && stateNo <= 189 && time >= 60 && enemyNear,alive && stateOwner,id = id {
+			mapSet{map: "aai_rls"; value: stateNo + 1}
+			selfState{value: 0; ctrl: 1}
+		} else if map(aai_stk) > 0 && time >= map(aai_stk) * 60 && stateNo >= 0 && !(stateNo >= 5000 && stateNo <= 5999)
+			&& enemyNear,alive && numTarget = 0 {
+			if stateOwner,id = id {
+				if enemyNear,ctrl {
+					mapSet{map: "aai_rls"; value: stateNo + 1}
+					selfState{value: 0; ctrl: 1}
+				}
+			} else if stateOwner,ctrl {
+				mapSet{map: "aai_rls"; value: stateNo + 1}
+				selfState{value: 0; ctrl: 1}
+			}
+		}
+	}
+	if map(aai_u) = 1 {
+		assertInput{flag: U}
+	}
+	if map(aai_d) = 1 {
+		assertInput{flag: D}
+	}
+	if map(aai_bk) = 1 {
+		assertInput{flag: B}
+	}
+	if map(aai_fw) = 1 {
+		assertInput{flag: F}
+	}
+	if map(aai_a) = 1 {
+		assertInput{flag: a}
+	}
+	if map(aai_b) = 1 {
+		assertInput{flag: b}
+	}
+	if map(aai_c) = 1 {
+		assertInput{flag: c}
+	}
+	if map(aai_x) = 1 {
+		assertInput{flag: x}
+	}
+	if map(aai_y) = 1 {
+		assertInput{flag: y}
+	}
+	if map(aai_z) = 1 {
+		assertInput{flag: z}
+	}
+	if map(aai_s) = 1 {
+		assertInput{flag: s}
+	}
+	# Fall recovery: the buttons a player presses (x + y + z, then a + b + c), which every character's "recovery"
+	# command and WinMugen characters' own systems answer to. (v3.25.5: no mugenVersion here - Ikemen GO builds disagree
+	# on how to write it: `mugenVersion(major) = 0` in 1.0 and later nightlies, `mugenVersion < 1.0` before, and a build
+	# that does not know one form refuses the whole file, so no character could be selected.)
+	# not in another player's state: a grab or cinematic super decides itself when its victim may recover (v4.0.1)
+	if map(aai_rec) = 1 && canRecover && stateOwner,id = id {
+		if gametime % 2 {
+			assertInput{flag: x; flag2: y; flag3: z}
+		} else {
+			assertInput{flag: a; flag2: b; flag3: c}
+		}
+	}
+}
+
+# Balance.damage: damage multiplier (percent) for characters that are much stronger or weaker than the rest.
+# The engine only publishes it around the start of each round (Ikemen resets the multiplier every round), so a
+# character's own AttackMulSet later in the round still works. Applies to characters left on their own AI too.
+ignoreHitPause if !isHelper && map(aai_atk) > 0 {
+	attackMulSet{value: map(aai_atk) / 100.0}
+}
