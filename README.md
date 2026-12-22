@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.2)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.3)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -183,6 +183,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.1.3
+*Update now*, then **rescan** (scan version 18). The installer adds the new `Prompts.mash` setting.
+
 ### To v4.1.2
 *Update now*, then **rescan** (scan version 17: Projectile damage, Kurumi Tokisaki's command style). Nothing else.
 
@@ -389,7 +392,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (11: grapples - the grabber's throw inputs, mashing free while held), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (48: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
@@ -461,6 +464,30 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.1.3 - grapples you mash out of (Kirbey's kaiju)
+* From the Discord (MP): against Kirbey's Godzilla the AI locked both players in his grab. His grab (and Godzilla
+  1999's, Hedorah's, Biollante's, Mecha-King Ghidorah's) holds the opponent in a grapple: the grabber picks a throw
+  with a motion input, or the held character escapes by pressing 30 buttons; if neither happens, both stand there for
+  1000 frames (about 17 s). Reproduced in Ikemen GO (2026 nightly): 12 grabs in 3 rounds, every one 1001 frames.
+  The AI did neither:
+  * **the grabber's throws were not found**: they are written in the command file (`command = "seoi" && stateno =
+    2010`), not in the grab's own states, where the scanner looks for follow-up inputs. Inputs that the command file
+    reads only in one of the character's own attack states (no Ctrl, no contact) are now follow-ups of that state, so
+    the AI enters one once it is there (`Combos.followup_chance`, 85%). Found for all five kaiju; elsewhere in the
+    test folders it adds Superman's 731 -> 730, seia's 610 -> 620 and two of Kurumi Tokisaki's; no move changes.
+  * **a held character pressed nothing.** New `Prompts.mash` (12 presses a second, like a quick human; 0 = never):
+    while it is getting hit in a state that is neither a common get-hit nor a guard state - that is, held in the
+    grabber's own states - the AI presses a, b, c, x, y, z in turn, releasing between presses. Lying down, guarding
+    and ordinary hit stun are left alone.
+* After the fix, same test: grabs ended in throws within 2-146 frames (146 = mashed free: 30 presses at 12 a second,
+  in a run where the grabber was kept from throwing); with default settings, Godzilla SNES vs Godzilla 1999 and Hedorah
+  vs Mecha-King Ghidorah on the 2026 nightly and on Type-R's 2025.11 build: every grab ended in a throw at once, no
+  errors.
+* MP's note about **VPFG** (a mechanic where both players mash to gain an advantage): VPFG 2.1, the version in the
+  Type-R build, has no such mechanic (its only button reads are the dash cancels), so it is not handled yet - the
+  mash above applies only when held. The VPFG version with it is needed to add it.
+* Tests: `test_grab.py` 11 (new).
 
 ### v4.1.2 - Kurumi Tokisaki; Projectile damage
 * From the Discord (MP): Hikariebun's Kurumi Tokisaki scanned with no attacks or supers. Her command file writes

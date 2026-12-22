@@ -437,7 +437,8 @@ def strip_ai_cond(text):
 # 16: a variable set only by the character's AI commands (AI1..AI31) is its AI switch, not an input buffer (v4.1.1)
 # 17: ChangeState values like `var(7) := 3500`, hold-button commands, `triggerall = 0`; aiv = the built-in AI's
 #     on/off variable (Kurumi Tokisaki, v4.1.2)
-SCAN_VERSION = 17
+# 18: follow-ups written in the command file (`command = "seoi" && stateno = 2010`: Kirbey's grapples, v4.1.3)
+SCAN_VERSION = 18
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -2165,6 +2166,24 @@ def scan_character(def_path):
             len(ai_only), ": an AI-only character - NativeAI.mode = auto lets its own AI play" if len(ai_only) >= max(3, len(moves)) else ""))
     # inputs a move waits for after it started (follow-ups, button prompts)
     fol = parse_followups(states, commands, buf, sorted(have))
+    # ... and the same written in the command file: `trigger1 = command = "seoi" && stateno = 2010` - Kirbey's Godzilla
+    # holds his opponent in state 2010 (reached through his grab's p1stateno) until he picks a throw with an input or
+    # the opponent mashes free (v4.1.3: the AI never picked one, so both stood locked for 1000 frames)
+    seenf = set((a, b) for a, b, _st in fol)
+    for g in m1:
+        if g.get("contact") or g.get("has_ctrl") or g.get("ranges") or not g.get("stnos") or g["to"] in have:
+            continue
+        steps = []
+        for n in g["cmds"]:
+            st = command_steps(commands.get(n.lower(), ""))
+            if len(st) > len(steps):
+                steps = st
+        if not steps or not any(k == "b" for _b, k, _n in steps):
+            continue
+        for sno in g["stnos"]:
+            if sno >= 200 and sno in states and (sno, g["to"]) not in seenf and sno != g["to"]:
+                seenf.add((sno, g["to"]))
+                fol.append((sno, g["to"], steps))
     fol = [x for x in fol if x[1] != x[0] and x[1] not in have]   # cancels into other moves are combo routes, not prompts
     picks = intro_pickers(states)
     if picks:

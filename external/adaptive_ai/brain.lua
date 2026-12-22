@@ -1525,6 +1525,28 @@ end
 -- Systems such as VPFG's Combo Breaker or OHMSBY-style bursts let a character escape a combo by pressing or holding a
 -- button while being hit. The AI tries it once a combo has gone on for Breaker.min_hits hits, and learns per character
 -- whether it ever works (a jump straight from being hit into an attack state counts as a break).
+-- Held in someone else's grab (getting hit, but not in a common get-hit or guard state: the grabber's own states):
+-- mash buttons, one at a time, Prompts.mash presses a second (v4.1.3). Kirbey's Godzilla and his
+-- other kaiju hold their opponent until it has pressed 30 buttons (or 1000 frames pass) - the AI pressed nothing,
+-- so both stood locked.
+function B:mash(o)
+	local rate = tonumber(self.c.prompts and self.c.prompts.mash) or 0
+	local me = o.me
+	if rate <= 0 or me.ctrl then self.mash_n = nil return nil end
+	local sn = me.stateNo or 0
+	local held = me.moveType == "H" and me.stateType ~= "L" and not (sn >= 5000 and sn <= 5999)
+		and not (sn >= 120 and sn <= 159)
+	if not held then self.mash_n = nil return nil end
+	local period = math.max(2, math.floor(60 / rate + 0.5))
+	self.mash_t0 = self.mash_n and self.mash_t0 or o.t
+	self.mash_n = self.mash_n or 0
+	if (o.t - self.mash_t0) % period ~= 0 then return 0 end
+	self.mash_n = self.mash_n + 1
+	local order = "abcxyz"
+	local i = (self.mash_n - 1) % #order + 1
+	return BIT[order:sub(i, i)]
+end
+
 function B:breaker(o)
 	local BC = self.c.breaker
 	local me = o.me
@@ -2357,6 +2379,8 @@ function B:tick_core(o)
 	if hb then return hb, recover end
 	local pb = self:prompt_step(o)
 	if pb then return pb, recover end
+	local mb = self:mash(o)
+	if mb then return mb, recover end
 	if me.moveType == "H" or me.stateType == "L" then
 		self.exec = nil
 		return self:breaker(o), recover

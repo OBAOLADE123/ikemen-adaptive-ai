@@ -258,6 +258,7 @@ return {
 		intro_wait = 15,
 		intro_choice = "on",
 		stuck_release = 20,
+		mash = 12,
 	},
 	tag = {
 		mode = "on",
