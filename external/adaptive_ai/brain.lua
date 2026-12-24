@@ -1525,22 +1525,41 @@ end
 -- Systems such as VPFG's Combo Breaker or OHMSBY-style bursts let a character escape a combo by pressing or holding a
 -- button while being hit. The AI tries it once a combo has gone on for Breaker.min_hits hits, and learns per character
 -- whether it ever works (a jump straight from being hit into an attack state counts as a break).
--- Held in someone else's grab (getting hit, but not in a common get-hit or guard state: the grabber's own states):
--- mash buttons, one at a time, Prompts.mash presses a second (v4.1.3). Kirbey's Godzilla and his
--- other kaiju hold their opponent until it has pressed 30 buttons (or 1000 frames pass) - the AI pressed nothing,
--- so both stood locked.
+-- Button mashing (v4.1.3/v4.1.4). The AI presses a, b, c, x, y, z one at a time, releasing between presses,
+-- Prompts.mash presses a second, when:
+--  * held in someone else's grab: getting hit, but not in a common get-hit or guard state (the grabber's own states).
+--    Kirbey's Godzilla and his other kaiju hold their opponent until it has pressed 30 buttons;
+--  * dizzy (Ikemen's dizzy and VPFG's: each press shortens it);
+--  * in a VPFG 3.0 clash (map _vnix_clash: the first attack button after it starts wins) or its Fury Rush mini-game
+--    (state 3021500: the side that pressed more wins).
+-- VPFG reads these as a person's buttons: the Adaptive AI's characters read as human players there (AILevel 0), so
+-- VPFG's own CPU presses never happen for them. VPFG's Safe Fall (y + b while falling, 5050) is pressed the same way.
 function B:mash(o)
 	local rate = tonumber(self.c.prompts and self.c.prompts.mash) or 0
 	local me = o.me
-	if rate <= 0 or me.ctrl then self.mash_n = nil return nil end
+	if rate <= 0 then self.mash_n = nil return nil end
+	local vx = self.vpx or {}
 	local sn = me.stateNo or 0
+	if (vx.safefall or 0) ~= 0 and sn == 5050 and me.moveType == "H" then
+		self.mash_n = nil
+		return (o.t % 2 == 0) and (BIT.y + BIT.b) or 0
+	end
+	local game = sn == 3021500 or (vx.clash or 0) ~= 0
+	if me.ctrl and not game then self.mash_n = nil return nil end
 	local held = me.moveType == "H" and me.stateType ~= "L" and not (sn >= 5000 and sn <= 5999)
 		and not (sn >= 120 and sn <= 159)
-	if not held then self.mash_n = nil return nil end
-	local period = math.max(2, math.floor(60 / rate + 0.5))
+	if not (held or game or me.dizzy) then self.mash_n = nil return nil end
+	-- each spell of mashing at its own pace (85-115% of Prompts.mash, a little faster with more skill): two AIs in a
+	-- Fury Rush no longer press exactly as often as each other (both reached 57 presses, a draw every time)
+	if not self.mash_n then
+		self.mash_rate = rate * (0.85 + 0.3 * self.rng()) * (0.9 + 0.1 * math.min(2, self.skill or 1))
+	end
 	self.mash_t0 = self.mash_n and self.mash_t0 or o.t
 	self.mash_n = self.mash_n or 0
-	if (o.t - self.mash_t0) % period ~= 0 then return 0 end
+	-- press number k is due at frame k * 60 / rate (never two frames running: each press needs a release)
+	local due = math.floor((o.t - self.mash_t0) * math.min(30, self.mash_rate or rate) / 60) + 1
+	if due <= self.mash_n or self.mash_last == o.t - 1 then return 0 end
+	self.mash_last = o.t
 	self.mash_n = self.mash_n + 1
 	local order = "abcxyz"
 	local i = (self.mash_n - 1) % #order + 1
@@ -2371,6 +2390,12 @@ function B:tick_core(o)
 		recover = self.recover_roll
 	else self.recover_roll = nil end
 
+	-- mashing first: a mini-game or a grab is no menu to answer (Prompts) nor a moment to tag out
+	local mb = self:mash(o)
+	if mb then
+		if me.dizzy then self:prompt_step(o) end   -- a riddle answered wrong dizzies: Prompts still learns from it
+		return mb, recover
+	end
 	if o.team then
 		local tb = self:tag_step(o, k)
 		if tb then return tb, recover end
@@ -2379,8 +2404,6 @@ function B:tick_core(o)
 	if hb then return hb, recover end
 	local pb = self:prompt_step(o)
 	if pb then return pb, recover end
-	local mb = self:mash(o)
-	if mb then return mb, recover end
 	if me.moveType == "H" or me.stateType == "L" then
 		self.exec = nil
 		return self:breaker(o), recover

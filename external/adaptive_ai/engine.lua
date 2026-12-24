@@ -1120,6 +1120,10 @@ function E.step()
 							if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end -- was AI-controlled until now
 							br:tick_observer(obs)
 						else
+							-- VPFG 3.0: clash, Safe Fall (what the AI mashes or presses for; brain B:mash)
+							player(pn)
+							local cm = E.cmap
+							br.vpx = cm and { clash = cm("_vnix_clash") or 0, safefall = cm("_vnix_safefall_cfg_enable") or 0 } or nil
 							local bits, rec = br:tick(obs)
 							local ib = E.intro_bits()
 							if ib then bits = ib end
@@ -1135,6 +1139,15 @@ function E.step()
 							end
 							local rc = E.routed_cmd(pn, sidenum)
 							if rc then bits = rc end
+							-- VPFG 3.0: Start in the intro is "Declaration of Victory" (round 1: lose that round and the
+							-- next one starts KO'd) or "Duel" (deciding round). Our brain only ever taps Start in an intro
+							-- to pick an intro option or to get out of an intro stuck on a menu, so it is held back there
+							-- for Prompts.intro_wait + 45 s (a really stuck intro still gets its Start after that).
+							if rs == 1 and cm and type(bits) == "number" and bits % (2 * BIT.s) >= BIT.s
+								and ((cm("_vnix_declaration_cfg_enable") or 0) ~= 0 or (cm("_vnix_duel_cfg_enable") or 0) ~= 0)
+								and E.rs1_t0 and E.tick - E.rs1_t0 < ((tonumber(E.cfg.prompts and E.cfg.prompts.intro_wait) or 15) + 45) * 60 then
+								bits = bits - BIT.s
+							end
 							publish(sl, bits, rec, true)
 							E.tag_requests(br, pn, sidenum)
 						end

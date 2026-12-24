@@ -132,7 +132,8 @@ b = L.eval("new_brain")(CFG, 3, "")
 b.match_start(b, "foe")
 out = run(b, 120, 2020)
 presses = [x for x in out if x]
-check(22 <= len(presses) <= 26, "held in the grabber's state (2020): %d presses in 2 s (Prompts.mash = 12 a second)"
+check(18 <= len(presses) <= 31, "held in the grabber's state (2020): %d presses in 2 s (Prompts.mash = 12 a second, "
+      "85-115%% of it each time)"
       % len(presses))
 check(all(x in BITS for x in presses) and len(set(presses)) == 6,
       "one button at a time, all six in turn (each press is a new press): %s"
@@ -148,7 +149,54 @@ b0.match_start(b0, "foe")
 check(not any(run(b0, 120, 2020)), "Prompts.mash = 0: never mashes")
 b6 = L.eval("new_brain")(CFG + "\n[Prompts]\nmash = 6\n", 3, "")
 b6.match_start(b6, "foe")
-check(11 <= sum(1 for x in run(b6, 120, 2020) if x) <= 13, "Prompts.mash = 6: half as fast")
+check(9 <= sum(1 for x in run(b6, 120, 2020) if x) <= 16, "Prompts.mash = 6: half as fast")
+
+# ------------------------------------------------------------------ 3. VPFG 3.0 (v4.1.4)
+# VPFG reads its mini-games as a person's buttons for the Adaptive AI's characters (they read as AILevel 0 there):
+# Fury Rush (state 3021500: whoever presses more), the clash (map _vnix_clash: the first attack button wins), dizzy
+# (each press shortens it) and Safe Fall (y + b together while falling, 5050).
+print("== VPFG 3.0 ==")
+L.execute("""function _run2(b, n, st, mt, stype, ctrl, t0, clash, safefall, dizzy)
+  b.vpx = { clash = clash, safefall = safefall }
+  b.mash_n = nil
+  local out = {}
+  for i = 1, n do
+    local o = _mk(t0 + i, st, mt, stype, ctrl)
+    o.me.dizzy = dizzy
+    out[#out + 1] = b:tick(o) or 0
+  end
+  return out
+end""")
+
+
+def run2(b, n, st, mt="I", stype="S", ctrl=False, t0=20000, clash=0, safefall=0, dizzy=False):
+    r = L.eval("_run2")(b, n, st, mt, stype, ctrl, t0, clash, safefall, dizzy)
+    return [int(r[i + 1]) for i in range(n)]
+
+
+bv = L.eval("new_brain")(CFG, 4, "")
+bv.match_start(bv, "foe")
+fr = run2(bv, 120, 3021500, stype="U")
+check(18 <= sum(1 for x in fr if x) <= 31 and all(x in BITS for x in fr if x),
+      "Fury Rush (state 3021500): mashes, one button at a time (%d presses in 2 s)" % sum(1 for x in fr if x))
+cl = run2(bv, 30, 1915201000, mt="A", ctrl=True, t0=21000, clash=1)
+check(cl[0] in BITS and sum(1 for x in cl if x) >= 5, "a VPFG clash (map _vnix_clash): presses straight away and "
+      "keeps pressing, even with control (%s...)" % cl[:6])
+dz = run2(bv, 60, 5300, mt="H", t0=22000, dizzy=True)
+check(sum(1 for x in dz if x) >= 8, "dizzy: mashes out (%d presses a second)" % sum(1 for x in dz if x))
+sf = run2(bv, 10, 5050, mt="H", stype="A", t0=23000, safefall=1)
+ph = 0 if sf[0] else 1
+check(all(x == 32 + 256 for x in sf[ph::2]) and not any(sf[1 - ph::2]),
+      "VPFG Safe Fall on: y + b together while falling (5050), released in between")
+check(not any(x == 32 + 256 for x in run2(bv, 10, 5050, mt="H", stype="A", t0=24000, safefall=0)),
+      "Safe Fall off (or no VPFG): not pressed")
+
+paces = set()
+for seed in range(1, 9):
+    bs = L.eval("new_brain")(CFG, 104729 * seed + 7, "")
+    bs.match_start(bs, "foe")
+    paces.add(sum(1 for x in run2(bs, 300, 3021500, stype="U", t0=30000 + seed * 1000) if x))
+check(len(paces) >= 3, "each spell of mashing goes at its own pace, so two AIs in a Fury Rush rarely tie: %s" % sorted(paces))
 
 print("\n%d/%d passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

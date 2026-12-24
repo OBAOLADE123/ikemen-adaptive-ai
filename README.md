@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.3)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.4)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -183,6 +183,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.1.4
+*Update now*. Nothing to rescan; `Prompts.mash` keeps your value (its comment is updated).
+
 ### To v4.1.3
 *Update now*, then **rescan** (scan version 18). The installer adds the new `Prompts.mash` setting.
 
@@ -392,7 +395,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (11: grapples - the grabber's throw inputs, mashing free while held), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (48: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
@@ -464,6 +467,29 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.1.4 - VPFG 3.0
+* **Compatibility with VPFG 3.0** (the new pack: Ikemen GO 2026-09-12 nightly, 80,000 lines of modules): `aai_compat.py`
+  finds no problems (1 warning: VPFG's Rush Cancel reads buttons, which the AI presses anyway). All the VPFG maps the
+  mod reads are still there. Tested in matching Ikemen GO (2026-09-12, built for Linux): VPFG's own James and Allen,
+  KFM vs Batman, Superman vs Regina, Cure Aqua vs Game.com Chameleon, Godzilla SNES vs Kurumi, a Tag match - every round
+  played out, no faults, no Lua errors.
+* **Fix: round 2 started with the character already KO'd.** Start pressed in a VPFG intro is *Declaration of Victory*
+  (round 1: you fight it with full power but half your life, and if you lose it the next round starts with you KO'd) or a
+  *Duel* (deciding round). VPFG reads characters under the Adaptive AI as human players, so when the AI tapped Start
+  in an intro - to pick an intro option, or because the intro ran past `Prompts.intro_wait` (VPFG's intros run about
+  20 s) - it declared. Lost round 1, and round 2 began with its life drained to 0. In VPFG the AI no longer presses
+  Start during an intro (a really stuck intro still gets one after `intro_wait` + 45 s).
+* **MP's mashing mechanic is the clash's Fury Rush**: after a clash both players mash for about 5 s, more presses wins.
+  The AI now mashes there (VPFG reads human players' buttons, and that is what it sees from us), and also while
+  dizzied (VPFG and the engine's own dizzy recover faster with presses) and presses Y+B as it lands from a hit for
+  VPFG's Safe Fall when that is on. All use `Prompts.mash` (12 presses a second); each spell of mashing goes at its
+  own pace (about +-15%, a bit faster for stronger skill), so two AIs rarely tie: in the test, 52 against 63 hits.
+  Before, the Fury Rush ended in a tie (57-57). Mashing now comes before the intro/menu prompt handling, which had
+  taken over a Fury Rush after about a second.
+* VPFG notes, not the mod's: its `mapOptionsPlus.lua` loads `VPFG_MapOptionsPlus` with the wrong case, which only
+  breaks on Linux (Windows ignores case). In this test build, Simul with 4 CPU players stayed in its intro with or without the mod.
+* Tests: `test_grab.py` 17 (6 new).
 
 ### v4.1.3 - grapples you mash out of (Kirbey's kaiju)
 * From the Discord (MP): against Kirbey's Godzilla the AI locked both players in his grab. His grab (and Godzilla
