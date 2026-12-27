@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.2)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.2.1)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -209,6 +209,9 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.2.1
+*Update now*, then **rescan** (scan version 19). Needed for the ZMR characters; nothing else changes.
+
 ### To v4.2
 *Update now* or `install.py` - the installer adds `General.only_chars` and `skip_chars` (both empty: every
 character, as before). Nothing to rescan.
@@ -428,7 +431,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_only_chars.py` (9: the AI for some characters only; the rest left alone), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
-  installer incl. taking an old addtag set-up out), `test_utility.py` (48: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
+  installer incl. taking an old addtag set-up out), `test_utility.py` (50: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
   `test_scan_guard.py` (19: a hanging or memory-eating character is stopped and skipped, the rest still scanned; powers and
   instant-kill damage; Jinx's formula; balance estimates with huge, infinite or broken values), `test_gui.py` (75),
   `evaluate.py` (learning curve), `stalemate_eval.py` and `balance_eval.py` (the simulator measurements in the changelog).
@@ -497,6 +500,26 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.2.1 - Zander's Mugen Remastered (ZMR) characters
+* Stress test with the 11 ZMR demo characters (Khan, Zander Cooper, Alexander Cooper, Ronald, Colonel Sanders,
+  Bamberly, Totino, Fried Chicken Man, Expand Dong, Corndog Plate, ZMR Kung Fu Man) and their stages, on the Ikemen GO
+  nightly of 2026-12-26. The compatibility check found no problems.
+* **Fix: the ZMR characters only walked.** Every round ended on time: they walked, crouched and jumped but never
+  attacked. Their built-in AI switch is var(59): it gets the AI level at the start of a round and keeps it, and
+  every player command in the character refuses it (`triggerall = !var(59)||(var(59)&&(var(50)=1))`), so all the
+  Adaptive AI's button presses were refused. The scanner only knew this switch written on one line (Kurumi
+  Tokisaki, v4.1.2); it now also finds it written over a block's trigger lines (at least 3 command blocks that
+  refuse the variable and 3 AI-only blocks that need it), and the existing reset puts var(59) back to 0 while the
+  built-in AI is suppressed. Found for all 11. Elsewhere in the test folders it also finds VP James' var(59) and
+  Hikari Reiko's var(0) (her Winane AI switch); both still play normally.
+* After the fix, 13 matches: singles, Simul and Turns of ZMR characters, ZMR vs KFM and KFM ZSS, a CPU at level 3 vs
+  level 8, a Tag match with one ZMR character per team. Every round ended in a KO, no faults, no Lua errors; the
+  characters use their normals, specials, supers and throws.
+* Not the mod's: Tag mode with two ZMR characters on one team stalls (one member waits outside, the other sits in
+  the ZMR tag system's own tagged-out state) - also with the Adaptive AI off. The ZMR team's own notes say their tag
+  system clashes with Ikemen's Tag modules unless a team has only one ZMR character, as its first member.
+* Tests: `test_utility.py` 50 (2 new: the ZMR switch; a stance variable is not taken for one).
 
 ### v4.2 - the Adaptive AI for some characters only
 * Asked on the Discord (Pedro Andrade): can it be set to specific characters instead of the whole roster? Now yes:

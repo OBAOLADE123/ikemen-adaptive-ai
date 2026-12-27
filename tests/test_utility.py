@@ -611,6 +611,20 @@ S.write_scan(sc, w)
 check(" aiv=59" in open(w).read().splitlines()[1], "... written to the scan for the engine")
 sc2 = S.scan_character(char({"c.def": DEF, "c.cmd": HOMURA_CMD, "c.cns": HOMURA_CNS, "c.air": AIR}))
 check(sc2["meta"].get("aiv") is None, "no switch where there is none (the Homura fixture)")
+# v4.2.1: Zander's Mugen Remastered (ZMR) characters write the switch over a block's trigger lines
+ZMR_CMD = "[Statedef -1]\n" + "".join(
+    "[State -1, P%d]\ntype = ChangeState\nvalue = %d\ntriggerall = !var(59)||(var(59)&&(var(50)=1))\n"
+    "triggerall = command = \"%s\"\ntrigger1 = ctrl\n\n" % (i, 200 + 10 * i, b) for i, b in enumerate("xyz")) + "".join(
+    "[State -1, AI %d]\ntype = ChangeState\nvalue = %d\ntriggerall = var(59) && var(50)>5\ntrigger1 = random < 50\n"
+    "trigger1 = ctrl\n\n" % (i, 200 + 10 * i) for i in range(3))
+check(S.ai_switch_var_blocks(ZMR_CMD) == 59, "ZMR style (`triggerall = !var(59)||...` above `command = \"x\"`, AI blocks "
+      "`var(59) && var(50)>5`): var(59) is the switch")
+STANCE_CMD = "[Statedef -1]\n" + "".join(
+    "[State -1, S%d]\ntype = ChangeState\nvalue = %d\ntriggerall = !var(5)\ntriggerall = command = \"%s\"\ntrigger1 = ctrl\n\n"
+    % (i, 200 + i, b) for i, b in enumerate("xyz")) + "".join(
+    "[State -1, T%d]\ntype = ChangeState\nvalue = %d\ntriggerall = var(5)\ntriggerall = command = \"%s\"\ntrigger1 = ctrl\n\n"
+    % (i, 300 + i, b) for i, b in enumerate("xyz"))
+check(S.ai_switch_var_blocks(STANCE_CMD) is None, "a stance variable (commands with !var(5) and with var(5)) is no switch")
 z = open(os.path.join(sim.ROOT, "data", "adaptive_ai.zss"), encoding="utf-8").read()
 check("ignoreHitPause if !isHelper && map(aai_aiv) > 0 && map(aai_noai) = 1 {\n\tif var(map(aai_aiv) - 1) := 0 {" in z
       and "varSet{" not in z,

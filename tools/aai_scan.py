@@ -437,8 +437,9 @@ def strip_ai_cond(text):
 # 16: a variable set only by the character's AI commands (AI1..AI31) is its AI switch, not an input buffer (v4.1.1)
 # 17: ChangeState values like `var(7) := 3500`, hold-button commands, `triggerall = 0`; aiv = the built-in AI's
 #     on/off variable (Kurumi Tokisaki, v4.1.2)
+# 19: the built-in-AI switch written over a block's trigger lines (ZMR characters' var(59), v4.2.1)
 # 18: follow-ups written in the command file (`command = "seoi" && stateno = 2010`: Kirbey's grapples, v4.1.3)
-SCAN_VERSION = 18
+SCAN_VERSION = 19
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -1731,7 +1732,42 @@ def ai_switch_var(f):
             if re.search(r"var\s*\(\s*%s\s*\)\s*!=\s*0" % n, code, re.I):
                 count[int(n)] = count.get(int(n), 0) + 1
     best = max(count.items(), key=lambda t: t[1]) if count else None
-    return best[0] if best and best[1] >= 3 else None
+    if best and best[1] >= 3:
+        return best[0]
+    return ai_switch_var_blocks(read_text(p))
+
+
+def ai_switch_var_blocks(text):
+    """The same switch written over several trigger lines of a block (Zander's Mugen Remastered, the ZMR characters:
+    `triggerall = !var(59)||(var(59)&&(var(50)=1))` above `triggerall = command = "x"`, and the AI's own blocks
+    `triggerall = var(59) && var(50)>5` with no command). var(59) gets the AI level at round start and keeps it, so
+    every player input was refused: the characters only walked (v4.2.1). A variable counts when at least 3 blocks
+    that read a command refuse it (`!var(N)` / `var(N) = 0`) and at least 3 blocks without a command need it."""
+    neg, pos = {}, {}
+    blocks = re.split(r"(?m)^\s*\[", text)
+    for b in blocks[1:]:
+        lines = [ln.split(";")[0] for ln in b.splitlines()[1:]]
+        trig = [ln for ln in lines if re.match(r"\s*trigger", ln, re.I)]
+        if not trig:
+            continue
+        has_cmd = any(re.search(r"\bcommand\s*(=|!=)", ln, re.I) for ln in trig)
+        seen_n, seen_p = set(), set()
+        for ln in trig:
+            for m in re.finditer(r"(?<![\w)!=<>])!\s*var\s*\(\s*(\d+)\s*\)(?!\s*[=<>!:])", ln, re.I):
+                seen_n.add(int(m.group(1)))
+            for m in re.finditer(r"var\s*\(\s*(\d+)\s*\)\s*=\s*0\b", ln, re.I):
+                seen_n.add(int(m.group(1)))
+            m = re.match(r"\s*trigger(?:all|\d+)\s*=\s*var\s*\(\s*(\d+)\s*\)\s*(?:&&|!=\s*0\b|>\s*0\b|$)", ln, re.I)
+            if m:
+                seen_p.add(int(m.group(1)))
+        for n in seen_n:
+            if has_cmd:
+                neg[n] = neg.get(n, 0) + 1
+        for n in seen_p:
+            if not has_cmd:
+                pos[n] = pos.get(n, 0) + 1
+    cand = [(neg[n], n) for n in neg if neg[n] >= 3 and pos.get(n, 0) >= 3]
+    return max(cand)[1] if cand else None
 
 
 def native_ai_info(f):
