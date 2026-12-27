@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.2.1)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.2.2)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -209,6 +209,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.2.2
+*Update now*, then **rescan** (scan version 20). It changes Kirbey's Gotengo and Biollante; nothing else in the test
+rosters.
+
 ### To v4.2.1
 *Update now*, then **rescan** (scan version 19). Needed for the ZMR characters; nothing else changes.
 
@@ -428,7 +432,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_only_chars.py` (9: the AI for some characters only; the rest left alone), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_flyer.py` (8: flying idle states read from -1 - Kirbey's Gotengo; held-button release inputs), `test_only_chars.py` (9: the AI for some characters only; the rest left alone), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (50: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
@@ -500,6 +504,24 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.2.2 - Kirbey's Gotengo and other flyers that idle in a state of their own
+* MP: Gotengo "doesn't really seem to do much of anything". Gotengo is a flying battleship: it jumps into state 1210 and
+  stays there, with no control, steered by the held directions; its moves are in -1 as `triggerall = Stateno = 1210`
+  (2210 in its attack mode). The scanner read those as cancels out of a move, so the AI only used them after landing
+  a hit. Its dodge (B, D, c: 3 seconds invulnerable, no attacks) still went through, and it ended up in that dodge
+  more than half of every fight. Measured in Ikemen GO (2026-12-26 nightly), before: 53-59% of the fight in the
+  dodge, 10-17 attacks a minute.
+* The scanner now treats an idle state like that as a hub (the same thing it already did for Ms. Marvel's Binary
+  flight and Kirbey's Manda, whose moves are read inside the state itself): 3 or more moves in -1 read only from
+  it, not an attack state, entered without an input from two or more states. Its moves are usable there like
+  from neutral, and between them the AI flies toward the opponent.
+* Held-button inputs: `~30x` (hold x for 30 frames, let go) was read as a plain x. It is now held 33 frames and let
+  go: Gotengo's freeze ray, Biollante's stretching grab.
+* After: 0% in the dodge, 27-41 attacks a minute (its own AI: 31-51), using its electron cannons on the ground and
+  in the air, the freeze ray, the underground attack. Gotengo vs KFM, Godzilla (SNES), ZMR Khan: no faults.
+* Rescanning the other test rosters changes nothing else.
+* Tests: `test_flyer.py` 8 (new).
 
 ### v4.2.1 - Zander's Mugen Remastered (ZMR) characters
 * Stress test with the 11 ZMR demo characters (Khan, Zander Cooper, Alexander Cooper, Ronald, Colonel Sanders,

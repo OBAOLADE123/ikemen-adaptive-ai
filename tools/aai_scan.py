@@ -313,6 +313,10 @@ def command_steps(raw, charge_default=40):
             out.append((bits, "c", min(90, max(10, charge + 3))))
         elif bits and not btn:
             out.append((bits, "h" if hold else "d", 0))
+        elif btn and charge is not None and not bits:
+            # `~30x`: hold the button 30 frames and let go (Gotengo's freeze ray, Reitou): held, then the release
+            # comes by itself when the input ends (v4.2.2)
+            out.append((btn, "c", min(90, max(10, charge + 3))))
         elif btn:
             if bits:                                   # direction + button in one element
                 out.append((bits | btn, "b", 0))
@@ -437,9 +441,10 @@ def strip_ai_cond(text):
 # 16: a variable set only by the character's AI commands (AI1..AI31) is its AI switch, not an input buffer (v4.1.1)
 # 17: ChangeState values like `var(7) := 3500`, hold-button commands, `triggerall = 0`; aiv = the built-in AI's
 #     on/off variable (Kurumi Tokisaki, v4.1.2)
+# 20: idle states whose moves are read in -1 are hubs (Kirbey's Gotengo, v4.2.2)
 # 19: the built-in-AI switch written over a block's trigger lines (ZMR characters' var(59), v4.2.1)
 # 18: follow-ups written in the command file (`command = "seoi" && stateno = 2010`: Kirbey's grapples, v4.1.3)
-SCAN_VERSION = 19
+SCAN_VERSION = 20
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -1115,6 +1120,42 @@ def find_hubs(states):
         if n >= 3 or (n >= 2 and len(targets & src) >= 2):
             hubs.append(to)
     return sorted(hubs)
+
+
+def find_minus1_hubs(m1, states, hubs):
+    """Idle states read from [Statedef -1] instead: Kirbey's Gotengo flies in state 1210 (and 2210 in its attack
+    mode) without control, steered by the held directions, and its moves are `ChangeState` in -1 with
+    `triggerall = Stateno = 1210`. Those used to count as cancels from a move, so the AI only used them after a hit
+    and mostly floated around (v4.2.2). A state counts when 3 or more moves in -1 are read only from it (without
+    Ctrl), it is not an attack (movetype I or none) and it is entered without an input from two or more states."""
+    cnt = {}
+    for g in m1:
+        if g.get("has_ctrl") or g.get("hub") is not None or g.get("ranges") or g.get("contact"):
+            continue
+        sn = set(g.get("stnos") or ())
+        if len(sn) == 1:
+            n = next(iter(sn))
+            cnt[n] = cnt.get(n, 0) + 1
+    inc = {}
+    for sno, st in states.items():
+        for kv in st["ctrls"]:
+            d = dict(kv)
+            if d.get("type", "").lower() != "changestate":
+                continue
+            to = state_value(d.get("value", ""), sno)
+            if to is None or to == sno or to < 0:
+                continue
+            if not any(analyse_group(g)["cmds"] for g in groups_of(kv)):
+                inc.setdefault(to, set()).add(sno)
+    out = []
+    for n, c in cnt.items():
+        if c < 3 or n in hubs or n not in states or 0 <= n < 200 or len(inc.get(n, ())) < 2:
+            continue
+        mt = str(states[n]["params"].get("movetype", "I")).strip().lower()[:1]
+        if mt not in ("i", ""):
+            continue
+        out.append(n)
+    return sorted(out)
 
 
 RE_AIPOS = re.compile(r"(?<![!\w])\s*(root\s*,\s*)?ailevelf?\b(?!\s*=\s*0)", re.I)
@@ -1845,6 +1886,12 @@ def scan_character(def_path):
                 g["hub"] = h                      # only there: a mode (Ms. Marvel's Binary flight) or an idle state
             m1 += got
             notes.append("moves are read in state %d (a mode or an idle state of its own: those inputs work only there)" % h)
+    for h in find_minus1_hubs(m1, states, hubs):  # idle states whose moves are read in -1 (Kirbey's Gotengo, v4.2.2)
+        for g in m1:
+            if not g.get("has_ctrl") and g.get("hub") is None and set(g.get("stnos") or ()) == {h}:
+                g["hub"] = h
+        hubs.append(h)
+        notes.append("moves are read in state %d (an idle state of its own, from -1: those inputs work only there)" % h)
     air = parse_air(read_text(f["air"])) if f["air"] else {}
     if f["air"] is None:
         notes.append("no animation (.air) file found: reach and timing unknown")
@@ -1907,7 +1954,8 @@ def scan_character(def_path):
         # Some characters ask for the neutral states themselves instead of Ctrl: `(stateno = [0,19]) || (stateno =
         # [20,21]) || stateno = 120` (Kurumi Tokisaki) - standing, crouching, walking or in the air: from neutral too
         free = {0, 11, 20, 50}
-        neutral = g.get("has_ctrl") or (not g["stnos"] and not g["ranges"] and not g["contact"]) or \
+        neutral = g.get("has_ctrl") or g.get("hub") is not None or \
+            (not g["stnos"] and not g["ranges"] and not g["contact"]) or \
             (free & set(g["stnos"]) or any(lo <= f <= hi for lo, hi in g["ranges"] for f in free))
         key = (primary[0].lower(), g["to"])
         if key in by_key:
