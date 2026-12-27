@@ -4,6 +4,8 @@ return {
 		enabled = 1,
 		apply_to = "ai",
 		min_ai_level = 1,
+		only_chars = "",
+		skip_chars = "",
 		replace_builtin_ai = 1,
 		data_prefix = "save/adaptive_ai_",
 		autosave_seconds = 15,

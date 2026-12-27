@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.1.4)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.2)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -92,6 +92,32 @@ shows that number.
 This only works on Ikemen GO. MUGEN itself has no Lua mods, no way for characters to write files and no external input
 control, so learning that carries between matches is not possible there. Run your MUGEN characters in Ikemen GO instead.
 
+## Some characters only / the Adaptive AI alone, even fights
+* **Only some characters:** `General.only_chars = kfm, Batman` (folder names, comma separated). Everyone else keeps
+  their own AI, untouched. `General.skip_chars` does the opposite. Both are on the GUI's Home tab.
+* **The Adaptive AI alone, with the characters' own AI switched off, in fights as even as it can make them:**
+  ```
+  [General]
+  replace_builtin_ai = 1      ; Ikemen's random CPU buttons off (default)
+  skill = default
+  random_skill_aivai = 0
+  [Difficulty]
+  fixed_skill = 1             ; the same skill for every CPU, whatever its Ikemen AI level
+  [NativeAI]
+  mode = suppress             ; every character's built-in AI off (default auto lets some AI-only characters keep theirs)
+  [Balance]
+  mode = auto
+  strength = 1                ; aim for fully even fights (default 0.9)
+  damage = 0.35               ; scale damage too (default 0.25, max 0.5)
+  [Director]
+  preferred = natural         ; no help for either side (default)
+  ```
+  Balance needs results to work from: a character's rating is fully trusted after `Balance.min_rounds` (12) rounds;
+  before that its scan estimate counts (Roster tab: Scan all, then "Estimate balance from scans").
+  With `mode = suppress`, a character whose attacks can only be reached by its own AI (an "AI-only" character, shown in
+  the Roster tab's Built-in AI column) has fewer moves left for the Adaptive AI; Balance then counts it as weaker and
+  helps it. Put `NativeAI.mode = native` in its `[char:name]` section if you would rather it keep its own AI.
+
 ## What it does
 * **Control:** a Lua module reads the fight each frame and writes inputs into character Maps; `data/adaptive_ai.zss`
   turns them into `AssertInput`, so the character's own command system performs motions. No CMD parsing, and the engine's
@@ -183,6 +209,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.2
+*Update now* or `install.py` - the installer adds `General.only_chars` and `skip_chars` (both empty: every
+character, as before). Nothing to rescan.
+
 ### To v4.1.4
 *Update now*. Nothing to rescan; `Prompts.mash` keeps your value (its comment is updated).
 
@@ -395,7 +425,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_only_chars.py` (9: the AI for some characters only; the rest left alone), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (48: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
@@ -467,6 +497,22 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.2 - the Adaptive AI for some characters only
+* Asked on the Discord (Pedro Andrade): can it be set to specific characters instead of the whole roster? Now yes:
+  * `General.only_chars = kfm, Batman, Ryu` - only these characters get the Adaptive AI. Empty (the default) = all.
+  * `General.skip_chars = ...` - these never do, whatever `only_chars` says.
+  * Names: the character's folder (`chars/kfm` -> `kfm`), `folder/file.def` for one of several .def files, the
+    character's name, or its profile key; any case.
+  * A character left out is left **completely alone**: its own AI (or Ikemen's CPU) plays it, its own AI is not
+    switched off, no buttons from the mod, nothing learned or saved for it, no balancing. The status file says
+    `not in General.only_chars` for it.
+  * Per character, the same is the new `NativeAI.mode = off` (in a `[char:name]` section, or "own AI: off" for the
+    selected characters on the GUI's Roster tab).
+  * Both fields are on the GUI's Home tab.
+  * Checked in Ikemen GO (2026 nightly): `only_chars = kfm`, Kung Fu Man vs Batman - Kung Fu Man played by the
+    Adaptive AI, Batman by his own AI, no faults.
+* Tests: `test_only_chars.py` 9 (new).
 
 ### v4.1.4 - VPFG 3.0
 * **Compatibility with VPFG 3.0** (the new pack: Ikemen GO 2026-09-12 nightly, 80,000 lines of modules): `aai_compat.py`

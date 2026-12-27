@@ -422,7 +422,7 @@ function E.write_status()
 			local sl = E.slots[pn]
 			if sl then
 				L[#L + 1] = string.format("slot %-2d %s %-18s key=%-22s AI level=%s built-in AI=%s  %s", pn, sl.side or "?", tostring(sl.name), tostring(sl.idkey),
-					tostring(sl.ai_seen or 0), tostring(sl.native or "?"), sl.why or (sl.brain and sl.brain:status_line() or "no brain yet"))
+					tostring(sl.ai_seen or 0), tostring(sl.native_eff or sl.native or "?"), sl.why or (sl.brain and sl.brain:status_line() or "no brain yet"))
 			end
 		end
 		L[#L + 1] = ""
@@ -522,7 +522,48 @@ local function make_brain(sl, pn, nme, key, sidename, kind, prof)
 	say(string.format("slot %d: %s [%s] %s skill=%s behavior=%s side=%s matches=%d", pn, nme, key, kind, cfg.skill_name, cfg.behavior_name, sidename, prof.matches or 0))
 end
 
+-- General.only_chars / skip_chars (v4.2): which characters the Adaptive AI takes at all. A character left out is not
+-- touched in any way - its own AI (or Ikemen's) plays, nothing is learned or saved, no balancing. An entry matches the
+-- character's folder (chars/kfm -> kfm), its .def file, folder/def, its name or displayname, or its profile key;
+-- case does not matter. Per character the same is `NativeAI.mode = off` in a [char:name] section.
+local function cfg_list(v)
+	local t = {}
+	for item in tostring(v or ""):gmatch("[^,;]+") do
+		item = item:match("^%s*(.-)%s*$"):lower():gsub("\\", "/")
+		item = item:gsub("^%./", ""):gsub("^chars/", ""):gsub("%.def$", "")
+		if item ~= "" then t[#t + 1] = item end
+	end
+	return t
+end
+function E.char_names(sl, nme)
+	local t = {}
+	local function add(v) if v ~= nil and tostring(v) ~= "" then t[tostring(v):lower()] = true end end
+	add(nme)
+	add(safe(displayName))
+	if sl and sl.idkey then
+		add(sl.idkey)
+		local d = E.defname and E.defname[sl.idkey]
+		if d then
+			add(d)
+			local dir, file = d:match("([^/]+)/([^/]+)$")
+			add(dir) add(file)
+		end
+	end
+	return t
+end
+function E.char_allowed(sl, nme)
+	local g = E.cfg.general
+	local only, skip = cfg_list(g.only_chars), cfg_list(g.skip_chars)
+	if #only == 0 and #skip == 0 then return true end
+	local names = E.char_names(sl, nme)
+	for _, it in ipairs(skip) do if names[it] then return false, "left out by General.skip_chars" end end
+	if #only == 0 then return true end
+	for _, it in ipairs(only) do if names[it] then return true end end
+	return false, "not in General.only_chars"
+end
+
 local function slot_kind(sidenum, ai, native)
+	if native == "off" then return nil end -- NativeAI.mode = off / General.only_chars, skip_chars: left alone
 	local g = E.cfg.general
 	local mode = tostring(g.apply_to)
 	local ai_on
@@ -980,6 +1021,7 @@ function E.step()
 				if not m then
 					local ok, c = pcall(E.raw_cfg.resolve, E.raw_cfg, nme, sidename, sl.idkey)
 					m = ok and type(c) == "table" and c.nativeai and tostring(c.nativeai.mode) or "suppress"
+					if m == "0" or m == "false" then m = "off" end -- the cfg reader turns "off" into 0
 					sl.study_need = ok and type(c) == "table" and c.nativeai and tonumber(c.nativeai.study_rounds) or 6
 					player(pn)
 				end
@@ -1007,18 +1049,24 @@ function E.step()
 						say(string.format("%s: NativeAI.mode auto -> %s (%s)", tostring(nme), am, E.auto_why or ""))
 					end
 				else
-					sl.native = (m == "keep" or m == "native") and m or "suppress"
+					sl.native = (m == "keep" or m == "native" or m == "off") and m or "suppress"
 				end
 			end
+			-- General.only_chars / skip_chars: checked every frame (cheap) so a cfg reload takes effect at once
+			local allowed, why_out = E.char_allowed(sl, nme)
+			player(pn)
+			if not allowed then sl.native_eff, sl.why_out = "off", why_out
+			elseif sl.native == "off" then sl.native_eff, sl.why_out = "off", "NativeAI.mode = off for this character"
+			else sl.native_eff, sl.why_out = sl.native, nil end
 			if sl.brain and sl.brain.p.key ~= sl.idkey then
 				request_save(sl.brain.p.key) -- a different character moved into this slot
 				sl.brain = nil
 			end
 
-			local kind = slot_kind(sidenum, ai, sl.native)
+			local kind = slot_kind(sidenum, ai, sl.native_eff)
 			if sl.brain and sl.kind ~= kind then request_save(sl.brain.p.key) sl.brain = nil end
 			if not kind then
-				sl.why = ai == 0 and "human-controlled (not watched: Learning.observe_humans=0 or algorithm=reinforcement)" or ("CPU below Ikemen AI level " .. tostring(E.cfg.general.min_ai_level))
+				sl.why = sl.why_out or ai == 0 and "human-controlled (not watched: Learning.observe_humans=0 or algorithm=reinforcement)" or ("CPU below Ikemen AI level " .. tostring(E.cfg.general.min_ai_level))
 				if sl.sig and sl.sig ~= 0 then publish(sl, 0, false, false) end
 			else
 				local active = (not bench_state(pn)) and alive()
