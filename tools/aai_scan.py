@@ -441,10 +441,11 @@ def strip_ai_cond(text):
 # 16: a variable set only by the character's AI commands (AI1..AI31) is its AI switch, not an input buffer (v4.1.1)
 # 17: ChangeState values like `var(7) := 3500`, hold-button commands, `triggerall = 0`; aiv = the built-in AI's
 #     on/off variable (Kurumi Tokisaki, v4.1.2)
+# 21: hit-flag variables count as contact (Otika's characters, v4.2.3)
 # 20: idle states whose moves are read in -1 are hubs (Kirbey's Gotengo, v4.2.2)
 # 19: the built-in-AI switch written over a block's trigger lines (ZMR characters' var(59), v4.2.1)
 # 18: follow-ups written in the command file (`command = "seoi" && stateno = 2010`: Kirbey's grapples, v4.1.3)
-SCAN_VERSION = 20
+SCAN_VERSION = 21
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -604,7 +605,58 @@ def analyse_group(lines):
     partner = bool(RE_PARTNER.search(text))
     return dict(cmds=cmds, partner=partner, stance="".join(c for c in "SCA" if c in stance), explicit=explicit, power=power, stnos=stnos,
                 has_ctrl=has_ctrl, gates=var_gates(lines),
-                ranges=ranges, contact=bool(RE_CONTACT.search(text)), bufs=buffer_refs(lines))
+                ranges=ranges, contact=contact_in(text), bufs=buffer_refs(lines))
+
+
+# Hit-flag variables of the character being scanned: set while a move touches the opponent (Otika's characters:
+# `[State 200] type = VarSet, trigger1 = MoveContact, var(1) = 1`, and in -1 `trigger2 = stateno = 1000 && var(1)`).
+# A trigger that reads one counts as contact, like MoveContact (v4.2.3). Filled by scan_character.
+CONTACT_VARS = set()
+
+
+def contact_in(text):
+    if RE_CONTACT.search(text):
+        return True
+    for n in CONTACT_VARS:
+        # read as a flag: `var(1)`, `var(1) = 1`, `var(1) != 0`, `var(1) > 0` - not compared with something else
+        if re.search(r"(?<![!\w])var\s*\(\s*%d\s*\)(?:\s*(?:=\s*1|!=\s*0|>\s*0)\b|(?!\s*[=<>!:]))" % n,
+                     text, re.I) and not re.search(r"(?<![!\w])var\s*\(\s*%d\s*\)\s*(?:=(?!\s*1\b)|[<>]=?(?!\s*0\b))" % n, text, re.I):
+            return True
+    return False
+
+
+def contact_vars(all_secs):
+    """var(N) that only a hit or a guarded hit sets to non-zero, in 3 or more states (VarSet / VarAdd with a
+    MoveContact / MoveHit / MoveGuarded / target trigger), and not set otherwise more than twice as often."""
+    on, other = {}, {}
+    for secs in all_secs:
+        for head, kv in secs:
+            if not head.startswith("state ") or head.startswith("statedef"):
+                continue
+            d = dict(kv)
+            if d.get("type", "").strip().lower() != "varset":
+                continue
+            for k, v in kv:
+                m = re.match(r"var\s*\(\s*(\d+)\s*\)$", k.strip(), re.I)
+                if not m:
+                    if k.strip().lower() == "v":
+                        m = re.match(r"(\d+)$", d.get("v", "").strip())
+                        v = d.get("value", "")
+                    if not m:
+                        continue
+                n = int(m.group(1))
+                if first_int(v, 0) == 0:
+                    continue
+                if first_int(v, 0) != 1:   # a flag is set to 1 (a variable set to move numbers is something else)
+                    other[n] = other.get(n, 0) + 1
+                    continue
+                trig = " && ".join(tv for tk, tv in kv if tk.strip().lower().startswith("trigger"))
+                if RE_CONTACT.search(trig) or re.search(r"\b(numtarget|target\s*,|proj(contact|hit|guarded)(time)?)\b", trig, re.I):
+                    on[n] = on.get(n, 0) + 1
+                else:
+                    other[n] = other.get(n, 0) + 1
+    # also set by timing in some moves (a "cancel flag" opened at a frame): still a flag the moves set, read like a hit
+    return {n for n, c in on.items() if c >= 3 and c * 2 >= other.get(n, 0)}
 
 
 RE_GATE = re.compile(r"^\s*\(?\s*var\s*\(\s*(\d+)\s*\)\s*(>=|<=|!=|=|>|<)\s*(-?\d+)\s*\)?\s*$", re.I)
@@ -1546,7 +1598,7 @@ def state_facts(st, states, depth=0, seen=None):
                         f["damage"], f["attr"], f["guardflag"] = sub["damage"], sub["attr"], sub["guardflag"]
                         f["hitdefs"] = max(f["hitdefs"], 1)
         elif t in ("targetbind", "targetstate"):
-            f["throw"] = True
+            f["tbind"] = True
         elif t == "changeanim" and f["anim"] is None:
             f["anim"] = first_int(d.get("value", ""))
         elif t == "changestate":
@@ -1567,6 +1619,7 @@ def state_facts(st, states, depth=0, seen=None):
                     f["proj"] = f["proj"] or sub["proj"]
                     f["reversal"] = f["reversal"] or sub["reversal"]
                     f["throw"] = f["throw"] or sub["throw"]
+                    f["tbind"] = f.get("tbind") or sub.get("tbind")
                     if f["damage"] is None and sub["damage"] is not None:
                         f["damage"], f["attr"], f["guardflag"], f["hitflag"] = sub["damage"], sub["attr"], sub["guardflag"], sub["hitflag"]
                         f["getpower"] = sub["getpower"] if f["getpower"] is None else f["getpower"]
@@ -1849,8 +1902,10 @@ def scan_character(def_path):
         notes.append("no .cmd file found")
     cmd_secs = sections(read_text(f["cmd"])) if f["cmd"] else []
     commands = parse_commands(cmd_secs)
-    m1 = parse_state_minus1(cmd_secs)
     all_secs = [cmd_secs] + [sections(read_text(p)) for p in [f["cns"]] + list(f["st"]) if p and os.path.exists(p)]
+    CONTACT_VARS.clear()
+    CONTACT_VARS.update(contact_vars(all_secs))
+    m1 = parse_state_minus1(cmd_secs)
     flags = set()
     for sx in all_secs:
         flags |= ai_flag_vars(sx)
@@ -2147,7 +2202,10 @@ def scan_character(def_path):
         mv["anim"] = fx["anim"] if fx["anim"] is not None else -1
         mv["gain"] = fx["getpower"] if fx["getpower"] is not None else 0
         attr2 = fx["attr"].split(",")[1] if "," in fx["attr"] else ""
-        is_throw = fx["throw"] or "T" in attr2 or "throw" in mv["cmd"].lower() or "grab" in mv["cmd"].lower()
+        # TargetBind / TargetState: a throw's hold - unless the move hits with an ordinary attack first (Otika's
+        # characters bind an airborne opponent after a normal or a special: attr "S, NA" - v4.2.3)
+        tb_throw = fx.get("tbind") and not (attr2[1:2] in ("A", "P") and fx["hitdefs"])
+        is_throw = fx["throw"] or tb_throw or "T" in attr2 or "throw" in mv["cmd"].lower() or "grab" in mv["cmd"].lower()
         nmotion = sum(1 for _, k, _n in mv["steps"] if k in ("d", "c"))
         if mv["cost"] >= 1000 or attr2.startswith("H"):
             cat = "super"
