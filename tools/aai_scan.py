@@ -441,11 +441,12 @@ def strip_ai_cond(text):
 # 16: a variable set only by the character's AI commands (AI1..AI31) is its AI switch, not an input buffer (v4.1.1)
 # 17: ChangeState values like `var(7) := 3500`, hold-button commands, `triggerall = 0`; aiv = the built-in AI's
 #     on/off variable (Kurumi Tokisaki, v4.1.2)
+# 22: ChangeState values with a variable reset; command-code variables (Hoshino, Alt Eisen, v4.2.4)
 # 21: hit-flag variables count as contact (Otika's characters, v4.2.3)
 # 20: idle states whose moves are read in -1 are hubs (Kirbey's Gotengo, v4.2.2)
 # 19: the built-in-AI switch written over a block's trigger lines (ZMR characters' var(59), v4.2.1)
 # 18: follow-ups written in the command file (`command = "seoi" && stateno = 2010`: Kirbey's grapples, v4.1.3)
-SCAN_VERSION = 21
+SCAN_VERSION = 22
 RE_MAPCMD = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?cmd_([a-z0-9]+)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
 # other characters keep a command's result in a map of the same name: map(qcf_x)
 RE_MAPANY = re.compile(r"(!\s*)?\bmap\s*\(\s*\"?([a-z_][a-z0-9_]*)\"?\s*\)(\s*(:=|=\s*0\b))?", re.I)
@@ -916,7 +917,55 @@ def state_value(v, current=None):
     m = re.fullmatch(r"stateno\s*\+\s*(\d+)", v, re.I)
     if m and current is not None:
         return current + int(m.group(1))
+    # "(var(11):=0)+1400": a variable reset on the way, then the state (Aitoro's Takanashi Hoshino, v4.2.4)
+    m = re.fullmatch(r"\(\s*(?:f|sys|sysf)?var\s*\(\s*\d+\s*\)\s*:=\s*-?[\d.]+\s*\)\s*\+\s*(\d+)", v, re.I) or \
+        re.fullmatch(r"(\d+)\s*\+\s*\(\s*(?:f|sys|sysf)?var\s*\(\s*\d+\s*\)\s*:=\s*0\s*\)", v, re.I)
+    if m:
+        return int(m.group(1))
     return None
+
+
+def command_vars(all_secs):
+    """Characters with an input buffer of their own: -2 writes a code into a variable when a command is pressed and
+    -1 reads the code instead of the command (kn's Alt Eisen: `trigger4 = command = "dwn_b"`,
+    `trigger4 = var(17) := 5012` - then `triggerall = var(17) % 1000 = 12`). -> {var: [(value, command)]}"""
+    out = {}
+    for secs in all_secs:
+        for head, kv in secs:
+            if not head.startswith("state "):
+                continue
+            for g in groups_of(kv):
+                cmd = val = None
+                for ln in g:
+                    m = re.fullmatch(r"\s*command\s*=\s*\"([^\"]+)\"\s*", ln, re.I)
+                    if m:
+                        cmd = m.group(1)
+                    m = re.fullmatch(r"\s*var\s*\(\s*(\d+)\s*\)\s*:=\s*(\d+)\s*", ln, re.I)
+                    if m:
+                        val = (int(m.group(1)), int(m.group(2)))
+                if cmd and val:
+                    out.setdefault(val[0], []).append((val[1], cmd))
+    return {k: v for k, v in out.items() if len(v) >= 3}
+
+
+def apply_command_vars(secs, cvars):
+    """Rewrite `var(17) % 1000 = 12` / `var(17) = 5012` in trigger lines into the command it stands for."""
+    if not cvars:
+        return secs
+    def sub(text):
+        def rep_mod(m):
+            n, mod, c = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            cmds = [cmd for val, cmd in cvars.get(n, ()) if mod and val % mod == c]
+            if not cmds:
+                return m.group(0)
+            return "(" + " || ".join('command = "%s"' % x for x in dict.fromkeys(cmds)) + ")"
+        def rep_eq(m):
+            n, c = int(m.group(1)), int(m.group(2))
+            cmds = [cmd for val, cmd in cvars.get(n, ()) if val == c]
+            return "(" + " || ".join('command = "%s"' % x for x in dict.fromkeys(cmds)) + ")" if cmds else m.group(0)
+        text = re.sub(r"var\s*\(\s*(\d+)\s*\)\s*%\s*(\d+)\s*=\s*(\d+)", rep_mod, text, flags=re.I)
+        return re.sub(r"var\s*\(\s*(\d+)\s*\)\s*=\s*(\d+)\b", rep_eq, text, flags=re.I)
+    return [(h, [(k, sub(v) if k.lower().startswith("trigger") else v) for k, v in kv]) for h, kv in secs]
 
 
 def _split_top(text, sep):
@@ -1905,6 +1954,9 @@ def scan_character(def_path):
     all_secs = [cmd_secs] + [sections(read_text(p)) for p in [f["cns"]] + list(f["st"]) if p and os.path.exists(p)]
     CONTACT_VARS.clear()
     CONTACT_VARS.update(contact_vars(all_secs))
+    cvars = command_vars(all_secs)
+    if cvars:
+        cmd_secs = apply_command_vars(cmd_secs, cvars)
     m1 = parse_state_minus1(cmd_secs)
     flags = set()
     for sx in all_secs:

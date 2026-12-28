@@ -119,6 +119,32 @@ secs = [S.sections(CNS.replace("var(1) = 1\n", "var(1) = 1100\n"))]
 check(S.contact_vars(secs) == set(), "a variable set to move numbers on contact (gcomkt's queued move) is no flag")
 S.CONTACT_VARS.clear()
 
+# v4.2.4 (MP: no moves found for Takanashi Hoshino, one for Alt Eisen)
+check(S.state_value("(var(11):=0)+1400") == 1400, "Hoshino's `value = (var(11):=0)+1400` is state 1400")
+check(S.state_value("1400+(var(11):=0)") == 1400, "... written the other way round too")
+ALT = [("state -2, command input", [("type", "null"), ("triggerall", "var(17) = 0"),
+        ("trigger1", 'command = "fwd_c"'), ("trigger1", "var(17) := 8017"),
+        ("trigger2", 'command = "dwn_b"'), ("trigger2", "stateType != A"), ("trigger2", "var(17) := 5012"),
+        ("trigger3", 'command = "b"'), ("trigger3", "var(17) := 5023"),
+        ("trigger4", 'command = "FF"'), ("trigger4", "var(17) := 5001"),
+        ("trigger5", 'command = "fwd_z"'), ("trigger5", "var(17) := 5019")])]
+cv = S.command_vars([ALT])
+check(set(cv) == {17} and (5012, "dwn_b") in cv[17], "Alt Eisen's own input buffer: var(17) := 5012 when dwn_b is "
+      "pressed: %s" % cv)
+m1 = [("statedef -1", []), ("state -1, stake", [("type", "ChangeState"), ("value", "1500"),
+       ("triggerall", "var(17) % 1000 = 12"), ("trigger1", "ctrl")]),
+      ("state -1, dash", [("type", "ChangeState"), ("value", "100"),
+       ("triggerall", "(var(17) % 1000 = 1) || (var(17) % 1000 = 19)"), ("trigger1", "ctrl")])]
+rw = S.apply_command_vars(m1, cv)
+check('command = "dwn_b"' in dict(rw[1][1])["triggerall"], "`var(17) %% 1000 = 12` reads as `command = \"dwn_b\"`: %s"
+      % dict(rw[1][1])["triggerall"])
+check('command = "FF"' in dict(rw[2][1])["triggerall"] and 'command = "fwd_z"' in dict(rw[2][1])["triggerall"],
+      "... and `(var(17) %% 1000 = 1) || (... = 19)` as FF or fwd_z".replace("%%", "%"))
+check(dict(rw[1][1])["value"] == "1500", "values are left alone")
+g = S.parse_state_minus1(rw)
+check(any(x.get("to") == 1500 and "dwn_b" in [c.lower() for c in x.get("cmds", ())] for x in g),
+      "the move is found with its command: %s" % [(x.get("to"), x.get("cmds")) for x in g])
+
 print()
 print("%d / %d checks passed" % (sum(OK), len(OK)))
 sys.exit(0 if all(OK) else 1)

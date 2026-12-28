@@ -1,4 +1,4 @@
-# Adaptive AI for MUGEN characters on Ikemen GO  (v4.2.3)
+# Adaptive AI for MUGEN characters on Ikemen GO  (v4.2.4)
 
 Replaces the engine's random CPU behaviour with an AI that **learns during every match**, avoids move spam, spends
 meter deliberately, plays around spacing, corners and timing, breaks guard stalemates, and keeps strong and weak characters
@@ -209,6 +209,10 @@ control, so learning that carries between matches is not possible there. Run you
 It warns about unsaved changes on close.
 
 ## Upgrading
+### To v4.2.4
+*Update now*, then **rescan** (scan version 22). Changes only characters like the ones below; rescanning the other
+test rosters changes nothing.
+
 ### To v4.2.3
 *Update now*, then **rescan** (scan version 21). Changes Otika's characters (Accelerator, Kamijo Toma, Kumagawa
 Misogi) and a few moves of other characters that were wrongly called throws (see the changelog).
@@ -436,7 +440,7 @@ penalty" was ported but defaults to **0**: in real time, backing away from an ad
   unsafe zips, offline), `test_prompts.py` (13: answering prompts like Riddler's riddles, learning which answer works, no false alarms,
   stub match), `test_native_learn.py` (22: learning from a character's own AI - cancels and combos, one input with several
   states, which settings stop it, NativeAI.mode = study), `test_hub.py` (18: modes that read their own buttons - scan, two-button modes, rekkas not mistaken for modes, taught moves in a mode, anti-spam never leaving it idle,
-  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_otika.py` (7: hit-flag variables as cancel conditions; a hit that binds its target is no throw), `test_flyer.py` (8: flying idle states read from -1 - Kirbey's Gotengo; held-button release inputs), `test_only_chars.py` (9: the AI for some characters only; the rest left alone), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
+  attacking and flying in Binary-style modes, nothing else chosen there, cancels between its attacks), `test_input_helpers.py` (10: characters that read their buttons in a helper - LB Chizuru), `test_team_real.py` (22: what real Ikemen GO tag / Simul matches showed - no empty field after a KO, cancels on the ground only, characters' own tag systems), `test_grab.py` (17: grapples - the grabber's throw inputs, mashing free while held; VPFG 3.0's Fury Rush, clash, dizzy and Safe Fall), `test_otika.py` (14: hit-flag variables as cancel conditions; a hit that binds its target is no throw; ChangeState values with a variable reset; command-code variables), `test_flyer.py` (8: flying idle states read from -1 - Kirbey's Gotengo; held-button release inputs), `test_only_chars.py` (9: the AI for some characters only; the rest left alone), `test_turns.py` (11: Turns-mode members each with their own profile; Tag unchanged), `test_sparring.py` (25: the handicap against people, where it settles, a match against a person), `test_compat.py` (54: every engine trigger the Lua uses, in the 2025.11 nightly, 1.0 and a 2026 nightly; mapping the
   older build's spelling; no version checks in the pack's state files; finding and rewriting other mods' version checks
   both ways, with backups, line endings and comments kept; reading Ikemen.log; the installer's report; faults logs from an earlier version), `test_stuck_downed.py` (28: a character left in its win pose mid-round - let out by the zss, the move never used again; the stuck-release setting and grabs / cinematic supers; no version triggers in the pack's state files; attacks against a lying opponent - only those that can hit it, a motion still being entered dropped when the opponent lands; the scanner's hitflag D), `test_options.py` (34: characters with options - moves gated on bit flags such as Link's items and Reiko's styles, scanner and Lua; a choice in the intro (Reiko's style) - found, tried, learned, once per match; an intro that waits for a button), `test_team_systems.py` (46: VPFG's universal tag - plain tag button, free active switches, assist calls, counter tags, PotS's Active Tag without assists and its gauge-only counter tags; add004 - y + a + forward, strikers, no switch out of supers, presses going out through the team's first player, stand-by states; Uno Tag - its own tag / assist commands, no switch out of supers, which team move is the tag, stand-by states; the scanner's add004 and Uno checks; partners still leaving the screen), `test_tag.py` (53: tag decisions, which button, learning, giving up, tag cancels / hyper cancels, stub tag matches,
   installer incl. taking an old addtag set-up out), `test_utility.py` (50: reloads, recharges, transformations, moves gated on variables - scan, brain and engine; an AI switch variable is not an input buffer; Kurumi Tokisaki's command style, Projectile damage, the built-in AI's on/off variable),
@@ -508,6 +512,27 @@ If anything misbehaves, send `save/adaptive_ai_status.txt`, `save/adaptive_ai_fa
 they were designed to show exactly what each character is doing and why.
 
 ## Changelog
+
+### v4.2.4 - characters with no moves found (MP's list)
+* **Takanashi Hoshino** (Aitoro, edited by Whatchamacalit): 0 moves. Every ChangeState is written
+  `value = (var(11):=0)+1400` (reset a variable, then go to 1400); the scanner did not read that as a state number.
+  Now: 41 moves (26 attacks, 15 specials and supers), 24 cancel routes.
+* **Alt Eisen** (kn): 1 move. It has an input buffer of its own: -2 writes a code into var(17) when a command is
+  pressed (`command = "dwn_b"` and `var(17) := 5012`) and -1 reads the code (`var(17) % 1000 = 12`), not the command.
+  The scanner now finds such variables (3 or more commands writing codes into one) and reads the code as the
+  command. Now: 17 moves (the stake, the claymore, the revolving stake hyper...). Same for `alteisen_AI.def`.
+* **Tsukuyomi Kei** (609z) and **Grenade** (borderoflife): nothing to press. Kei's .def uses `system/AI.cmd`,
+  which has no player moves at all (the player version `system/kei.cmd` is commented out): it is an AI-only
+  character. Grenade is a little ship that lives in one state (200) and reads its fire buttons there and in its helpers.
+  When the scan finds no move by input, `NativeAI.mode = auto` now lets the character's own AI play (the Adaptive
+  AI watches) instead of leaving a character that could only walk. Both play normally that way.
+* **Weiss** (bey): `Weiβ.def` names `Weiβ.cmd`, `Weiβ.cns` and `Weiβ.air`, but the files in the archive are named
+  `Weiâ+...` (the name garbled when it was packed) and the animation is `Weiss.air`, so Ikemen GO cannot load that
+  .def at all. `shao_AI.def` in the same folder is the one that works: 49 moves, 209 cancel routes.
+* In Ikemen GO (2026-12-26 nightly), each against KFM: Hoshino, Alt Eisen (both .defs), Weiss (shao_AI), Grenade and
+  Tsukuyomi Kei all fight; no faults, no Lua errors.
+* Tests: `test_otika.py` 14 (7 new). `test_balance.py`'s "clearly less one-sided" check now asks for 8 points instead
+  of 12: Lua's table order differs from run to run, and the same seeds gave 10-26 points.
 
 ### v4.2.3 - Otika's characters and Bagilu's Misaka Mikoto (with and without Air's AI)
 * mondoeggo: these are "not as aggressive as I thought". Tested in Ikemen GO (2026-12-26 nightly) against KFM,

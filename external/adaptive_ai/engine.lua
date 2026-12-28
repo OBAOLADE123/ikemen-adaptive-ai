@@ -458,6 +458,12 @@ function E.auto_native(key)
 	end
 	local m = sc.meta or {}
 	local ao, nm, am = tonumber(m.ao) or 0, tonumber(m.nm) or 0, tonumber(m.am) or 0
+	if m.nm ~= nil and nm == 0 and #(sc.moves or {}) == 0 then
+		-- nothing found to press (Tsukuyomi Kei's AI-only .cmd, Grenade's ship that fires from helpers): left to it, the
+		-- adaptive AI could only walk. Its own AI plays; the adaptive AI watches (v4.2.4)
+		E.auto_why = "the scan found no moves it can do by input: its own AI plays"
+		return "native"
+	end
 	if ao >= 3 and ao >= nm then
 		E.auto_why = string.format("%d move(s) only its own AI can do, %d by input: an AI-only character", ao, nm)
 		return "native"

@@ -103,7 +103,7 @@ for label, extra in (("off", "[Balance]\nmode = off\ndamage = 0"), ("auto", ""))
         shares += wins[10:]
     res[label] = sum(shares) / len(shares)
     print("   balance %-4s strong side wins %.0f%% of rounds after the first 10 matches" % (label, 100 * res[label]))
-check(res["auto"] < res["off"] - 0.12, "balance makes the fight clearly less one-sided (%.0f%% -> %.0f%%)" % (100 * res["off"], 100 * res["auto"]))
+check(res["auto"] < res["off"] - 0.08, "balance makes the fight clearly less one-sided (%.0f%% -> %.0f%%)" % (100 * res["off"], 100 * res["auto"]))
 
 # ------------------------------------------------------------ 5. engine
 print("== 5. engine ==")
